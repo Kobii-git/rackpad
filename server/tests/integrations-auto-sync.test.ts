@@ -43,6 +43,7 @@ beforeEach(async () => {
 afterEach(async () => {
   setIntegrationClientOverrideForTests("opnsense", null);
   setIntegrationClientOverrideForTests("unifi", null);
+  setIntegrationClientOverrideForTests("proxmox", null);
   await app.close();
 });
 
@@ -150,6 +151,73 @@ function integrationDevice(
     ...input,
   };
 }
+
+test("controller imports keep management IP ownership and report conflicts", () => {
+  const labId = "lab_import_ip_ownership";
+  const otherLab = "lab_import_ip_other";
+  const subnetId = "sub_import_ip";
+  const otherSubnet = "sub_import_ip_other";
+  const reservedIp = "192.0.2.12";
+  const managedIp = "192.0.2.13";
+  for (const [id, subnet] of [[labId, subnetId], [otherLab, otherSubnet]]) {
+    db.prepare("INSERT INTO labs (id, name) VALUES (?, ?)").run(id, id);
+    db.prepare("INSERT INTO subnets (id, labId, cidr, name) VALUES (?, ?, ?, ?)")
+      .run(subnet, id, "192.0.2.0/24", "Fixture subnet");
+  }
+
+  const reserve = db.prepare(`
+    INSERT INTO ipAssignments (id, subnetId, ipAddress, assignmentType, allocationMode)
+    VALUES (?, ?, ?, 'reserved', 'static')
+  `);
+  reserve.run("ip_import_reserved", subnetId, reservedIp);
+  reserve.run("ip_other_lab", otherSubnet, managedIp);
+  const port = {
+    name: "eth0",
+    kind: "rj45",
+    speed: "1G",
+    linkState: "up",
+  } as const;
+  const result = applyIntegrationDeviceSync({
+    labId, wifi: null, vendor: "Proxmox", actor: "test",
+    importableDevices: [
+      integrationDevice({
+        name: "reserved-address", deviceType: "server", macAddress: null,
+        ipAddress: reservedIp, ports: [{ ...port, ipAddresses: [reservedIp] }],
+      }),
+      integrationDevice({
+        name: "first-owner", deviceType: "server", macAddress: null,
+        ipAddress: managedIp, ports: [{ ...port, ipAddresses: [managedIp] }],
+      }),
+      integrationDevice({
+        name: "second-owner", deviceType: "server", macAddress: null, ipAddress: managedIp,
+      }),
+    ],
+  });
+
+  assert.equal(result.createdDeviceIds.length, 3);
+  assert.equal(result.createdPortCount, 2);
+  assert.equal(result.createdIpAssignmentIds.length, 1);
+  assert.equal(result.skipped.length, 2);
+  assert.match(result.skipped[0], /192\.0\.2\.12.*reserved-address.*already documented/);
+  assert.match(result.skipped[1], /192\.0\.2\.13.*second-owner.*already documented/);
+  const devices = db.prepare("SELECT hostname, managementIp FROM devices WHERE labId = ? ORDER BY hostname").all(labId);
+  assert.deepEqual(devices, [
+    { hostname: "first-owner", managementIp: managedIp },
+    { hostname: "reserved-address", managementIp: null },
+    { hostname: "second-owner", managementIp: null },
+  ]);
+  const assignments = db.prepare(`
+    SELECT ipAssignments.ipAddress, ipAssignments.assignmentType, devices.hostname, ports.name AS port
+    FROM ipAssignments
+    LEFT JOIN devices ON devices.id = ipAssignments.deviceId
+    LEFT JOIN ports ON ports.id = ipAssignments.portId
+    WHERE ipAssignments.subnetId = ? ORDER BY ipAssignments.ipAddress
+  `).all(subnetId);
+  assert.deepEqual(assignments, [
+    { ipAddress: reservedIp, assignmentType: "reserved", hostname: null, port: null },
+    { ipAddress: managedIp, assignmentType: "device", hostname: "first-owner", port: "eth0" },
+  ]);
+});
 
 test("same-name controller devices remain distinct when MACs identify them", () => {
   db.prepare("INSERT INTO labs (id, name) VALUES ('lab_identity', 'Identity')").run();
@@ -1579,6 +1647,85 @@ function resetDatabase() {
   `);
   setBootstrapState(null);
 }
+
+test("Proxmox metadata survives preview and apply without changing existing records", async () => {
+  const token = await bootstrapAdmin();
+  const labId = await firstLabId(token);
+  const connection = await createConnection(token, {
+    labId, provider: "proxmox", name: "Metadata fixture", baseUrl: "https://proxmox.lab.internal",
+    authKind: "api-token", authId: "fixture@pve!inventory", authSecret: "synthetic-proxmox-token",
+    syncHosts: true, syncGuests: true,
+  });
+  const metadata = {
+    cpuCores: null, memoryGb: null, storageGb: null, guestOsName: null,
+    proxmoxVersion: null, notes: null,
+  };
+  const records = [
+    integrationDevice({
+      name: "metadata-node", deviceType: "server", macAddress: null,
+      metadata: { ...metadata, cpuCores: 16, memoryGb: 64, proxmoxVersion: "8.2.4" },
+    }),
+    integrationDevice({
+      name: "metadata-vm", deviceType: "vm", macAddress: null, parentName: "metadata-node",
+      metadata: { ...metadata, cpuCores: 4, memoryGb: 8, storageGb: 32, guestOsName: "l26", notes: " VM notes " },
+    }),
+    integrationDevice({
+      name: "metadata-container", deviceType: "container", macAddress: null, parentName: "metadata-node",
+      metadata: { ...metadata, cpuCores: 2.5, memoryGb: -1, storageGb: 8, guestOsName: "LXC debian", notes: "Container notes" },
+    }),
+  ];
+  setIntegrationClientOverrideForTests("proxmox", {
+    provider: "proxmox",
+    test: async () => ({ product: "Proxmox VE", version: "8.2.4", summary: {} }),
+    fetchInventory: async () => ({
+      collection: { vlans: [], subnets: [], dhcpScopes: [] },
+      devices: [], importableDevices: records, warnings: [],
+    }),
+  });
+  const url = `/api/integrations/connections/${connection.id}`;
+  const pull = async () => {
+    const result = await app.inject({
+      method: "POST", url: `${url}/inventory`, headers: authHeaders(token), payload: {},
+    });
+    assert.equal(result.statusCode, 200, result.body);
+    return JSON.parse(result.body) as {
+      deviceSnapshotToken: string;
+      importableDevices: IntegrationImportableDevice[];
+      deviceSync: { devices: Array<{ providerRecordId: string; action: string }> };
+    };
+  };
+  const preview = await pull();
+  const previewContainer = preview.importableDevices.find(({ name }) => name === "metadata-container");
+  assert.equal(previewContainer?.metadata?.cpuCores, null);
+  assert.equal(previewContainer?.metadata?.memoryGb, null);
+  assert.equal(previewContainer?.metadata?.storageGb, 8);
+  const applied = await app.inject({
+    method: "POST", url: `${url}/apply-devices`, headers: authHeaders(token),
+    payload: {
+      snapshotToken: preview.deviceSnapshotToken,
+      selectedProviderRecordIds: preview.deviceSync.devices.map(({ providerRecordId }) => providerRecordId),
+    },
+  });
+  assert.equal(applied.statusCode, 200, applied.body);
+  const readRecord = (hostname: string) => db.prepare(
+    "SELECT cpuCores, memoryGb, storageGb, specs, notes FROM devices WHERE labId = ? AND hostname = ?",
+  ).get(labId, hostname);
+  assert.deepEqual(readRecord("metadata-node"), {
+    cpuCores: 16, memoryGb: 64, storageGb: null, specs: "Proxmox version: 8.2.4", notes: null,
+  });
+  assert.deepEqual(readRecord("metadata-vm"), {
+    cpuCores: 4, memoryGb: 8, storageGb: 32, specs: "Guest OS: l26", notes: "VM notes",
+  });
+  assert.deepEqual(readRecord("metadata-container"), {
+    cpuCores: null, memoryGb: null, storageGb: 8, specs: "Guest OS: LXC debian", notes: "Container notes",
+  });
+  db.prepare("UPDATE devices SET notes = ? WHERE labId = ? AND hostname = ?")
+    .run("Operator notes", labId, "metadata-vm");
+  const repeated = await pull();
+  assert.equal(repeated.deviceSync.devices.length, 3);
+  assert.ok(repeated.deviceSync.devices.every(({ action }) => action === "exists"));
+  assert.equal((readRecord("metadata-vm") as { notes: string }).notes, "Operator notes");
+});
 
 async function bootstrapAdmin() {
   const response = await app.inject({

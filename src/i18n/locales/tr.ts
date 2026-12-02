@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const tr = {
+  "No lab access": "Laboratuvar erişimi yok",
+  "Ask an administrator to grant you access to a lab.": "Bir yöneticiden size bir laboratuvara erişim vermesini isteyin.",
+  "Device saved. Refresh to see the latest data.": "Cihaz kaydedildi. Güncel verileri görmek için yenileyin.",
+  "Check access": "Erişimi kontrol et",
   "Chassis skin": "Kasa görünümü",
   "Graphite": "Grafit",
   "Silver": "Gümüş",

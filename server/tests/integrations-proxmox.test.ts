@@ -115,6 +115,9 @@ const responses: Record<string, unknown> = {
       memory: { total: 64 * GIB, used: 32 * GIB },
     },
   },
+  "/api2/json/nodes/pve2/status": {
+    data: { pveversion: "pve-manager/8.2.3/fixture" },
+  },
   "/api2/json/nodes/pve1/qemu": {
     data: [{ vmid: 100, name: "web01", status: "running" }],
   },
@@ -343,6 +346,39 @@ test("proxmox inventory maps bridges, SDN vnets, and DHCP ranges", async () => {
       notes: "Members: nic1 nic2",
     },
   ]);
+});
+
+test("Proxmox metadata stages per-node capacity and version plus guest specs", async () => {
+  useFakeProxmox();
+  const inventory = await proxmoxIntegrationClient.fetchInventory(connection);
+  const metadata = (name: string) =>
+    inventory.importableDevices?.find((device) => device.name === name)?.metadata;
+  assert.deepEqual(metadata("pve1"), {
+    cpuCores: 16, memoryGb: 64, storageGb: null, guestOsName: null,
+    proxmoxVersion: "pve-manager/8.2.4/faf36e24", notes: null,
+  });
+  assert.deepEqual(metadata("web01"), {
+    cpuCores: 4, memoryGb: 8, storageGb: 32, guestOsName: "l26",
+    proxmoxVersion: null, notes: "main web server",
+  });
+  assert.deepEqual(metadata("db01"), {
+    cpuCores: 2, memoryGb: 2, storageGb: 8, guestOsName: "LXC debian",
+    proxmoxVersion: null, notes: null,
+  });
+  assert.equal(metadata("pve2")?.proxmoxVersion, "pve-manager/8.2.3/fixture");
+  assert.equal(seenRequests.filter((request) => /\/nodes\/[^/]+\/status$/.test(request.url.pathname)).length, 2);
+
+  useFakeProxmox({
+    "/api2/json/nodes/pve1/status": { status: 403 },
+    "/api2/json/nodes/pve1/lxc/101/config": { status: 403 },
+  });
+  const restricted = await proxmoxIntegrationClient.fetchInventory(connection);
+  const guest = restricted.importableDevices?.find((device) => device.name === "db01");
+  assert.equal(guest?.metadata?.guestOsName, null);
+  const host = restricted.importableDevices?.find((device) => device.name === "pve1");
+  assert.equal(host?.metadata?.cpuCores, 16);
+  assert.equal(host?.metadata?.proxmoxVersion, null);
+  assert.ok(restricted.warnings.some((warning) => warning.startsWith("/nodes/pve1/status:")));
 });
 
 test("proxmox auth failures produce a clear error", async () => {

@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const bn = {
+  "No lab access": "কোনো ল্যাবে প্রবেশাধিকার নেই",
+  "Ask an administrator to grant you access to a lab.": "কোনো ল্যাবে প্রবেশাধিকার দিতে একজন প্রশাসককে বলুন।",
+  "Device saved. Refresh to see the latest data.": "ডিভাইস সংরক্ষিত হয়েছে। সর্বশেষ ডেটা দেখতে রিফ্রেশ করুন।",
+  "Check access": "প্রবেশাধিকার যাচাই করুন",
   "Chassis skin": "চ্যাসিসের আবরণ",
   "Graphite": "গ্রাফাইট",
   "Silver": "রুপালি",

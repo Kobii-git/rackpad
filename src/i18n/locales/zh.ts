@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const zh = {
+  "No lab access": "无实验室访问权限",
+  "Ask an administrator to grant you access to a lab.": "请管理员为你授予实验室访问权限。",
+  "Device saved. Refresh to see the latest data.": "设备已保存。请刷新以查看最新数据。",
+  "Check access": "检查访问权限",
   "Chassis skin": "机箱外观",
   "Graphite": "石墨色",
   "Silver": "银色",

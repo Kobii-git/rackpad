@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const th = {
+  "No lab access": "ไม่มีสิทธิ์เข้าถึงแล็บ",
+  "Ask an administrator to grant you access to a lab.": "ขอให้ผู้ดูแลระบบให้สิทธิ์คุณเข้าถึงแล็บ",
+  "Device saved. Refresh to see the latest data.": "บันทึกอุปกรณ์แล้ว รีเฟรชเพื่อดูข้อมูลล่าสุด",
+  "Check access": "ตรวจสอบสิทธิ์เข้าถึง",
   "Chassis skin": "รูปลักษณ์ตัวเครื่อง",
   "Graphite": "สีกราไฟต์",
   "Silver": "สีเงิน",

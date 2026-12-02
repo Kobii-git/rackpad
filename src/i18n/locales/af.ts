@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const af = {
+  "No lab access": "Geen labtoegang nie",
+  "Ask an administrator to grant you access to a lab.": "Vra 'n administrateur om jou toegang tot ’n lab te gee.",
+  "Device saved. Refresh to see the latest data.": "Toestel gestoor. Verfris om die jongste data te sien.",
+  "Check access": "Kontroleer toegang",
   "Chassis skin": "Chassisafwerking",
   "Graphite": "Grafiet",
   "Silver": "Silwer",

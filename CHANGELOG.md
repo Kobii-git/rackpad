@@ -6,6 +6,20 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## 1.9.1-beta.0
+
+### Fixed
+
+- Stop repeated inventory requests after a denied lab lookup and let signed-in
+  users check access again after an administrator grants it (#259).
+- Save unrelated device edits when an existing management IP conflicts. Apply
+  device and IPAM changes together when a management IP is edited. Controller
+  imports report occupied management IPs and leave the field empty (#260).
+- Count the subnet gateway once in address utilization and open cell details
+  by mouse, touch, or keyboard (#251).
+- Preserve available Proxmox API-token host capacity and version, plus guest
+  capacity, configured OS, storage, and notes on new imports (#252).
+
 ## [1.9.0]
 
 ### Added

@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const fr = {
+  "No lab access": "Aucun accès aux labos",
+  "Ask an administrator to grant you access to a lab.": "Demandez à un administrateur de vous donner accès à un labo.",
+  "Device saved. Refresh to see the latest data.": "Appareil enregistré. Actualisez la vue pour voir les dernières données.",
+  "Check access": "Vérifier l’accès",
   "Chassis skin": "Habillage du châssis",
   "Graphite": "Gris graphite",
   "Silver": "Argent",

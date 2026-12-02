@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const ja = {
+  "No lab access": "ラボへのアクセス権がありません",
+  "Ask an administrator to grant you access to a lab.": "管理者にラボへのアクセス権の付与を依頼してください。",
+  "Device saved. Refresh to see the latest data.": "デバイスを保存しました。最新のデータを表示するには更新してください。",
+  "Check access": "アクセス権を確認",
   "Chassis skin": "筐体の外観",
   "Graphite": "グラファイト",
   "Silver": "シルバー",

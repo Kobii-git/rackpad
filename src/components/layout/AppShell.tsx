@@ -5,7 +5,7 @@ import { TooltipProvider } from "@/components/ui/Tooltip";
 import { CommandPalette } from "@/components/shared/CommandPalette";
 import { AuthScreen } from "@/components/shared/AuthScreen";
 import { Button } from "@/components/ui/Button";
-import { initializeApp, loadAll, useStore } from "@/lib/store";
+import { initializeApp, loadAll, logout, useStore } from "@/lib/store";
 import { useI18n } from "@/i18n";
 
 export function AppShell() {
@@ -16,6 +16,8 @@ export function AppShell() {
   const currentUser = useStore((s) => s.currentUser);
   const loading = useStore((s) => s.loading);
   const loaded = useStore((s) => s.loaded);
+  const deviceRefreshFailed = useStore((s) => s.deviceRefreshFailed);
+  const noLabAccess = useStore((s) => s.noLabAccess);
   const error = useStore((s) => s.error);
 
   useEffect(() => {
@@ -32,17 +34,15 @@ export function AppShell() {
 
   useEffect(() => {
     if (!authReady && !authLoading) {
-      void initializeApp();
+      void initializeApp().catch(() => { /* Auth errors render in the sign-in screen. */ });
     }
   }, [authLoading, authReady]);
 
-  useEffect(() => {
-    if (currentUser && !loaded && !loading) {
-      void loadAll();
-    }
-  }, [currentUser, loaded, loading]);
+  const shellReady = authReady && !!currentUser && !noLabAccess;
 
-  const shellReady = authReady && !!currentUser;
+  function retryInventory() {
+    void loadAll(true).catch(() => { /* The store displays the load error. */ });
+  }
   const showLoadingCard =
     !authReady || authLoading || (currentUser != null && !loaded);
 
@@ -53,6 +53,14 @@ export function AppShell() {
         <main className="relative flex flex-1 flex-col overflow-hidden">
           <div className="pointer-events-none absolute inset-0 bg-grid opacity-30" />
           <div className="relative flex flex-1 flex-col overflow-hidden">
+            {shellReady && loaded && deviceRefreshFailed && (
+              <div role="status" className="flex items-center gap-3 px-4 py-2 text-sm">
+                {t("Device saved. Refresh to see the latest data.")}
+                <Button size="sm" variant="outline" disabled={loading} onClick={retryInventory}>
+                  {t("Refresh")}
+                </Button>
+              </div>
+            )}
             {!authReady || !currentUser ? (
               showLoadingCard ? (
                 <CenteredStatus
@@ -63,6 +71,22 @@ export function AppShell() {
               ) : (
                 <AuthScreen />
               )
+            ) : noLabAccess ? (
+              <CenteredStatus
+                eyebrow={t("Rackpad")}
+                title={t("No lab access")}
+                body={t("Ask an administrator to grant you access to a lab.")}
+                action={
+                  <div className="flex flex-wrap justify-center gap-2">
+                    <Button size="sm" disabled={loading} onClick={retryInventory}>
+                      {t("Check access")}
+                    </Button>
+                    <Button size="sm" variant="outline" onClick={() => void logout()}>
+                      {t("Sign out")}
+                    </Button>
+                  </div>
+                }
+              />
             ) : !loaded ? (
               <CenteredStatus
                 eyebrow={t("Rackpad")}
@@ -76,7 +100,7 @@ export function AppShell() {
                 }
                 action={
                   !loading ? (
-                    <Button size="sm" onClick={() => void loadAll(true)}>
+                    <Button size="sm" onClick={retryInventory}>
                       {t("Retry")}
                     </Button>
                   ) : undefined

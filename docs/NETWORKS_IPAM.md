@@ -78,6 +78,14 @@ carry a VLAN tag in Rackpad.
 
 Rackpad creates the subnet and IPAM data without creating a VLAN record.
 
+## Address utilization
+
+The utilization grid counts the subnet gateway as occupied once, even when a
+DHCP scope or an assignment also documents that address. Click or tap a cell
+to show its details. With a keyboard, Tab into the grid, use the arrow keys to
+move between addresses, press Enter or Space to open details, and press Escape
+to close them.
+
 ## DHCP scopes, zones, and reservations
 
 A DHCP scope documents the dynamic lease pool for a subnet. A DHCP reservation
@@ -98,6 +106,12 @@ If every client address is managed through DHCP reservations, create the DHCP
 scope first, then create device assignments as `DHCP reservation`. Rackpad will
 keep the assignment tied to the scope and reject host assignments inside a DHCP
 pool when they are marked as plain static addresses.
+
+When changing a device's management IP, Rackpad saves the device and its
+management assignment together. An IP assigned to the same device's port can
+be used as its management IP. Clearing or changing the management IP preserves
+the port assignment. Choose **DHCP reservation** for a new management IP inside
+a DHCP pool unless the IP is in a static zone.
 
 ## VLAN ranges
 

@@ -5005,6 +5005,110 @@ test("host-shared virtual devices can share parent management IP", async () => {
   assert.equal(child.managementIp, "192.168.80.10");
 });
 
+test("management IP edits preserve assignment ownership and roll back the whole device update", async () => {
+  const token = await bootstrapAdmin();
+  const headers = { authorization: `Bearer ${token}` };
+  const post = async (url: string, payload: Record<string, unknown>) => {
+    const response = await app.inject({ method: "POST", url, headers, payload });
+    assert.equal(response.statusCode, 201, response.body);
+    return readJson(response) as { id: string };
+  };
+  const addDevice = (hostname: string, fields = {}) =>
+    post("/api/devices", { labId: "lab_home", hostname, deviceType: "server", ...fields });
+  const subnet = await post("/api/subnets", {
+    labId: "lab_home", name: "Management fixture", cidr: "198.18.218.0/24",
+    gateway: "198.18.218.1",
+  });
+  const target = await addDevice("imported-host", { managementIp: "198.18.218.7" });
+  const other = await addDevice("address-owner");
+  const linked = await post("/api/ip-assignments", {
+    subnetId: subnet.id, ipAddress: "198.18.218.7", assignmentType: "device", deviceId: other.id,
+  });
+  const child = await addDevice("shared-guest", {
+    deviceType: "container", placement: "virtual", parentDeviceId: target.id,
+    networkMode: "host-shared", managementIp: "198.18.218.7",
+  });
+  const patch = (payload: Record<string, unknown>) => app.inject({
+    method: "PATCH", url: `/api/devices/${target.id}`, headers,
+    payload: { syncManagementAssignment: true, ...payload },
+  });
+  const readDeviceNetwork = (id: string) => db.prepare(
+    "SELECT managementIp, cpuCores, memoryGb FROM devices WHERE id = ?",
+  ).get(id);
+  const findIp = (ip: string) => db.prepare(
+    "SELECT id, deviceId, portId, allocationMode, dhcpScopeId FROM ipAssignments WHERE subnetId = ? AND ipAddress = ?",
+  ).get(subnet.id, ip);
+  assert.equal((await patch({ managementIp: "198.18.218.7", cpuCores: 4 })).statusCode, 200);
+  assert.equal((findIp("198.18.218.7") as { id: string }).id, linked.id);
+
+  const moved = await patch({ managementIp: "198.18.218.8" });
+  assert.equal(moved.statusCode, 200, moved.body);
+  assert.equal((findIp("198.18.218.8") as { deviceId: string }).deviceId, target.id);
+  assert.equal((readDeviceNetwork(child.id) as { managementIp: string }).managementIp, "198.18.218.8");
+
+  for (const ip of ["198.18.218.7", "198.18.218.1"]) {
+    const before = readDeviceNetwork(target.id);
+    const refusal = await patch({ managementIp: ip, cpuCores: 12 });
+    assert.ok(refusal.statusCode >= 400, refusal.body);
+    assert.deepEqual(readDeviceNetwork(target.id), before);
+    assert.equal((findIp("198.18.218.8") as { deviceId: string }).deviceId, target.id);
+    assert.equal((readDeviceNetwork(child.id) as { managementIp: string }).managementIp, "198.18.218.8");
+  }
+
+  const port = await post("/api/ports", {
+    deviceId: target.id, name: "eth0", kind: "rj45", speed: "1G",
+  });
+  const portIp = await post("/api/ip-assignments", {
+    subnetId: subnet.id, ipAddress: "198.18.218.9", assignmentType: "device",
+    deviceId: target.id, portId: port.id,
+  });
+  const reused = await patch({ managementIp: "198.18.218.9" });
+  assert.equal(reused.statusCode, 200, reused.body);
+  assert.equal(findIp("198.18.218.8"), undefined);
+  const cleared = await patch({ managementIp: null });
+  assert.equal(cleared.statusCode, 200, cleared.body);
+  assert.deepEqual(findIp("198.18.218.9"), {
+    id: portIp.id, deviceId: target.id, portId: port.id,
+    allocationMode: "static", dhcpScopeId: null,
+  });
+  assert.equal((readDeviceNetwork(child.id) as { managementIp: string | null }).managementIp, null);
+
+  const scope = await post("/api/dhcp-scopes", {
+    subnetId: subnet.id, name: "Management pool", startIp: "198.18.218.100", endIp: "198.18.218.120",
+  });
+  const wrongMode = await patch({ managementIp: "198.18.218.107", memoryGb: 32 });
+  assert.equal(wrongMode.statusCode, 400, wrongMode.body);
+  assert.deepEqual(readDeviceNetwork(target.id), { managementIp: null, cpuCores: 4, memoryGb: null });
+  const reserved = await patch({
+    managementIp: "198.18.218.107", ipAllocationMode: "dhcp-reservation", dhcpScopeId: scope.id,
+  });
+  assert.equal(reserved.statusCode, 200, reserved.body);
+  assert.equal((findIp("198.18.218.107") as { dhcpScopeId: string }).dhcpScopeId, scope.id);
+
+  const foreignLab = await post("/api/labs", { name: "Unrelated lab" });
+  const foreignSubnet = await post("/api/subnets", {
+    labId: foreignLab.id, name: "Foreign scope subnet", cidr: "198.18.219.0/24",
+  });
+  const foreignScope = await post("/api/dhcp-scopes", {
+    subnetId: foreignSubnet.id, name: "Foreign pool", startIp: "198.18.219.100", endIp: "198.18.219.120",
+  });
+  const viewer = await createUserAndLogin(token, {
+    username: "ip-edit-viewer", displayName: "Viewer", password: "fixture-ip-viewer-password", role: "viewer",
+  });
+  const denied = await app.inject({
+    method: "PATCH", url: `/api/devices/${target.id}`,
+    headers: { authorization: `Bearer ${viewer}` },
+    payload: { managementIp: "198.18.218.108", syncManagementAssignment: true },
+  });
+  assert.equal(denied.statusCode, 403, denied.body);
+  const foreign = await patch({
+    managementIp: "198.18.218.108", ipAllocationMode: "dhcp-reservation", dhcpScopeId: foreignScope.id,
+  });
+  assert.equal(foreign.statusCode, 400, foreign.body);
+  assert.equal((readDeviceNetwork(target.id) as { managementIp: string }).managementIp, "198.18.218.107");
+  assert.equal(findIp("198.18.218.108"), undefined);
+});
+
 test("deleting imported devices resets linked discovery rows", async () => {
   const adminToken = await bootstrapAdmin();
 

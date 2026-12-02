@@ -119,6 +119,8 @@ interface State {
   authExpiresAt: string | null;
   loading: boolean;
   loaded: boolean;
+  noLabAccess: boolean;
+  deviceRefreshFailed: boolean;
   error: string | null;
   labs: Lab[];
   lab: Lab;
@@ -205,6 +207,8 @@ let state: State = {
   authExpiresAt: null,
   loading: false,
   loaded: false,
+  noLabAccess: false,
+  deviceRefreshFailed: false,
   error: null,
   lab: DEFAULT_LAB,
   ...EMPTY_DATA,
@@ -243,12 +247,15 @@ function setState(next: State | ((prev: State) => State)) {
 
 function resetData(): Pick<
   State,
-  keyof typeof EMPTY_DATA | "loaded" | "loading" | "error"
+  keyof typeof EMPTY_DATA | "lab" | "loaded" | "loading" | "noLabAccess" | "deviceRefreshFailed" | "error"
 > {
   return {
     loading: false,
     loaded: false,
+    noLabAccess: false,
+    deviceRefreshFailed: false,
     error: null,
+    lab: DEFAULT_LAB,
     ...EMPTY_DATA,
   };
 }
@@ -274,6 +281,8 @@ function storeLabId(labId: string | null) {
 }
 
 function clearSessionState(authError: string | null = null) {
+  dataLoadSequence += 1;
+  dataLoadPromise = null;
   setAuthToken(null);
   storeLabId(null);
   setState((prev) => ({
@@ -284,7 +293,6 @@ function clearSessionState(authError: string | null = null) {
     needsBootstrap: false,
     currentUser: null,
     authExpiresAt: null,
-    lab: DEFAULT_LAB,
     ...resetData(),
   }));
 }
@@ -960,6 +968,7 @@ function isUnauthorized(error: unknown) {
 
 let initPromise: Promise<void> | null = null;
 let dataLoadPromise: Promise<void> | null = null;
+let dataLoadSequence = 0;
 
 export function canEditInventory(user: AppUser | null, labId = state.lab.id) {
   if (!user) return false;
@@ -1042,7 +1051,7 @@ export async function initializeApp(force = false): Promise<void> {
         authExpiresAt: session.expiresAt,
       }));
 
-      await loadAll(true);
+      await loadAll(true).catch(() => { /* Inventory errors render in the app shell. */ });
     } catch (error) {
       if (isUnauthorized(error)) {
         clearSessionState(null);
@@ -1076,6 +1085,7 @@ async function applyAuthSession(session: {
   setAuthToken(session.token);
   setState((prev) => ({
     ...prev,
+    ...resetData(),
     authReady: true,
     authLoading: false,
     authError: null,
@@ -1083,7 +1093,7 @@ async function applyAuthSession(session: {
     currentUser: session.user,
     authExpiresAt: session.expiresAt,
   }));
-  await loadAll(true);
+  await loadAll(true).catch(() => { /* Inventory errors render in the app shell. */ });
 }
 
 export async function bootstrapAdmin(input: {
@@ -1190,7 +1200,11 @@ export async function loadAll(
 ): Promise<void> {
   const currentUser = state.currentUser;
   if (!currentUser) return;
-  if (dataLoadPromise && !force) return dataLoadPromise;
+  if (dataLoadPromise && (!force || state.noLabAccess)) return dataLoadPromise;
+  const recoveringAccess = state.noLabAccess;
+  const loadSequence = ++dataLoadSequence;
+  const isCurrentLoad = () =>
+    loadSequence === dataLoadSequence && state.currentUser?.id === currentUser.id;
 
   setState((prev) => ({
     ...prev,
@@ -1200,7 +1214,24 @@ export async function loadAll(
 
   dataLoadPromise = (async () => {
     try {
-      const labs = sortLabs(await api.getLabs());
+      const labs = sortLabs(await api.getLabs().catch((error: unknown) => {
+        if (currentUser.role !== "admin" && error instanceof ApiError && error.status === 403) {
+          return [];
+        }
+        throw error;
+      }));
+      if (!isCurrentLoad()) return;
+      if (currentUser.role !== "admin" && labs.length === 0) {
+        storeLabId(null);
+        setState((prev) => ({ ...prev, ...resetData(), noLabAccess: true }));
+        return;
+      }
+      const needsGrants = currentUser.role !== "admin" &&
+        labs.some((lab) => !currentUser.labAccess?.some((grant) => grant.labId === lab.id));
+      const refreshedSession = recoveringAccess || needsGrants
+        ? await api.getCurrentSession()
+        : null;
+      if (!isCurrentLoad()) return;
       const activeLab = pickActiveLab(
         labs,
         preferredLabId ?? readStoredLabId() ?? state.lab.id,
@@ -1252,6 +1283,7 @@ export async function loadAll(
       const settled = await Promise.allSettled(
         requestEntries.map(([, request]) => request),
       );
+      if (!isCurrentLoad()) return;
       const unauthorized = settled.find(
         (result) =>
           result.status === "rejected" && isUnauthorized(result.reason),
@@ -1555,6 +1587,10 @@ export async function loadAll(
         ...prev,
         loading: false,
         loaded: true,
+        noLabAccess: false,
+        deviceRefreshFailed: prev.deviceRefreshFailed && failures.length > 0,
+        currentUser: refreshedSession?.user ?? prev.currentUser,
+        authExpiresAt: refreshedSession?.expiresAt ?? prev.authExpiresAt,
         labs,
         lab: activeLab,
         error:
@@ -1598,6 +1634,7 @@ export async function loadAll(
         ),
       }));
     } catch (error) {
+      if (!isCurrentLoad()) return;
       if (isUnauthorized(error)) {
         clearSessionState("Your session expired. Please sign in again.");
         return;
@@ -1608,11 +1645,12 @@ export async function loadAll(
       setState((prev) => ({
         ...prev,
         loading: false,
+        noLabAccess: false,
         error: message,
       }));
       throw error;
     } finally {
-      dataLoadPromise = null;
+      if (loadSequence === dataLoadSequence) dataLoadPromise = null;
     }
   })();
 
@@ -3072,107 +3110,79 @@ export async function updateDevice(
   const existing = state.devices.find((device) => device.id === id);
   if (!existing) return null;
 
-  const nextManagementIp = Object.prototype.hasOwnProperty.call(
-    changes,
-    "managementIp",
-  )
-    ? changes.managementIp?.trim() || undefined
-    : existing.managementIp;
-  const nextParentDeviceId = Object.prototype.hasOwnProperty.call(
-    changes,
-    "parentDeviceId",
-  )
-    ? (changes.parentDeviceId ?? null)
-    : (existing.parentDeviceId ?? null);
-  const nextNetworkMode = Object.prototype.hasOwnProperty.call(
-    changes,
-    "networkMode",
-  )
-    ? changes.networkMode
-    : existing.networkMode;
+  const patch = normalizeDeviceChanges(changes);
+  const managementIp = Object.hasOwn(changes, "managementIp")
+    ? changes.managementIp?.trim() || null
+    : existing.managementIp?.trim() || null;
+  const ipChanged = managementIp !== (existing.managementIp?.trim() || null);
+  const currentMode = existing.networkMode ?? "normal";
+  const nextMode = changes.networkMode ?? currentMode;
+  const nextParent = Object.hasOwn(changes, "parentDeviceId")
+    ? changes.parentDeviceId ?? null
+    : existing.parentDeviceId ?? null;
+  const syncManagementAssignment =
+    ipChanged ||
+    currentMode !== nextMode ||
+    (nextMode === "host-shared" && nextParent !== (existing.parentDeviceId ?? null)) ||
+    changes.ipAllocationMode !== undefined ||
+    changes.dhcpScopeId !== undefined;
+  const scope = { labId: state.lab.id, userId: state.currentUser?.id };
 
-  validateManagementIp(nextManagementIp, {
-    existingAssignmentId: findManagementAssignment(
-      id,
-      existing.managementIp,
-      nextManagementIp,
-    )?.id,
-    parentDeviceId: nextParentDeviceId,
-    allowParentShare: nextNetworkMode === "host-shared",
-  });
+  const payload = {
+    ...patch,
+    managementIp: ipChanged ? managementIp : undefined,
+    portTemplateId: changes.portTemplateId,
+    driveBayTemplateId: changes.driveBayTemplateId,
+    syncManagementAssignment: syncManagementAssignment || undefined,
+    ipAllocationMode: changes.ipAllocationMode,
+    dhcpScopeId: changes.dhcpScopeId,
+  };
+  if (Object.values(payload).every((value) => value === undefined)) return existing;
+  const updated = await api.updateDevice(id, payload);
 
-  const updated = await api.updateDevice(id, {
-    ...normalizeDeviceChanges(changes),
-    managementIp: Object.prototype.hasOwnProperty.call(changes, "managementIp")
-      ? (nextManagementIp ?? null)
-      : undefined,
-    portTemplateId: changes.portTemplateId ?? undefined,
-    driveBayTemplateId: changes.driveBayTemplateId ?? undefined,
-  });
-  await refreshCableGuideReferences([id]);
-  const syncResult = await syncDeviceManagementAssignment(
-    updated,
-    existing.managementIp,
-    {
-      allocationMode: changes.ipAllocationMode,
-      dhcpScopeId: changes.dhcpScopeId,
-    },
-  );
+  const [assignments, ports, driveSlots, portLinks] = await Promise.allSettled([
+    syncManagementAssignment ? api.getIpAssignments({ deviceId: id }) : undefined,
+    changes.portTemplateId ? api.getPorts({ deviceId: id }) : undefined,
+    changes.driveBayTemplateId ? api.getDriveSlots({ deviceId: id }) : undefined,
+    state.portLinks.some((link) => link.routeGuides?.some((guide) => guide.deviceId === id))
+      ? api.getPortLinks() : undefined,
+  ]);
+  if (state.lab.id !== scope.labId || state.currentUser?.id !== scope.userId) return updated;
 
-  const updatedHostSharedChildren: Device[] = [];
-  if (updated.managementIp !== existing.managementIp) {
-    const hostSharedChildren = state.devices.filter(
-      (device) =>
-        device.parentDeviceId === id &&
-        device.networkMode === "host-shared" &&
-        device.managementIp !== updated.managementIp,
+  setState((prev) => {
+    const devices = replaceById(prev.devices, updated, sortDevices).map((device) =>
+      syncManagementAssignment && updated.managementIp !== existing.managementIp &&
+      device.labId === updated.labId && device.parentDeviceId === id && device.networkMode === "host-shared"
+        ? { ...device, managementIp: updated.managementIp }
+        : device,
     );
-    for (const child of hostSharedChildren) {
-      updatedHostSharedChildren.push(
-        await api.updateDevice(child.id, {
-          managementIp: updated.managementIp ?? null,
+    return {
+      ...prev,
+      devices,
+      deviceTypes: sortDeviceTypes(
+        mergeDeviceTypeDefinitions(prev.deviceTypes, {
+          devices,
+          portTemplates: prev.portTemplates,
+          driveBayTemplates: prev.driveBayTemplates,
         }),
-      );
-    }
-  }
-
-  let nextPorts = state.ports;
-  if (changes.portTemplateId) {
-    const refreshedPorts = await api.getPorts({ deviceId: id });
-    nextPorts = sortPorts([
-      ...state.ports.filter((port) => port.deviceId !== id),
-      ...refreshedPorts,
-    ]);
-  }
-  let nextDriveSlots = state.driveSlots;
-  if (changes.driveBayTemplateId) {
-    const refreshedSlots = await api.getDriveSlots({ deviceId: id });
-    nextDriveSlots = sortDriveSlots([
-      ...state.driveSlots.filter((slot) => slot.deviceId !== id),
-      ...refreshedSlots,
-    ]);
-  }
-
-  setState((prev) => ({
-    ...prev,
-    devices: updatedHostSharedChildren.reduce(
-      (devices, child) => replaceById(devices, child, sortDevices),
-      replaceById(prev.devices, updated, sortDevices),
-    ),
-    deviceTypes: sortDeviceTypes(
-      mergeDeviceTypeDefinitions(prev.deviceTypes, {
-        devices: updatedHostSharedChildren.reduce(
-          (devices, child) => replaceById(devices, child, sortDevices),
-          replaceById(prev.devices, updated, sortDevices),
-        ),
-        portTemplates: prev.portTemplates,
-        driveBayTemplates: prev.driveBayTemplates,
-      }),
-    ),
-    ports: nextPorts,
-    driveSlots: nextDriveSlots,
-    ipAssignments: applyAssignmentSync(prev.ipAssignments, syncResult),
-  }));
+      ),
+      ports: ports.status === "fulfilled" && ports.value
+        ? sortPorts([...prev.ports.filter((port) => port.deviceId !== id), ...ports.value])
+        : prev.ports,
+      driveSlots: driveSlots.status === "fulfilled" && driveSlots.value
+        ? sortDriveSlots([...prev.driveSlots.filter((slot) => slot.deviceId !== id), ...driveSlots.value])
+        : prev.driveSlots,
+      portLinks: portLinks.status === "fulfilled" && portLinks.value ? portLinks.value : prev.portLinks,
+      ipAssignments: assignments.status === "fulfilled" && assignments.value
+        ? sortIpAssignments([
+            ...prev.ipAssignments.filter((assignment) => assignment.deviceId !== id),
+            ...assignments.value,
+          ])
+        : prev.ipAssignments,
+      deviceRefreshFailed: prev.deviceRefreshFailed ||
+        [assignments, ports, driveSlots, portLinks].some((result) => result.status === "rejected"),
+    };
+  });
 
   void recordAudit(
     "device.update",

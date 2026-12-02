@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const fa = {
+  "No lab access": "بدون دسترسی به آزمایشگاه",
+  "Ask an administrator to grant you access to a lab.": "از مدیر بخواهید به شما دسترسی به یک آزمایشگاه بدهد.",
+  "Device saved. Refresh to see the latest data.": "دستگاه ذخیره شد. برای دیدن تازه‌ترین داده‌ها صفحه را تازه کنید.",
+  "Check access": "بررسی دسترسی",
   "Chassis skin": "نمای بدنه",
   "Graphite": "گرافیتی",
   "Silver": "نقره‌ای",

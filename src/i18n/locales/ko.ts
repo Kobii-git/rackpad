@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const ko = {
+  "No lab access": "랩 접근 권한 없음",
+  "Ask an administrator to grant you access to a lab.": "관리자에게 랩 접근 권한을 요청하세요.",
+  "Device saved. Refresh to see the latest data.": "장치를 저장했습니다. 최신 데이터를 보려면 새로 고침하세요.",
+  "Check access": "접근 권한 확인",
   "Chassis skin": "섀시 외관",
   "Graphite": "흑연색",
   "Silver": "은색",

@@ -1142,6 +1142,115 @@ async function authenticate(page: Page, language = "en") {
   );
 }
 
+test("no lab access stops inventory requests and can be checked again after a grant", async ({
+  page,
+  request,
+}) => {
+  const headers = { authorization: `Bearer ${token}` };
+  const password = "fixture-viewer-password";
+  const response = await request.post("/api/users", {
+    headers,
+    data: { username: "limited-viewer", password, displayName: "Limited viewer", role: "viewer", labAccess: [] },
+  });
+  expect(response.status()).toBe(201);
+  const { id } = await response.json() as { id: string };
+  try {
+    const requests: string[] = [];
+    page.on("request", (request) => {
+      const pathname = new URL(request.url()).pathname;
+      if (pathname.startsWith("/api/") && !pathname.startsWith("/api/auth/")) requests.push(pathname);
+    });
+    await page.goto("/");
+    await page.getByLabel("Username").fill("limited-viewer");
+    await page.getByLabel("Password", { exact: true }).fill(password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    const denied = page.getByRole("heading", { name: "No lab access" });
+    await expect(denied).toBeVisible();
+    expect(requests).toEqual(["/api/labs"]);
+    await expect(page.waitForRequest((request) => new URL(request.url()).pathname === "/api/labs", {
+      timeout: 300,
+    })).rejects.toThrow(/Timeout/);
+    await page.reload();
+    await expect(denied).toBeVisible();
+    expect(requests).toEqual(["/api/labs", "/api/labs"]);
+
+    const grant = await request.patch(`/api/users/${id}`, {
+      headers, data: { labAccess: [{ labId: "lab_home", role: "viewer" }] },
+    });
+    expect(grant.ok()).toBeTruthy();
+    await page.getByRole("button", { name: "Check access" }).click();
+    await expect(denied).toBeHidden();
+    await expect(page.getByRole("link", { name: "Devices", exact: true })).toBeVisible();
+    expect(requests.filter((pathname) => pathname === "/api/labs")).toHaveLength(3);
+    expect(requests).toContain("/api/devices");
+  } finally {
+    await request.delete(`/api/users/${id}`, { headers });
+  }
+});
+
+test("initial inventory load failure waits for an explicit retry", async ({ page }) => {
+  await authenticate(page);
+  let attempts = 0;
+  await page.route("**/api/labs", (route) => {
+    attempts += 1;
+    return attempts === 1
+      ? route.fulfill({ status: 503, json: { error: "Fixture inventory unavailable" } })
+      : route.continue();
+  });
+  await page.goto("/");
+  await expect(page.getByRole("heading", { name: "Couldn't load data" })).toBeVisible();
+  await expect(page.waitForRequest((request) => new URL(request.url()).pathname === "/api/labs", {
+    timeout: 300,
+  })).rejects.toThrow(/Timeout/);
+  expect(attempts).toBe(1);
+  await page.getByRole("button", { name: "Retry", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Couldn't load data" })).toBeHidden();
+  await expect(page.getByRole("link", { name: "Devices", exact: true })).toBeVisible();
+  expect(attempts).toBe(2);
+});
+
+test("device edits save CPU changes with an existing management IP conflict", async ({
+  page,
+  request,
+}) => {
+  await authenticate(page);
+  const headers = { authorization: `Bearer ${token}` };
+  const post = async (url: string, data: Record<string, unknown>) => {
+    const response = await request.post(url, { headers, data });
+    expect(response.status()).toBe(201);
+    return await response.json() as { id: string };
+  };
+  const subnet = await post("/api/subnets", {
+    labId: "lab_home", name: "Management edit fixture", cidr: "198.18.214.0/24",
+  });
+  const managementIp = "198.18.214.7";
+  const device = await post("/api/devices", {
+    labId: "lab_home", deviceType: "server", hostname: "imported-host", managementIp,
+  });
+  const reservation = await post("/api/ip-assignments", {
+    subnetId: subnet.id, ipAddress: managementIp, assignmentType: "reserved", hostname: "Reserved address",
+  });
+  try {
+    await page.goto(`/devices/${device.id}`);
+    await page.getByRole("button", { name: "Actions", exact: true }).click();
+    await page.getByRole("button", { name: "Edit", exact: true }).click();
+    await page.getByRole("spinbutton", { name: "CPU cores", exact: true }).fill("8");
+    const patch = page.waitForResponse((response) =>
+      response.request().method() === "PATCH" && new URL(response.url()).pathname === `/api/devices/${device.id}`);
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
+    const saved = await patch;
+    expect(saved.ok()).toBeTruthy();
+    expect(saved.request().postDataJSON()).not.toHaveProperty("managementIp");
+    expect(saved.request().postDataJSON()).not.toHaveProperty("syncManagementAssignment");
+    expect(await saved.json()).toMatchObject({ managementIp, cpuCores: 8 });
+    const unchanged = await request.get(`/api/ip-assignments/${reservation.id}`, { headers });
+    expect(await unchanged.json()).toMatchObject({ ipAddress: managementIp, assignmentType: "reserved" });
+  } finally {
+    await request.delete(`/api/devices/${device.id}`, { headers });
+    await request.delete(`/api/subnets/${subnet.id}`, { headers });
+  }
+});
+
 async function setRackCablingRooms(page: Page, roomIds: string[], exitWithEscape = true) {
   const picker = page.getByTestId("rack-cabling-room-picker");
   await picker.click();
@@ -2673,7 +2782,7 @@ test("Rack Studio places rack-top equipment and supports keyboard undo and redo"
       .toEqual({ column: 2, startU: null });
     await page.evaluate(() => {
       localStorage.setItem("rackpad.visualizer.layout-mode", "rack");
-      localStorage.setItem("rackpad.visualizer.rack-cabling-room", "room_lab");
+      localStorage.setItem("rackpad.visualizer.rack-cabling-rooms", JSON.stringify(["room_lab"]));
     });
     await page.goto("/visualizer");
     const topEquipment = page.locator(`[data-testid="rack-cabling-equipment"][data-hostname="${hostname}"]`).first();
@@ -5528,6 +5637,7 @@ test("Device Types workspace supports CRUD, usage, and admin-only access", async
 
 test("integration previews expose safe modes, UTC schedules, and viewer read-only state", async ({
   browser,
+  baseURL,
   page,
   request,
 }) => {
@@ -5693,7 +5803,16 @@ test("integration previews expose safe modes, UTC schedules, and viewer read-onl
               ],
               controllerName: null,
             },
-            importableDevices: [],
+            importableDevices: [
+              {
+                providerRecordId: "device:e2e-host",
+                metadata: { cpuCores: 16, memoryGb: 64, proxmoxVersion: "8.2.4" },
+              },
+              {
+                providerRecordId: "device:e2e-guest",
+                metadata: { cpuCores: 4, memoryGb: 8, storageGb: 32, guestOsName: "l26", notes: "Fixture guest notes" },
+              },
+            ],
             virtualSwitches: [],
             wifi: null,
             warnings: [],
@@ -5714,7 +5833,9 @@ test("integration previews expose safe modes, UTC schedules, and viewer read-onl
             ? []
             : deviceApplyCount === 2
               ? ["e2e-guest: parent host changed after preview."]
-              : ["e2e-host: controller identity became ambiguous."];
+              : deviceApplyCount === 3
+                ? ["e2e-host: controller identity became ambiguous."]
+                : ["Skipped management IP 192.0.2.12 for e2e-host because it is already documented in subnet 192.0.2.0/24."];
         const created = deviceApplyCount === 3 ? 0 : 1;
         await route.fulfill({
           json: {
@@ -5764,6 +5885,9 @@ test("integration previews expose safe modes, UTC schedules, and viewer read-onl
     };
 
     await openImportPreview();
+    await expect(page.getByText(/CPU cores: 16.*Memory \(GB\): 64.*Proxmox version: 8\.2\.4/)).toBeVisible();
+    await expect(page.getByText(/CPU cores: 4.*Storage \(GB\): 32.*Guest OS: l26/)).toBeVisible();
+    await expect(page.getByText("Fixture guest notes", { exact: true })).toBeVisible();
     const hostSelection = page.getByLabel("Select e2e-host", { exact: true });
     const guestSelection = page.getByLabel("Select e2e-guest", { exact: true });
     const switchSelection = page.getByLabel("Select e2e-vmbr0", {
@@ -5791,9 +5915,8 @@ test("integration previews expose safe modes, UTC schedules, and viewer read-onl
     await openImportPreview();
     await page.getByRole("button", { name: "Import devices" }).click();
     await expect(
-      page.getByText("Some selected records were not imported.", {
-        exact: true,
-      }),
+      page.getByRole("status").filter({ hasText: /e2e-guest: parent host changed/ })
+        .getByText("Skipped", { exact: true }),
     ).toBeVisible();
     await expect(
       page.getByText(/e2e-guest: parent host changed/),
@@ -5804,6 +5927,12 @@ test("integration previews expose safe modes, UTC schedules, and viewer read-onl
     await page.getByRole("button", { name: "Import devices" }).click();
     await expect(page.getByText(/e2e-host: controller identity/)).toBeVisible();
     await expect(page.getByText(/^Imported \d+ device/)).toHaveCount(0);
+
+    await openImportPreview();
+    await page.getByRole("button", { name: "Import devices" }).click();
+    await expect(page.getByText(/^Imported 1 device/)).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: /Skipped management IP.*already documented/ }))
+      .toBeVisible();
 
     await connectionPanel
       .getByRole("button", { name: /Auto-sync \(1\)/, exact: true })
@@ -5842,7 +5971,7 @@ test("integration previews expose safe modes, UTC schedules, and viewer read-onl
     await viewerPage.addInitScript((authToken) => {
       localStorage.setItem("rackpad.auth.token", authToken);
     }, viewerToken);
-    await viewerPage.goto("http://127.0.0.1:5173/imports");
+    await viewerPage.goto(new URL("/imports", baseURL).toString());
     await viewerPage
       .getByRole("tab", { name: "Integrations", exact: true })
       .click();
@@ -6472,7 +6601,11 @@ test("remaining feedback trace picker and sidebar controls work on desktop, RTL 
   await expect(separator).toHaveAttribute("aria-valuenow","320");
   await page.keyboard.press("ArrowLeft"); await expect(separator).toHaveAttribute("aria-valuenow","330");
   await page.keyboard.press("Shift+ArrowLeft"); await expect(separator).toHaveAttribute("aria-valuenow","370");
-  await page.reload(); await expect(separator).toHaveAttribute("aria-valuenow","370");
+  await page.evaluate(() => {
+    localStorage.setItem("rackpad.visualizer.rack-cabling-rooms", JSON.stringify(["room_lab"]));
+  });
+  await page.reload();
+  await expect(separator).toHaveAttribute("aria-valuenow","370");
   await page.getByTestId("visualizer-trace-toggle").click();
   await page.getByTestId("trace-device-select").selectOption({label:"unifi-01"});
   await page.getByTestId("trace-port-select").selectOption("p_d_unifi_1");
@@ -6702,4 +6835,108 @@ test("mixed-model220-port stacks retain applied modules, front/rear targets and 
   } finally {
     await request.delete(`/api/devices/${stack.id}`,{headers});for(const id of templates)await request.delete(`/api/hardware-templates/${id}`,{headers});await request.delete(`/api/racks/${rack.id}`,{headers});await request.delete(`/api/rooms/${room.id}`,{headers});
   }
+});
+
+test.describe("address utilization", () => {
+  test.use({ hasTouch: true });
+
+  test("shows the subnet gateway once and opens cell details by mouse, touch, and keyboard", async ({
+    page,
+    request,
+  }) => {
+    await authenticate(page);
+    const headers = { authorization: `Bearer ${token}` };
+    const cidr = "198.18.240.0/23";
+    const gateway = "198.18.241.1";
+    const subnet = await request.post("/api/subnets", {
+      headers,
+      data: { labId: "lab_home", cidr, name: "Gateway utilization", gateway },
+    });
+    expect(subnet.status()).toBe(201);
+    const { id: subnetId } = (await subnet.json()) as { id: string };
+
+    try {
+      await page.goto(`/networks?subnetId=${subnetId}`);
+      const grid = page.getByRole("group", { name: "Address utilization" });
+      const gatewayCell = grid.getByRole("button", {
+        name: gateway,
+        exact: true,
+      });
+      const gatewayDetails = page.getByRole("dialog", { name: gateway });
+      const usedCount = page.getByText("1 / 510", { exact: true });
+      await expect(usedCount).toBeVisible();
+      await expect(grid.locator('button[tabindex="0"]')).toHaveCount(1);
+      await expect(gatewayCell.locator("span")).toHaveCSS("opacity", "1");
+      await gatewayCell.hover();
+      await expect(page.getByRole("tooltip")).toContainText("Gateway");
+      await gatewayCell.click();
+      await expect(
+        gatewayDetails.getByText("Gateway", { exact: true }),
+      ).toBeVisible();
+      await expect(gatewayCell).toHaveAttribute("aria-expanded", "true");
+      await page.keyboard.press("Escape");
+      await expect(gatewayDetails).toBeHidden();
+      await expect(gatewayCell).toBeFocused();
+
+      await page.keyboard.press("Home");
+      await expect(
+        grid.getByRole("button", { name: "198.18.240.0" }),
+      ).toBeFocused();
+      await page.keyboard.press("ArrowRight");
+      const freeCell = grid.getByRole("button", {
+        name: "198.18.240.1",
+        exact: true,
+      });
+      await expect(freeCell).toBeFocused();
+      await expect(freeCell.locator("span")).toHaveCSS("opacity", "0.18");
+      await page.keyboard.press("Enter");
+      const freeDetails = page.getByRole("dialog", { name: "198.18.240.1" });
+      await expect(freeDetails.getByText("free", { exact: true })).toBeVisible();
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("End");
+      await expect(gatewayCell).toBeFocused();
+      await page.keyboard.press("Space");
+      await expect(gatewayDetails).toBeVisible();
+      await freeCell.tap();
+      await expect(gatewayDetails).toBeHidden();
+      await expect(freeDetails).toBeVisible();
+      await page.getByRole("heading", { name: "Address utilization" }).tap();
+      await expect(freeDetails).toBeHidden();
+      await freeCell.press("Enter");
+      await expect(freeDetails).toBeFocused();
+      await page.keyboard.press("Tab");
+      await expect(freeDetails).toBeHidden();
+      await expect(freeCell).not.toBeFocused();
+
+      const scope = await request.post("/api/dhcp-scopes", {
+        headers,
+        data: {
+          subnetId,
+          name: "Dynamic pool",
+          startIp: "198.18.241.10",
+          endIp: "198.18.241.30",
+          gateway,
+        },
+      });
+      expect(scope.status()).toBe(201);
+      const assignment = await request.post("/api/ip-assignments", {
+        headers,
+        data: {
+          subnetId,
+          ipAddress: gateway,
+          assignmentType: "infrastructure",
+          hostname: "test-router",
+        },
+      });
+      expect(assignment.status()).toBe(201);
+      await page.reload();
+      await expect(usedCount).toBeVisible();
+      await gatewayCell.tap();
+      await expect(gatewayDetails).toContainText("Gateway");
+      await expect(gatewayDetails).toContainText("Dynamic pool gateway");
+      await expect(gatewayDetails).toContainText("test-router");
+    } finally {
+      await request.delete(`/api/subnets/${subnetId}`, { headers });
+    }
+  });
 });

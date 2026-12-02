@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const zhTW = {
+  "No lab access": "沒有實驗室存取權限",
+  "Ask an administrator to grant you access to a lab.": "請管理員授予你實驗室存取權限。",
+  "Device saved. Refresh to see the latest data.": "裝置已儲存。請重新整理以查看最新資料。",
+  "Check access": "檢查存取權限",
   "Chassis skin": "機殼外觀",
   "Graphite": "石墨色",
   "Silver": "銀色",

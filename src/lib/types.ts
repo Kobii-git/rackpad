@@ -715,6 +715,15 @@ export interface IntegrationVirtualSwitchSpec {
   notes: string | null;
 }
 
+export interface IntegrationDeviceMetadata {
+  cpuCores: number | null;
+  memoryGb: number | null;
+  storageGb: number | null;
+  guestOsName: string | null;
+  proxmoxVersion: string | null;
+  notes: string | null;
+}
+
 export interface IntegrationImportableDevice {
   providerRecordId?: string;
   name: string;
@@ -735,6 +744,7 @@ export interface IntegrationImportableDevice {
   firmware: string | null;
   online: boolean | null;
   parentName?: string | null;
+  metadata?: IntegrationDeviceMetadata;
   ports: IntegrationPortSpec[];
 }
 

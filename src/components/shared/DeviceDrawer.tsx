@@ -370,8 +370,12 @@ export function DeviceDrawer({
   const managementSubnet = managementIp
     ? subnets.find((subnet) => cidrContainsIp(subnet.cidr, managementIp))
     : undefined;
-  const selectedIpSubnetId =
-    form.ipSubnetId || managementSubnet?.id || subnets[0]?.id || "";
+  const editsManagementIp = isEdit && Boolean(managementIp) &&
+    (managementIp !== (device?.managementIp?.trim() ?? "") || device?.networkMode === "host-shared") &&
+    !(canUseHostSharedNetworking && form.networkMode === "host-shared");
+  const selectedIpSubnetId = isEdit
+    ? managementSubnet?.id ?? ""
+    : form.ipSubnetId || managementSubnet?.id || subnets[0]?.id || "";
   const scopesForSelectedSubnet = useMemo(
     () => scopes.filter((scope) => scope.subnetId === selectedIpSubnetId),
     [scopes, selectedIpSubnetId],
@@ -395,7 +399,7 @@ export function DeviceDrawer({
       )
     : undefined;
   const effectiveDhcpScopeId =
-    form.dhcpScopeId ||
+    scopesForSelectedSubnet.find((scope) => scope.id === form.dhcpScopeId)?.id ||
     matchingDhcpScope?.id ||
     scopesForSelectedSubnet[0]?.id ||
     "";
@@ -713,7 +717,7 @@ export function DeviceDrawer({
       return;
     }
     if (
-      !isEdit &&
+      (!isEdit || editsManagementIp) &&
       !usesHostSharedNetworking &&
       managementIp &&
       managementIpInDhcpPool &&
@@ -727,7 +731,7 @@ export function DeviceDrawer({
       return;
     }
     if (
-      !isEdit &&
+      (!isEdit || editsManagementIp) &&
       !usesHostSharedNetworking &&
       managementIp &&
       form.ipAllocationMode === "dhcp-reservation" &&
@@ -816,7 +820,13 @@ export function DeviceDrawer({
 
       const saved =
         isEdit && device
-          ? await updateDevice(device.id, editPayload)
+          ? await updateDevice(device.id, {
+              ...editPayload,
+              ...(editsManagementIp && {
+                ipAllocationMode: form.ipAllocationMode,
+                dhcpScopeId: form.ipAllocationMode === "dhcp-reservation" ? effectiveDhcpScopeId : null,
+              }),
+            })
           : await createDevice({
               ...basePayload,
               ipAllocationMode: form.ipAllocationMode,
@@ -1129,8 +1139,7 @@ export function DeviceDrawer({
                       placeholder={t("e.g. 10.0.10.12")}
                     />
                   </Field>
-                  {!isEdit &&
-                    !canUseHostSharedNetworking &&
+                  {((!isEdit && !canUseHostSharedNetworking) || editsManagementIp) &&
                     subnets.length > 0 && (
                       <div className="rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--surface-1)] p-3">
                         <div className="mb-3 flex flex-wrap gap-1.5">
@@ -1167,6 +1176,7 @@ export function DeviceDrawer({
                         <div className="grid gap-3 md:grid-cols-2">
                           <Field label={t("Subnet")}>
                             <Select
+                              disabled={isEdit}
                               value={selectedIpSubnetId}
                               onChange={(value) =>
                                 setForm((prev) => ({
@@ -1221,9 +1231,9 @@ export function DeviceDrawer({
                                   : t("Next static IP: {ipAddress}", {
                                       ipAddress: nextIpPreview.ipAddress,
                                     })
-                                : t("No available address for this selection.")}
+                                : isEdit ? "" : t("No available address for this selection.")}
                           </div>
-                          <Button
+                          {!isEdit && <Button
                             type="button"
                             variant="outline"
                             size="sm"
@@ -1239,7 +1249,7 @@ export function DeviceDrawer({
                             }}
                           >
                             {t("Use next IP")}
-                          </Button>
+                          </Button>}
                         </div>
                       </div>
                     )}

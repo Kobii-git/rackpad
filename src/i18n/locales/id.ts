@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const id = {
+  "No lab access": "Tidak ada akses lab",
+  "Ask an administrator to grant you access to a lab.": "Minta administrator untuk memberi Anda akses ke lab.",
+  "Device saved. Refresh to see the latest data.": "Perangkat tersimpan. Muat ulang untuk melihat data terbaru.",
+  "Check access": "Periksa akses",
   "Chassis skin": "Tampilan sasis",
   "Graphite": "Grafit",
   "Silver": "Perak",

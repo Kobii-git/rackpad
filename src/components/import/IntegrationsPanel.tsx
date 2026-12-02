@@ -471,6 +471,10 @@ export function IntegrationsPanel() {
   const [pull, setPull] = useState<
     (IntegrationInventoryResponse & { connectionId: string }) | null
   >(null);
+  const metadataByRecordId = useMemo(
+    () => new Map(pull?.importableDevices.map(({ providerRecordId, metadata }) => [providerRecordId, metadata])),
+    [pull],
+  );
   const [selectedProviderRecordIds, setSelectedProviderRecordIds] = useState<
     Set<string>
   >(new Set());
@@ -1248,11 +1252,8 @@ export function IntegrationsPanel() {
             >
               <div className="flex items-center gap-2 font-medium">
                 <AlertTriangle className="size-4 shrink-0" />
-                {t("Some selected records were not imported.")}
+                {t("Skipped")}
               </div>
-              <p className="mt-1 text-xs">
-                {t("Pull inventory again after resolving these items.")}
-              </p>
               <ul className="mt-2 max-h-64 list-disc space-y-1 overflow-y-auto pl-5 text-xs">
                 {importWarnings.map((warning, index) => (
                   <li key={`${warning}-${index}`}>{warning}</li>
@@ -2149,28 +2150,33 @@ export function IntegrationsPanel() {
                       </p>
                       <IntegrationDiffRows
                         emptyText={t("The controller reported no devices.")}
-                        rows={pull.deviceSync.devices.map((entry, index) => ({
-                          key: `import-${entry.name}-${index}`,
-                          label: entry.name,
-                          detail: [
-                            t(IMPORT_TYPE_LABELS[entry.deviceType] ?? "Other"),
-                            entry.model ?? "",
-                            entry.portCount > 0
-                              ? t("{count} port(s)", {
-                                  count: entry.portCount,
-                                })
-                              : "",
-                          ]
-                            .filter(Boolean)
-                            .join(" · "),
-                          action: entry.action,
-                          selectId: entry.providerRecordId,
-                          note: entry.existingHostname
-                            ? t("matches {name}", {
-                                name: entry.existingHostname,
-                              })
-                            : (entry.reason ?? undefined),
-                        }))}
+                        rows={pull.deviceSync.devices.map((entry, index) => {
+                          const metadata = metadataByRecordId.get(entry.providerRecordId);
+                          return {
+                            key: `import-${entry.name}-${index}`,
+                            label: entry.name,
+                            detail: [
+                              t(IMPORT_TYPE_LABELS[entry.deviceType] ?? "Other"),
+                              entry.model ?? "",
+                              entry.portCount > 0
+                                ? t("{count} port(s)", { count: entry.portCount })
+                                : "",
+                            ].filter(Boolean).join(" · "),
+                            metadataDetail: [
+                              metadata?.cpuCores != null && `${t("CPU cores")}: ${metadata.cpuCores}`,
+                              metadata?.memoryGb != null && `${t("Memory (GB)")}: ${metadata.memoryGb}`,
+                              metadata?.storageGb != null && `${t("Storage (GB)")}: ${metadata.storageGb}`,
+                              metadata?.guestOsName && `${t("Guest OS")}: ${metadata.guestOsName}`,
+                              metadata?.proxmoxVersion && `${t("Proxmox version")}: ${metadata.proxmoxVersion}`,
+                            ].filter(Boolean).join(" · "),
+                            action: entry.action,
+                            selectId: entry.providerRecordId,
+                            note: entry.existingHostname
+                              ? t("matches {name}", { name: entry.existingHostname })
+                              : (entry.reason ?? undefined),
+                            metadataNotes: metadata?.notes ?? undefined,
+                          };
+                        })}
                         selectedIds={selectedProviderRecordIds}
                         onSelectionChange={handleImportSelectionChange}
                       />
@@ -2323,6 +2329,8 @@ function IntegrationDiffRows({
     detail: string;
     action: string;
     note?: string;
+    metadataDetail?: string;
+    metadataNotes?: string;
     selectId?: string;
   }>;
   emptyText: string;
@@ -2358,8 +2366,16 @@ function IntegrationDiffRows({
             </div>
             <div className="truncate text-[var(--color-fg-subtle)]">
               {row.detail}
-              {row.note ? t("· {note}", { note: row.note }) : ""}
+              {row.note && <span className="ms-1">{t("· {note}", { note: row.note })}</span>}
             </div>
+            {row.metadataDetail && (
+              <div className="wrap-break-word text-[var(--color-fg-subtle)]">{row.metadataDetail}</div>
+            )}
+            {row.metadataNotes && (
+              <div className="line-clamp-2 wrap-break-word text-[var(--color-fg-subtle)]" title={row.metadataNotes}>
+                {row.metadataNotes}
+              </div>
+            )}
           </div>
           <Badge tone={actionTone(row.action)}>
             {SYNC_ACTION_LABELS[row.action]

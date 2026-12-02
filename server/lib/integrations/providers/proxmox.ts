@@ -496,6 +496,11 @@ async function proxmoxFetchInventory(
           .join(", ") || null,
     });
     if (connection.syncHosts) {
+      const status = asRecord(await tryProxmoxGet(
+        connection, `/nodes/${encodeURIComponent(node.node)}/status`, warnings,
+      ));
+      const proxmoxVersion = typeof status.pveversion === "string" ? status.pveversion : null;
+
       importableDevices.push({
         name: node.node,
         deviceType: "server",
@@ -505,6 +510,14 @@ async function proxmoxFetchInventory(
         serial: null,
         firmware: null,
         online: node.status === "online",
+        metadata: {
+          cpuCores: node.maxcpu ?? asNumber(asRecord(status.cpuinfo).cpus),
+          memoryGb: node.maxmemGb ?? bytesToGb(asRecord(status.memory).total),
+          storageGb: null,
+          guestOsName: null,
+          proxmoxVersion,
+          notes: null,
+        },
         ports: [],
       });
     }
@@ -949,6 +962,14 @@ function workloadImportable(
     serial: null,
     firmware: null,
     online: workload.state === "running",
+    metadata: {
+      cpuCores: workload.processorCount,
+      memoryGb: workload.memoryAssignedGb,
+      storageGb: workload.storageGb,
+      guestOsName: workload.kind === "lxc" && !workload.guestOsVersion ? null : workload.guestOsName,
+      proxmoxVersion: null,
+      notes: workload.notes || null,
+    },
     parentName: node,
     ports,
   };
@@ -1004,7 +1025,7 @@ async function stageQemuWorkload(
   const cpuCount = cores
     ? Math.trunc(cores * sockets)
     : Math.trunc(asNumber(status.cpus) ?? 0) || null;
-  const ostype = asText(config.ostype) || null;
+  const ostype = typeof config.ostype === "string" ? asText(config.ostype) || null : null;
 
   return {
     id: `qemu-${node}-${vmid}`,
@@ -1032,7 +1053,7 @@ async function stageQemuWorkload(
     },
     guestOsName: ostype,
     guestOsVersion: null,
-    notes: asText(config.description),
+    notes: typeof config.description === "string" ? asText(config.description) : "",
     kind: "qemu",
     vmType: "qemu",
     vmid: asNumber(item.vmid) ?? vmid,
@@ -1087,7 +1108,7 @@ async function stageLxcWorkload(
     disks.reduce((sum, disk) => sum + (disk.sizeGb ?? 0), 0) ||
     bytesToGb(status.maxdisk) ||
     null;
-  const ostype = asText(config.ostype);
+  const ostype = typeof config.ostype === "string" ? asText(config.ostype) : "";
 
   return {
     id: `lxc-${node}-${vmid}`,
@@ -1116,7 +1137,7 @@ async function stageLxcWorkload(
     },
     guestOsName: ostype ? `LXC ${ostype}` : "LXC container",
     guestOsVersion: ostype || null,
-    notes: asText(config.description),
+    notes: typeof config.description === "string" ? asText(config.description) : "",
     kind: "lxc",
     vmType: "lxc",
     vmid: asNumber(item.vmid) ?? vmid,

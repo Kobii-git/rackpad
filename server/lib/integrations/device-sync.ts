@@ -9,6 +9,7 @@ import { initializeDevicePhysicalLayout } from "../device-physical-layout.js";
 import { ensureIpv4, ValidationError } from "../validation.js";
 import {
   INTEGRATION_PORT_KINDS,
+  type IntegrationDeviceMetadata,
   type IntegrationImportableDevice,
   type IntegrationPortKind,
   type IntegrationVirtualSwitchSpec,
@@ -51,6 +52,27 @@ function sanitizeVlanNumber(value: unknown): number | null {
   return Number.isInteger(number) && number >= 1 && number <= 4094
     ? number
     : null;
+}
+
+function sanitizeDeviceMetadata(value: unknown): IntegrationDeviceMetadata | undefined {
+  if (!value || typeof value !== "object") return;
+  const row = value as Record<string, unknown>;
+  const capacity = (value: unknown, min: number, max: number) =>
+    typeof value === "number" && Number.isFinite(value) && value >= min && value <= max
+      ? value
+      : null;
+  const label = (value: unknown, maxLength: number) =>
+    typeof value === "string" ? text(value, maxLength) || null : null;
+  const cpuCores = capacity(row.cpuCores, 1, 4096);
+  const metadata = {
+    cpuCores: Number.isInteger(cpuCores) ? cpuCores : null,
+    memoryGb: capacity(row.memoryGb, 0.1, 1024 * 1024),
+    storageGb: capacity(row.storageGb, 0, 1024 * 1024 * 10),
+    guestOsName: label(row.guestOsName, 120),
+    proxmoxVersion: label(row.proxmoxVersion, 120),
+    notes: label(row.notes, 2000),
+  };
+  return Object.values(metadata).some((field) => field !== null) ? metadata : undefined;
 }
 
 export function sanitizeImportableDevices(
@@ -152,7 +174,9 @@ export function sanitizeImportableDevices(
       stableId = row.providerRecordId;
       stableIds.add(stableId);
     }
+    const metadata = sanitizeDeviceMetadata(row.metadata);
     devices.push({
+      ...(metadata ? { metadata } : {}),
       providerRecordId:
         stableId ??
         providerRecordId(
@@ -939,6 +963,8 @@ export function applyIntegrationDeviceSync(input: {
       INSERT INTO ipAssignments (id, subnetId, ipAddress, assignmentType, allocationMode, deviceId, portId, hostname, description)
       VALUES (?, ?, ?, 'device', 'static', ?, ?, ?, ?)
     `);
+    const subnetForIp = (ipAddress: string) =>
+      labSubnets.find((entry) => cidrContainsHostIp(entry.cidr, ipAddress));
     const linkDeviceIp = (
       deviceId: string,
       name: string,
@@ -946,15 +972,8 @@ export function applyIntegrationDeviceSync(input: {
       portId: string | null = null,
     ) => {
       if (!ipAddress || !/^\d{1,3}(\.\d{1,3}){3}$/.test(ipAddress)) return;
-      const subnet = labSubnets.find((entry) => {
-        try {
-          return cidrContainsHostIp(entry.cidr, ipAddress);
-        } catch {
-          return false;
-        }
-      });
-      if (!subnet) return;
-      if (assignmentExists.get(subnet.id, ipAddress)) return;
+      const subnet = subnetForIp(ipAddress);
+      if (!subnet || assignmentExists.get(subnet.id, ipAddress)) return;
       const assignmentId = createId("ip");
       insertAssignment.run(
         assignmentId,
@@ -1060,6 +1079,22 @@ export function applyIntegrationDeviceSync(input: {
       }
 
       const deviceId = createId("d");
+      let managementIp = device.ipAddress;
+      const subnet = managementIp ? subnetForIp(managementIp) : undefined;
+      // Resolve before inserting ports so an assignment created for this
+      // device's own NIC can still serve as its management address.
+      if (managementIp && subnet && assignmentExists.get(subnet.id, managementIp)) {
+        result.skipped.push(
+          `Skipped management IP ${managementIp} for ${name} because it is already documented in subnet ${subnet.cidr}.`,
+        );
+        managementIp = null;
+      }
+      const metadata = device.metadata;
+      const specs = [
+        device.firmware && `firmware: ${device.firmware}`,
+        metadata?.guestOsName && `Guest OS: ${metadata.guestOsName}`,
+        metadata?.proxmoxVersion && `Proxmox version: ${metadata.proxmoxVersion}`,
+      ].filter(Boolean).join("\n");
       // Physical gear lands loose (no rack, no room) until someone places
       // it; guests are virtual devices attached under their host.
       insertDevice.run(
@@ -1072,7 +1107,7 @@ export function applyIntegrationDeviceSync(input: {
         input.vendor || null,
         device.model,
         device.serial,
-        device.ipAddress,
+        managementIp,
         canonicalMacAddress(device.macAddress),
         input.bindingConnectionId || device.online == null
           ? "unknown"
@@ -1083,15 +1118,15 @@ export function applyIntegrationDeviceSync(input: {
         parentDeviceId,
         "normal",
         null,
-        null,
-        null,
-        null,
-        device.firmware ? `firmware: ${device.firmware}` : null,
+        metadata?.cpuCores ?? null,
+        metadata?.memoryGb ?? null,
+        metadata?.storageGb ?? null,
+        specs || null,
         null,
         1,
         null,
         null,
-        null,
+        metadata?.notes ?? null,
         !input.bindingConnectionId && device.online ? now : null,
       );
       existing.push({
@@ -1175,7 +1210,7 @@ export function applyIntegrationDeviceSync(input: {
 
       if (!isGuest) initializeDevicePhysicalLayout(deviceId);
 
-      linkDeviceIp(deviceId, name, device.ipAddress);
+      linkDeviceIp(deviceId, name, managementIp);
 
       writeAudit.run(
         createId("a"),

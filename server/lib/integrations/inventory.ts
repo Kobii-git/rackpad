@@ -74,6 +74,15 @@ export interface IntegrationVirtualSwitchSpec {
 
 // A controller device that can become a real Rackpad device record
 // (switches with their ports, gateways, APs, firewalls).
+export interface IntegrationDeviceMetadata {
+  cpuCores: number | null;
+  memoryGb: number | null;
+  storageGb: number | null;
+  guestOsName: string | null;
+  proxmoxVersion: string | null;
+  notes: string | null;
+}
+
 export interface IntegrationImportableDevice {
   providerRecordId?: string;
   name: string;
@@ -95,6 +104,7 @@ export interface IntegrationImportableDevice {
   online: boolean | null;
   // Guests (vm/container) attach under this host device by name.
   parentName?: string | null;
+  metadata?: IntegrationDeviceMetadata;
   ports: IntegrationPortSpec[];
 }
 

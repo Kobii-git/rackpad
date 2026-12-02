@@ -35,6 +35,21 @@ VMs, and containers together:
   exist.
 - Host adapters and bridge IPs from the Proxmox node.
 
+## Import with an API token
+
+In **Imports → Integrations**, use the Proxmox VE connection to pull and review
+nodes and guests. When the token can read the data, new node imports include
+CPU, memory, and the version reported by each Proxmox VE node. New QEMU and LXC imports include CPU,
+configured memory, storage, configured OS type, and notes. If IPAM already
+documents a reported management address in the lab, Rackpad imports the device
+with an empty management IP and reports the address conflict. Existing devices
+keep their saved values when you pull again.
+
+Use the on-host JSON collector for the physical chassis model and host OS
+distribution, or to review fields unavailable to the token. For a comparison,
+import the same node into separate empty labs and compare each device after
+applying the preview.
+
 ## 1. Collect Inventory On The Proxmox Node
 
 Download the collector from Rackpad -> `Imports` -> `Download` in the Proxmox

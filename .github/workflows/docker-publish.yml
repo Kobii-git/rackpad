@@ -158,9 +158,11 @@ jobs:
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
           PLATFORM: ${{ matrix.platform }}
-          # v1.9.0-beta.7, revision 3a1f96c8b4ae9e9c8bd1b6eaad4574af26b1c870.
-          PRECEDING_RELEASE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:14982247fe0a5c65c32233003e670432ca6dbff131a5fa69e8810d33ee2375a5
+          # Stable v1.9.0, revision a071e03ab3af88ceff56ff3aa8b724b1ee78d5b4.
+          PRECEDING_RELEASE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:16abdf6e147a80e5b4abc882f9653562c73503cef9bc6a8a29fe61f002df0e49
           PRECEDING_RELEASE_SCHEMA: "62"
+          # v1.9.0-beta.7, revision 3a1f96c8b4ae9e9c8bd1b6eaad4574af26b1c870.
+          PREVIOUS_BETA_IMAGE: ghcr.io/kobii-git/rackpad@sha256:14982247fe0a5c65c32233003e670432ca6dbff131a5fa69e8810d33ee2375a5
           # Immutable v1.8.3/schema-51 and beta/schema-53 baselines.
           STABLE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:6a4fce729eef6bf380cfcc5a9e2be3daad914686ff04c2f9b85904528a6cf94e
           # v1.8.7-beta.0, revision 7bf2eaf484daa5c878154a5d1f828528daff7bff.
@@ -174,6 +176,7 @@ jobs:
           node scripts/check-release-image.mjs --image "$CANDIDATE_IMAGE" --previous-image "$PREVIOUS_STABLE_IMAGE" --previous-schema 55 --platform "$PLATFORM" --revision "$GITHUB_SHA"
           node scripts/check-release-image.mjs --image "$CANDIDATE_IMAGE" --previous-image "$SCHEMA57_IMAGE" --previous-schema 57 --platform "$PLATFORM" --revision "$GITHUB_SHA"
           node scripts/check-release-image.mjs --image "$CANDIDATE_IMAGE" --previous-image "$PRECEDING_RELEASE_IMAGE" --previous-schema "$PRECEDING_RELEASE_SCHEMA" --platform "$PLATFORM" --revision "$GITHUB_SHA"
+          node scripts/check-release-image.mjs --image "$CANDIDATE_IMAGE" --previous-image "$PREVIOUS_BETA_IMAGE" --previous-schema 62 --platform "$PLATFORM" --revision "$GITHUB_SHA"
 
       - name: Real SMTP and ntfy acceptance
         if: matrix.platform == 'linux/amd64'
@@ -240,9 +243,11 @@ jobs:
         env:
           IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
           PLATFORM: ${{ matrix.platform }}
-          # v1.9.0-beta.7, revision 3a1f96c8b4ae9e9c8bd1b6eaad4574af26b1c870.
-          PRECEDING_RELEASE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:14982247fe0a5c65c32233003e670432ca6dbff131a5fa69e8810d33ee2375a5
+          # Stable v1.9.0, revision a071e03ab3af88ceff56ff3aa8b724b1ee78d5b4.
+          PRECEDING_RELEASE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:16abdf6e147a80e5b4abc882f9653562c73503cef9bc6a8a29fe61f002df0e49
           PRECEDING_RELEASE_SCHEMA: "62"
+          # v1.9.0-beta.7, revision 3a1f96c8b4ae9e9c8bd1b6eaad4574af26b1c870.
+          PREVIOUS_BETA_IMAGE: ghcr.io/kobii-git/rackpad@sha256:14982247fe0a5c65c32233003e670432ca6dbff131a5fa69e8810d33ee2375a5
           # Immutable schema-53 beta baseline; never resolve a moving tag here.
           # v1.8.7-beta.0, revision 7bf2eaf484daa5c878154a5d1f828528daff7bff.
           SCHEMA57_IMAGE: ghcr.io/kobii-git/rackpad@sha256:a9652c980a17ae0ce4638492402d1cab54f876a3b6901bd8cf906eed18889ff5
@@ -260,6 +265,7 @@ jobs:
           node scripts/check-release-image.mjs --image "${REGISTRY}/${image_name}@${IMAGE_DIGEST}" --previous-image "$PREVIOUS_STABLE_IMAGE" --previous-schema 55 --platform "$PLATFORM" --revision "$GITHUB_SHA"
           node scripts/check-release-image.mjs --image "${REGISTRY}/${image_name}@${IMAGE_DIGEST}" --previous-image "$SCHEMA57_IMAGE" --previous-schema 57 --platform "$PLATFORM" --revision "$GITHUB_SHA"
           node scripts/check-release-image.mjs --image "${REGISTRY}/${image_name}@${IMAGE_DIGEST}" --previous-image "$PRECEDING_RELEASE_IMAGE" --previous-schema "$PRECEDING_RELEASE_SCHEMA" --platform "$PLATFORM" --revision "$GITHUB_SHA"
+          node scripts/check-release-image.mjs --image "${REGISTRY}/${image_name}@${IMAGE_DIGEST}" --previous-image "$PREVIOUS_BETA_IMAGE" --previous-schema 62 --platform "$PLATFORM" --revision "$GITHUB_SHA"
 
   release:
     needs: [build, smoke]
