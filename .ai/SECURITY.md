@@ -64,7 +64,8 @@ constraints for changes.
   headers, and application-port access should be restricted to controlled proxies.
 - CodeQL checks `js/missing-rate-limiting`. Runtime cross-route and proxy
   tests verify the global Fastify limiter. The ESLint single-app-factory rule
-  and its `lint:proof` probe guard against a second Fastify app.
+  and its `lint:proof` probe guard against a second Fastify app. The one
+  reviewed CodeQL exception covers the startup-only `onRoute` metadata hook.
 
 ## Secrets and key loss
 
