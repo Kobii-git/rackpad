@@ -9,11 +9,11 @@ import { pathToFileURL } from "node:url";
 export const SNMP_REVIEW = Object.freeze({
   ruleId: "js/insufficient-password-hash",
   file: "server/lib/snmp-v3.ts",
-  sourceSha256: "4029cff16fe59c2120322cf3340bc543564bd44f12835b57f20f27c2e35b3e63",
-  // Independently reviewed for v1.9.0; exception scope and expiry are unchanged.
-  serverTree: "570e73c8652f3ee9c4f4e38bf1ebfdf5fc22bb96",
+  sourceSha256: "7b52a7ae151be8f069d189bd18156e80868f4489dee1f6b8d0d43eaf70a63185",
+  // Independently reviewed for v1.9.1-beta.0 with the same two call sites.
+  serverTree: "84494fc078f2f2eddfd46c8e1503a91ecaf1e11f",
   owner: "@Kobii-git",
-  expiresAt: "2026-11-30T00:00:00.000Z",
+  expiresAt: "2026-12-17T00:00:00.000Z",
   rationale: "RFC 3414 A.2 requires MD5/SHA1 for configured SNMP interoperability; credential storage is separately encrypted.",
 });
 

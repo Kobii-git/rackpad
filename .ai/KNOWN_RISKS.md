@@ -64,8 +64,6 @@ require legacy protocols.
 API routes now require typed public/authenticated/admin/lab/conditional metadata;
 app construction rejects inventory drift and public/admin enforcement is central.
 Lab ID resolution and row-based lab guards remain handler-specific and require
-manual review plus negative tests. CodeQL's global `js/missing-rate-limiting`
-exception exists because the query does not model the Fastify plugin. Runtime
-cross-route and proxy-identity tests plus the ESLint single-app-factory rule and
-its `lint:proof` probe compensate. Owner `@Kobii-git` must review or remove the
-exception by 2026-11-30.
+manual review plus negative tests. The global rate limit also needs runtime
+cross-route and proxy-identity coverage. The ESLint single-app-factory rule
+and its `lint:proof` probe guard against a second Fastify app.

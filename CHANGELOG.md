@@ -19,6 +19,8 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
   by mouse, touch, or keyboard (#251).
 - Preserve available Proxmox API-token host capacity and version, plus guest
   capacity, configured OS, storage, and notes on new imports (#252).
+- Update minimatch, glob, React Router, ws, and cross-spawn to versions that
+  address dependency advisories found during beta release validation.
 
 ## [1.9.0]
 

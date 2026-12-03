@@ -51,7 +51,7 @@ Scanner exceptions must identify one advisory, explain why Rackpad is not
 affected, and include an expiry date. Trivy expiry is enforced by the scanner.
 SNMPv3 protocol rationale remains inline. The two reviewed RFC 3414 password-to-key
 findings additionally use an automated policy bound to exact source locations,
-the file hash, the unchanged server tree, and expiry at 2026-11-30 00:00 UTC.
+the file hash, the reviewed server tree, and expiry at 2026-12-17 00:00 UTC.
 Missing evidence or changed server content disables those exceptions; renewal
 requires independent review and explicit approval. Other inline CodeQL review
 dates remain manually enforced. No exception permits weak hashes outside the
