@@ -344,7 +344,7 @@ function routeKey(method: string, url: string) {
   return `${method.toUpperCase()} ${canonicalUrl}`;
 }
 
-function configuredAuthorization(
+function getRouteAuthorizationMetadata(
   method: HTTPMethods | HTTPMethods[],
   url: string,
 ) {
@@ -362,15 +362,12 @@ export function configureRouteAuthorization(app: FastifyInstance) {
   const inventory: RouteAuthorizationInventoryEntry[] = [];
   app.decorate("routeAuthorizationInventory", inventory);
 
-  // onRoute runs when Fastify registers a route, before it handles requests.
-  // Owner: @Kobii-git; review the startup hook exception by 2026-12-17.
-  // codeql[js/missing-rate-limiting]
   app.addHook("onRoute", (options: RouteOptions) => {
     if (!options.url.startsWith("/api/")) return;
     const methods = Array.isArray(options.method)
       ? options.method
       : [options.method];
-    const authorization = configuredAuthorization(options.method, options.url);
+    const authorization = getRouteAuthorizationMetadata(options.method, options.url);
     if (!authorization) {
       throw new Error(
         `API route is missing authorization metadata: ${methods.join(",")} ${options.url}`,
