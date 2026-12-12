@@ -15,6 +15,7 @@ import { DeviceDrawer } from "@/components/shared/DeviceDrawer";
 import { cn } from "@/lib/utils";
 import {
   allocateIp,
+  createIpAssignmentRecord,
   allocateVlan,
   canEditInventory,
   previewNextIpAllocation,
@@ -139,6 +140,9 @@ function AllocateIpForm({
     defaultSubnetId ?? subnets[0]?.id ?? "",
   );
   const [hostname, setHostname] = useState("");
+  const [reservedIp, setReservedIp] = useState("");
+  const [skipDiscovery, setSkipDiscovery] = useState(false);
+  const [allocationError, setAllocationError] = useState("");
   const [description, setDescription] = useState("");
   const [assignmentType, setAssignmentType] =
     useState<IpAssignmentType>("device");
@@ -186,10 +190,11 @@ function AllocateIpForm({
     subnets,
     subnetId,
   ]);
-  const previewIp = preview?.ipAddress ?? null;
+  const explicitIp = assignmentType === "reserved" ? reservedIp.trim() : "";
+  const previewIp = explicitIp || preview?.ipAddress || null;
 
   const subnet = subnets.find((entry) => entry.id === subnetId);
-  const canSubmit = !!previewIp && hostname.trim().length > 0;
+  const canSubmit = canEdit && !!previewIp && (assignmentType === "reserved" || hostname.trim().length > 0);
   const canRegisterDevice =
     canEdit &&
     !!previewIp &&
@@ -199,24 +204,34 @@ function AllocateIpForm({
       assignmentType === "container");
 
   async function submit() {
-    if (!canSubmit || !preview) return;
+    if (!canSubmit || !previewIp) return;
 
     setSaving(true);
+    setAllocationError("");
     try {
-      const result = await allocateIp({
+      const result = assignmentType === "reserved" ? await createIpAssignmentRecord({
+        subnetId, assignmentType, ipAddress: previewIp, skipDiscovery, allocationMode,
+        hostname: hostname.trim() || undefined,
+        description: description.trim() || undefined,
+        dhcpScopeId: effectiveDhcpScopeId || null,
+      }) : await allocateIp({
         subnetId,
         hostname: hostname.trim(),
         description: description.trim() || undefined,
         assignmentType,
         allocationMode,
-        dhcpScopeId: (preview.dhcpScopeId ?? effectiveDhcpScopeId) || undefined,
+        dhcpScopeId: (preview?.dhcpScopeId ?? effectiveDhcpScopeId) || undefined,
       });
       if (result) {
         onAllocated?.("ip", result.id);
         setHostname("");
         setDescription("");
+        setReservedIp("");
+        setSkipDiscovery(false);
         onClose();
       }
+    } catch (error) {
+      setAllocationError(error instanceof Error ? error.message : t("Error"));
     } finally {
       setSaving(false);
     }
@@ -225,7 +240,7 @@ function AllocateIpForm({
   return (
     <div className="space-y-3 px-4 py-3">
       <Field label={t("Subnet")}>
-        <Select value={subnetId} onChange={setSubnetId}>
+        <Select value={subnetId} onChange={id => { setSubnetId(id); setReservedIp(""); }}>
           {subnets.map((entry) => (
             <option key={entry.id} value={entry.id}>
               {entry.cidr} · {entry.name}
@@ -235,7 +250,7 @@ function AllocateIpForm({
       </Field>
 
       <PreviewBox
-        label={t("Next available")}
+        label={explicitIp ? t("IP address") : t("Next available")}
         value={previewIp}
         emptyText={t("No free static or DHCP reservation IPs in this subnet")}
         unit={[
@@ -308,6 +323,19 @@ function AllocateIpForm({
         </div>
       </Field>
 
+      {assignmentType === "reserved" && (
+        <>
+          <Field label={t("IP address")}>
+            <Input aria-label={t("IP address")} value={reservedIp} placeholder={preview?.ipAddress}
+              onChange={event => setReservedIp(event.target.value)} />
+          </Field>
+          <label className="flex items-center gap-2 text-sm">
+            <input type="checkbox" checked={skipDiscovery} onChange={event => setSkipDiscovery(event.target.checked)} />
+            {t("Skip Discovery")}
+          </label>
+        </>
+      )}
+      {allocationError && <p role="alert" className="text-xs text-[var(--color-err)]">{allocationError}</p>}
       <Field label={t("Hostname")}>
         <Input
           value={hostname}

@@ -6,6 +6,29 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## 1.9.1-beta.1
+
+### Added
+
+- Assign multiple IPv4 addresses to a port, view them in Devices and Networks
+  and record interface MTU. Proxmox imports link eligible addresses to the
+  corresponding host or guest interfaces (#264).
+- Exclude individual reserved addresses from manual and scheduled Discovery
+  in their lab with **Skip Discovery** (#265).
+- Filter guests by host and review more Proxmox guest and adapter details
+  when available, including guest agent status (#252).
+
+### Fixed
+
+- Preserve existing management addresses on repeat imports when IPs are
+  disabled or unavailable. A guest can use its own port address for management
+  without duplicating the IPAM record (#260).
+
+### Upgrade
+
+SQLite schema 63 adds optional port MTU and a discovery preference that defaults
+to off. Read the [beta upgrade notes](docs/releases/v1.9.1-beta.1.md).
+
 ## 1.9.1-beta.0
 
 ### Fixed

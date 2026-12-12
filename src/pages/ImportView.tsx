@@ -34,6 +34,8 @@ import {
   createVirtualSwitchRecord,
   createVlanRecord,
   updateDevice,
+  store,
+  updateIpAssignmentRecord,
   updatePort,
   updateVirtualSwitchRecord,
   useStore,
@@ -52,7 +54,7 @@ import type {
 import { cidrBounds, cidrContainsIp, cn, ipToInt } from "@/lib/utils";
 import { localizedDeviceTypeIdLabel } from "@/lib/device-types";
 
-import { collectedHostIps, defaultHostIp, hostIpProblem, planHostAdapters, type HostNetworkAdapter } from "@/lib/host-import";
+import { adapterMtu, collectedHostIps, defaultHostIp, hostIpProblem, planHostAdapters, type HostNetworkAdapter } from "@/lib/host-import";
 
 const HOST_IP_ERRORS = {
   invalid: "Invalid IP address.",
@@ -162,6 +164,7 @@ interface HyperVDisk {
 }
 
 interface HyperVNetworkAdapter {
+  mtu?: number | string;
   id?: string;
   name?: string;
   switchName?: string | null;
@@ -723,9 +726,39 @@ export default function ImportView() {
 
     const log: string[] = [];
     const localPortsByDeviceId = groupPortsByDevice(ports);
-    const localIpKeys = new Set(
-      ipAssignments.map((entry) => `${entry.subnetId}|${entry.ipAddress}`),
-    );
+    async function importAdapterIps(device: Device, addresses: string[], port?: Port) {
+      for (const ipAddress of addresses) {
+        try {
+          const subnet = findSubnetForIp(subnets, ipAddress);
+          const problem = hostIpProblem(ipAddress, subnets, store.getState().ipAssignments, device.id, scopes, ipZones);
+          if (!subnet || problem) {
+            log.push(`${t("Skipped")} ${ipAddress}: ${t(HOST_IP_ERRORS[problem ?? "subnet"])}`);
+            continue;
+          }
+          const existing = store.getState().ipAssignments.find(ip =>
+            ip.ipAddress === ipAddress && ip.subnetId === subnet.id);
+          if (existing) {
+            if (port && !existing.portId && existing.deviceId === device.id)
+              await updateIpAssignmentRecord(existing.id, { portId: port.id });
+            else if (port && existing.portId !== port.id)
+              log.push(`${t("Skipped")} ${port.name} · ${ipAddress}: ${t("IP conflict")}`);
+            continue;
+          }
+          const scope = findDhcpScopeForIp(scopes, ipZones, subnet.id, ipAddress);
+          const assignmentType = device.deviceType === "container" ? "container" : device.deviceType === "vm" ? "vm" : "interface";
+          await createIpAssignmentRecord({
+            subnetId: subnet.id, ipAddress, deviceId: device.id, portId: port?.id,
+            hostname: device.hostname, assignmentType,
+            vmId: device.deviceType === "vm" ? device.id : undefined,
+            containerId: device.deviceType === "container" ? device.id : undefined,
+            allocationMode: scope ? "dhcp-reservation" : "static", dhcpScopeId: scope?.id ?? null,
+          });
+          log.push(`${t("Assigned")} ${device.hostname} · ${ipAddress}`);
+        } catch (error) {
+          log.push(`${t("Failed")} ${ipAddress}: ${error instanceof Error ? error.message : t("Error")}`);
+        }
+      }
+    }
 
     try {
       const hostDevice = options.host
@@ -763,6 +796,7 @@ export default function ImportView() {
             if (!written) throw new Error(t("Unknown port"));
             localPortsByDeviceId[hostDevice.id] = [...(localPortsByDeviceId[hostDevice.id] ?? []).filter(port => port.id !== written.id), written];
             log.push(`${t(plan.existing ? "Update" : "Created")} ${label}`);
+            if (options.ips) await importAdapterIps(hostDevice, collectedHostIps([], [adapter]), written);
           } catch (error) { log.push(`${t("Failed")} ${label}: ${error instanceof Error ? error.message : t("Error")}`); }
         }
       }
@@ -787,10 +821,11 @@ export default function ImportView() {
         for (const draft of vmDrafts.filter((entry) => entry.include)) {
           try {
             const device = await upsertVmDevice({
+              t,
               draft,
               hostDevice,
               devicesByHostname,
-              ipAssignments,
+              ipAssignments: store.getState().ipAssignments,
               scopes,
               ipZones,
               subnets,
@@ -812,15 +847,14 @@ export default function ImportView() {
             }
 
             if (options.ips) {
-              await importSecondaryIps({
-                draft,
-                device,
-                scopes,
-                ipZones,
-                subnets,
-                existingKeys: localIpKeys,
-                log,
-              });
+              for (const [index, adapter] of (draft.source.networkAdapters ?? []).entries()) {
+                const name = adapter.name?.trim() || `vNIC ${index + 1}`;
+                const port = options.ports ? localPortsByDeviceId[device.id]?.find(p =>
+                  p.name.trim().toLowerCase() === name.toLowerCase()) : undefined;
+                await importAdapterIps(device, collectedHostIps(adapter.ipAddresses, []), port);
+              }
+              if (draft.managementIp && draft.managementIp !== device.managementIp)
+                await importAdapterIps(device, [draft.managementIp.trim()]);
             }
           } catch (error) {
             skippedWorkloads += 1;
@@ -1533,6 +1567,7 @@ function VmPreview({
             ? findIpAssignment(subnets, ipAssignments, draft.managementIp)
             : undefined;
           const guest = getVmGuestInfo(draft.source);
+          const agentStatus = proxmoxAgentStatus(draft.source);
           const conflictBelongsToDevice =
             existing &&
             ipConflict &&
@@ -1571,6 +1606,12 @@ function VmPreview({
                   <Badge tone={vmStateTone(draft.source.state)}>
                     {draft.source.state ?? t("unknown")}
                   </Badge>
+                  {providerForWorkload(draft.source) === "proxmox" && (
+                    <Badge tone={agentStatus === "available" ? "ok" : agentStatus === "unavailable" ? "warn" : "neutral"}>
+                      {t("Guest agent")}: {t(agentStatus === "not applicable" ? "n/a" : agentStatus === "stopped" ? "Offline" :
+                        agentStatus === "available" ? "Active" : agentStatus === "unknown" ? "unknown" : "Unavailable")}
+                    </Badge>
+                  )}
                   {draft.osName && (
                     <Badge tone={guestOsTone(osFamily)}>
                       {guestOsLabel(osFamily)}
@@ -2125,6 +2166,7 @@ async function ensureSwitches({
 }
 
 async function upsertVmDevice({
+  t,
   draft,
   hostDevice,
   devicesByHostname,
@@ -2135,6 +2177,7 @@ async function upsertVmDevice({
   options,
   log,
 }: {
+  t: ReturnType<typeof useI18n>["t"];
   draft: VmDraft;
   hostDevice: Device | null;
   devicesByHostname: Record<string, Device>;
@@ -2162,17 +2205,11 @@ async function upsertVmDevice({
     findSubnetForIp(subnets, draft.managementIp)
       ? draft.managementIp.trim()
       : undefined;
-  const managementIpConflict = candidateManagementIp
-    ? findIpAssignment(subnets, ipAssignments, candidateManagementIp)
-    : undefined;
-  const managementIp =
-    candidateManagementIp &&
-    (!managementIpConflict ||
-      managementIpConflict.deviceId === existing?.id ||
-      managementIpConflict.vmId === existing?.id ||
-      managementIpConflict.containerId === existing?.id)
-      ? candidateManagementIp
-      : undefined;
+  const problem = candidateManagementIp
+    ? hostIpProblem(candidateManagementIp, subnets, ipAssignments, existing?.id, scopes, ipZones)
+    : null;
+  const managementIp = problem ? undefined : candidateManagementIp;
+  const skippedIp = problem ? `${t("Skipped")} ${candidateManagementIp}: ${t(HOST_IP_ERRORS[problem])}` : "";
   const managementSubnet = managementIp
     ? findSubnetForIp(subnets, managementIp)
     : undefined;
@@ -2201,9 +2238,7 @@ async function upsertVmDevice({
     draft.notes,
     sourceIps.length > 0 ? `Collected IPs: ${sourceIps.join(", ")}` : "",
     !osName && guest.error ? `Guest OS not reported: ${guest.error}` : "",
-    candidateManagementIp && !managementIp
-      ? `Primary IP ${candidateManagementIp} was skipped because it is already assigned in IPAM.`
-      : "",
+    skippedIp,
     draft.source.id ? `${copy.label} ID: ${draft.source.id}` : "",
     draft.source.vmid ? `Proxmox VMID: ${draft.source.vmid}` : "",
     draft.source.node ? `Proxmox node: ${draft.source.node}` : "",
@@ -2220,16 +2255,18 @@ async function upsertVmDevice({
     status: mapVmStatus(draft.source.state),
     placement: "virtual" as const,
     parentDeviceId: hostDevice?.id,
-    managementIp,
-    ipAllocationMode: managementDhcpScope
-      ? ("dhcp-reservation" as const)
-      : ("static" as const),
-    dhcpScopeId: managementDhcpScope?.id ?? null,
-    macAddress,
+    ...(managementIp && managementIp !== existing?.managementIp ? {
+      managementIp,
+      ipAllocationMode: managementDhcpScope ? "dhcp-reservation" as const : "static" as const,
+      dhcpScopeId: managementDhcpScope?.id ?? null,
+    } : {}),
+    ...(macAddress ? { macAddress } : {}),
     model: osName || existing?.model,
-    cpuCores: options.specs ? toNumber(draft.cpuCores) : undefined,
-    memoryGb: options.specs ? toNumber(draft.memoryGb) : undefined,
-    storageGb: options.specs ? toNumber(draft.storageGb) : undefined,
+    ...(options.specs ? {
+      cpuCores: toNumber(draft.cpuCores),
+      memoryGb: toNumber(draft.memoryGb),
+      storageGb: toNumber(draft.storageGb),
+    } : {}),
     specs,
     tags: importedTags,
     notes,
@@ -2245,21 +2282,13 @@ async function upsertVmDevice({
     log.push(
       `Updated ${workloadLabel} ${updated?.hostname ?? existing.hostname}.`,
     );
-    if (candidateManagementIp && !managementIp) {
-      log.push(
-        `Skipped primary IP ${candidateManagementIp} for ${hostname}; IPAM already has that address.`,
-      );
-    }
+    if (skippedIp) log.push(`${hostname}: ${skippedIp}`);
     return updated ?? existing;
   }
 
   const created = await createDevice(patch);
   log.push(`Created ${workloadLabel} ${created.hostname}.`);
-  if (candidateManagementIp && !managementIp) {
-    log.push(
-      `Skipped primary IP ${candidateManagementIp} for ${hostname}; IPAM already has that address.`,
-    );
-  }
+  if (skippedIp) log.push(`${hostname}: ${skippedIp}`);
   return created;
 }
 
@@ -2294,6 +2323,8 @@ async function upsertVmPorts({
       name,
       kind: "virtual" as const,
       speed: "virtual",
+      ...adapterMtu(adapter.mtu),
+      ...(adapter.macAddress?.trim() ? { macAddress: adapter.macAddress.trim() } : {}),
       linkState:
         adapter.connected === false ? ("down" as const) : ("up" as const),
       mode: vlan.mode,
@@ -2327,52 +2358,6 @@ async function upsertVmPorts({
     }
   }
   return nextPorts;
-}
-
-async function importSecondaryIps({
-  draft,
-  device,
-  scopes,
-  ipZones,
-  subnets,
-  existingKeys,
-  log,
-}: {
-  draft: VmDraft;
-  device: Device;
-  scopes: DhcpScope[];
-  ipZones: IpZone[];
-  subnets: Subnet[];
-  existingKeys: Set<string>;
-  log: string[];
-}) {
-  const isContainer = isContainerWorkload(draft.source);
-  const provider = providerForWorkload(draft.source);
-  const candidateIps = new Set(vmIps(draft.source));
-  if (draft.managementIp) candidateIps.add(draft.managementIp.trim());
-  if (device.managementIp) candidateIps.delete(device.managementIp);
-
-  for (const ipAddress of candidateIps) {
-    const subnet = findSubnetForIp(subnets, ipAddress);
-    if (!subnet) continue;
-    const key = `${subnet.id}|${ipAddress}`;
-    if (existingKeys.has(key)) continue;
-    const dhcpScope = findDhcpScopeForIp(scopes, ipZones, subnet.id, ipAddress);
-    const created = await createIpAssignmentRecord({
-      subnetId: subnet.id,
-      ipAddress,
-      assignmentType: isContainer ? "container" : "vm",
-      allocationMode: dhcpScope ? "dhcp-reservation" : "static",
-      dhcpScopeId: dhcpScope?.id ?? null,
-      deviceId: device.id,
-      vmId: isContainer ? undefined : device.id,
-      containerId: isContainer ? device.id : undefined,
-      hostname: device.hostname,
-      description: `Imported from ${PROVIDER_COPY[provider].label} guest network adapter.`,
-    });
-    existingKeys.add(key);
-    log.push(`Imported IP ${created.ipAddress} for ${device.hostname}.`);
-  }
 }
 
 function vmIps(vm: HyperVVm) {
@@ -2579,6 +2564,13 @@ function vmStateTone(state?: string) {
   return "neutral" as const;
 }
 
+function proxmoxAgentStatus(vm: HyperVVm) {
+  if (isContainerWorkload(vm)) return "not applicable";
+  if (vm.state === "stopped") return "stopped";
+  if (vm.guest?.kvpAvailable == null || vm.guest.error === "guest network collection disabled") return "unknown";
+  return vm.guest.kvpAvailable ? "available" : "unavailable";
+}
+
 function getVmGuestInfo(vm: HyperVVm) {
   return {
     kvpAvailable: vm.guest?.kvpAvailable,
@@ -2696,6 +2688,8 @@ function vmSpecs(vm: HyperVVm, draft?: VmDraft) {
       : "",
     vm.kind || vm.vmType ? `Workload type: ${workloadTypeLabel(vm)}` : "",
     vm.vmid ? `Proxmox VMID: ${vm.vmid}` : "",
+    providerForWorkload(vm) === "proxmox" ?
+      `QEMU guest agent: ${proxmoxAgentStatus(vm)}` : "",
     vm.node ? `Proxmox node: ${vm.node}` : "",
     vm.template != null ? `Template: ${vm.template ? "yes" : "no"}` : "",
     vm.onBoot != null ? `Start on boot: ${vm.onBoot ? "yes" : "no"}` : "",

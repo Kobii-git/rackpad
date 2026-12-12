@@ -219,6 +219,29 @@ test("controller imports keep management IP ownership and report conflicts", () 
   ]);
 });
 
+test("controller IPs honor technical addresses, DHCP scope and static overrides", () => {
+  const labId = "lab_import_scope";
+  const subnetId = "sub_import_scope";
+  db.prepare("INSERT INTO labs (id,name) VALUES (?,?)").run(labId, "Scopes");
+  db.prepare("INSERT INTO subnets (id,labId,cidr,name,gateway) VALUES (?,?,'192.0.2.0/24','LAN','192.0.2.1')").run(subnetId,labId);
+  db.prepare("INSERT INTO dhcpScopes (id,subnetId,name,startIp,endIp) VALUES ('scope_test_ip',?,'Pool','192.0.2.50','192.0.2.99')").run(subnetId);
+  db.prepare("INSERT INTO ipZones (id,subnetId,kind,startIp,endIp) VALUES ('zone_test_ip',?,'static','192.0.2.60','192.0.2.69')").run(subnetId);
+  const result = applyIntegrationDeviceSync({
+    labId, wifi: null, vendor: "Proxmox", actor: "test",
+    importableDevices: [integrationDevice({
+      name: "scope-owner", deviceType: "server", macAddress: null, ipAddress: "192.0.2.1",
+      ports: [{ name: "eth0", kind: "rj45", speed: "1G", linkState: "up",
+        ipAddresses: ["192.0.2.1", "192.0.2.51", "192.0.2.60"] }],
+    })],
+  });
+  assert.match(result.skipped.join(" "), /gateway/);
+  assert.deepEqual(db.prepare("SELECT managementIp FROM devices WHERE labId=?").get(labId), { managementIp: null });
+  assert.deepEqual(db.prepare("SELECT ipAddress,allocationMode,dhcpScopeId FROM ipAssignments WHERE subnetId=? ORDER BY ipAddress").all(subnetId), [
+    {ipAddress: "192.0.2.51", allocationMode: "dhcp-reservation", dhcpScopeId: "scope_test_ip"},
+    {ipAddress: "192.0.2.60", allocationMode: "static", dhcpScopeId: null},
+  ]);
+});
+
 test("same-name controller devices remain distinct when MACs identify them", () => {
   db.prepare("INSERT INTO labs (id, name) VALUES ('lab_identity', 'Identity')").run();
   const devices = [

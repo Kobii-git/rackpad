@@ -705,6 +705,7 @@ export interface IntegrationPortSpec {
   macAddress?: string | null;
   virtualSwitchName?: string | null;
   ipAddresses?: string[];
+  mtu?: number | null;
 }
 
 export interface IntegrationVirtualSwitchSpec {
@@ -721,6 +722,8 @@ export interface IntegrationDeviceMetadata {
   storageGb: number | null;
   guestOsName: string | null;
   proxmoxVersion: string | null;
+  details?: string;
+  agentStatus?: "available" | "unavailable" | "stopped" | "not-applicable";
   notes: string | null;
 }
 
@@ -883,6 +886,7 @@ export interface DocumentationDeviceLink {
 }
 
 export interface Port {
+  mtu?: number | null;
   stackMemberId?: ID | null;
   id: ID;
   deviceId: ID;
@@ -977,6 +981,7 @@ export interface DhcpScope {
 }
 
 export interface IpAssignment {
+  skipDiscovery?: boolean;
   id: ID;
   subnetId: ID;
   ipAddress: string;

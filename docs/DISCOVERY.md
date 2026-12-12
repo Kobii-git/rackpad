@@ -17,6 +17,16 @@ neighbor tables, `arp-scan`, or `nmap` when those are available in the runtime.
 Gateway, DNS, reserved, infrastructure, imported, and dismissed rows are kept
 out of the normal active queue where possible.
 
+## Excluding a reserved address
+
+In **Networks**, open the subnet and choose **Allocate**. Select **Reserved**,
+enter the IPv4 address, enable **Skip Discovery** and save. You can also change
+this preference on an existing reserved address. It starts off by default.
+Manual and scheduled Discovery in that lab omit the address, including when
+the selected CIDR overlaps the subnet. Rackpad skips whole-range MAC collection
+for affected blocks, so other hosts there may have less MAC information.
+The setting leaves monitoring, integrations and existing results unchanged.
+
 ## Scheduled scans
 
 Scheduled scans keep selected CIDRs refreshed without an external cron job.
@@ -43,8 +53,8 @@ queue returns HTTP 429 instead of starting unbounded subprocesses.
 
 Manual and scheduled scans handle `/24` and smaller CIDRs directly. Larger
 CIDRs are expanded into `/24` chunks, up to 16 chunks per run, so `/20` is the
-largest accepted discovery range. Rackpad still scans every usable host in the
-original accepted CIDR. Split anything larger into smaller scheduled or manual
+largest accepted discovery range. Rackpad checks usable hosts in the
+original accepted CIDR except for addresses excluded in that lab. Split anything larger into smaller scheduled or manual
 scans.
 
 Rackpad does not currently provide a long-lived discovery API token for external

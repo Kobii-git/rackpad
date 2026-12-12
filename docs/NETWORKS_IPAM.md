@@ -113,6 +113,18 @@ be used as its management IP. Clearing or changing the management IP preserves
 the port assignment. Choose **DHCP reservation** for a new management IP inside
 a DHCP pool unless the IP is in a static zone.
 
+### Interface addresses and reserved addresses
+
+Select a port in **Devices** and choose **Assign address**. Check the subnet,
+IPv4 address, allocation mode and port before saving. Repeat for additional
+addresses on the same interface. Networks shows the port alongside its device.
+Use the device editor to change a management IP.
+
+To keep a particular address out of [Discovery](DISCOVERY.md#excluding-a-reserved-address),
+choose **Allocate** in the subnet, select **Reserved**, enter the address and
+enable **Skip Discovery**. This is a per-address preference in the current lab.
+A normal reservation alone leaves discovery enabled.
+
 ## VLAN ranges
 
 VLAN ranges are optional planning labels. They help group or reserve blocks of

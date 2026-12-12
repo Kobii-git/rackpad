@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const zh = {
+  "Skip Discovery": "跳过发现",
+  "MTU (bytes)": "MTU（字节）",
+  "Guest agent": "客户机代理",
+  "Unavailable": "不可用",
   "No lab access": "无实验室访问权限",
   "Ask an administrator to grant you access to a lab.": "请管理员为你授予实验室访问权限。",
   "Device saved. Refresh to see the latest data.": "设备已保存。请刷新以查看最新数据。",

@@ -104,6 +104,17 @@ function dhcpTechnicalRole(subnetId: string, ipAddress: string) {
   return null
 }
 
+// Imported addresses must meet the same technical, zone and scope rules
+// as a manual assignment. An explicit static zone takes priority over DHCP.
+export function importedAddressAllocation(subnetId: string, ipAddress: string) {
+  const scope = dhcpScopeForIp(subnetId, ipAddress)
+  const useScope = scope && !ipZonesForIp(subnetId, ipAddress).some(zone => zone.kind === 'static')
+  const allocationMode = useScope ? 'dhcp-reservation' as const : 'static' as const
+  const dhcpScopeId = useScope ? scope.id : null
+  validateAssignmentSemantics({ subnetId, ipAddress, assignmentType: 'device', allocationMode, dhcpScopeId })
+  return { allocationMode, dhcpScopeId }
+}
+
 export function validateAssignmentSemantics(input: {
   existingId?: string
   subnetId: string

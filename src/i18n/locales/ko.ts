@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const ko = {
+  "Skip Discovery": "검색에서 제외",
+  "MTU (bytes)": "MTU(바이트)",
+  "Guest agent": "게스트 에이전트",
+  "Unavailable": "사용할 수 없음",
   "No lab access": "랩 접근 권한 없음",
   "Ask an administrator to grant you access to a lab.": "관리자에게 랩 접근 권한을 요청하세요.",
   "Device saved. Refresh to see the latest data.": "장치를 저장했습니다. 최신 데이터를 보려면 새로 고침하세요.",

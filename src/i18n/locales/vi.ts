@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const vi = {
+  "Skip Discovery": "Bỏ qua khi khám phá",
+  "MTU (bytes)": "MTU (byte)",
+  "Guest agent": "Tác nhân máy khách",
+  "Unavailable": "Không khả dụng",
   "No lab access": "Không có quyền truy cập phòng lab",
   "Ask an administrator to grant you access to a lab.": "Hãy yêu cầu quản trị viên cấp quyền truy cập vào một phòng lab.",
   "Device saved. Refresh to see the latest data.": "Đã lưu thiết bị. Làm mới để xem dữ liệu mới nhất.",

@@ -45,7 +45,12 @@ documents a reported management address in the lab, Rackpad imports the device
 with an empty management IP and reports the address conflict. Existing devices
 keep their saved values when you pull again.
 
-Use the on-host JSON collector for the physical chassis model and host OS
+Where available, check the agent status for QEMU guests and the VMID, tags,
+uptime, disk details and interface addresses. Filter Devices by parent host to
+review guests. If a guest disappears from a later API pull, the saved inventory
+record remains. Review that record manually before retiring it.
+
+Use the on-host JSON collector for runtime-only interfaces, the physical chassis model and host OS
 distribution, or to review fields unavailable to the token. For a comparison,
 import the same node into separate empty labs and compare each device after
 applying the preview.
@@ -137,8 +142,10 @@ Matching interface names update existing ports without replacing their IDs,
 connector choice or cable links. Conflicting MACs or ambiguous names are skipped
 and reported. A MAC alone never merges interfaces: bonds and bridges can share it.
 Known bridges use virtual ports; an unknown physical connector uses Other. MAC,
-speed, state and reported interface details are retained. Adapter IPs remain in
-port descriptions; the selected management IP receives the host IPAM assignment.
+speed, MTU, state and reported interface details are retained when available.
+With IPs and Ports enabled, eligible IPv4 addresses on selected adapters link to
+their ports, including a matching management address. A port can have several
+IPAM assignments. Check the import log for skipped addresses.
 
 Reimporting does not delete absent or manual ports. Per-adapter failures are
 reported while other selected adapters continue. Disabling IPs preserves management

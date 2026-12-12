@@ -27,8 +27,8 @@ test("Proxmox API preview/apply imports host networking and repeat imports prese
     const route = request.url.pathname;
     const data = route.endsWith("/nodes") ? [{node: "pve1", status: "online"}]
       : route.endsWith("/network") ? [
-        {iface: "eno1", type: "eth", active: 1, hwaddr: "AA:BB:CC:DD:EE:10"},
-        {iface: "vmbr0", type: "bridge", active: 1, cidr: "10.2.3.10/24", gateway: "10.2.3.1", bridge_ports: "eno1"},
+        {iface: "eno1", type: "eth", active: 1, speed: 10000, mtu: 9000, hwaddr: "AA:BB:CC:DD:EE:10"},
+        {iface: "vmbr0", type: "bridge", active: 1, cidr: "10.2.3.10/24", addresses: ["10.2.3.10", "10.2.3.11/24"], gateway: "10.2.3.1", bridge_ports: "eno1"},
         ...(additionalAdapter ? [{iface: "eno2", type: "eth", active: 0}] : []),
       ] : [];
     return {status: 200, headers: {}, bodyText: JSON.stringify({data})};
@@ -68,6 +68,9 @@ test("Proxmox API preview/apply imports host networking and repeat imports prese
   const ports = db.prepare("SELECT * FROM ports WHERE deviceId=? ORDER BY name").all(host.id) as Array<{id: string; name: string}>;
   assert.equal(ports.length, 2);
   const physical = ports.find(row => row.name === "eno1")!;
+  assert.deepEqual(db.prepare("SELECT speed, mtu FROM ports WHERE id=?").get(physical.id), {speed: "10000 Mb/s", mtu: 9000});
+  assert.deepEqual(db.prepare("SELECT ipAddress FROM ipAssignments WHERE portId=? ORDER BY ipAddress").all(ports.find(row => row.name === "vmbr0")!.id),
+    [{ipAddress:"10.2.3.10"}, {ipAddress:"10.2.3.11"}]);
   const changed = await app.inject({method: "PATCH", url: `/api/ports/${physical.id}`, headers, payload: {kind: "sfp_plus"}});
   assert.equal(changed.statusCode, 200, changed.body);
   const peer = await app.inject({method: "POST", url: "/api/devices", headers, payload: {labId, hostname: "peer", deviceType: "switch"}});
@@ -78,7 +81,7 @@ test("Proxmox API preview/apply imports host networking and repeat imports prese
   assert.equal(cable.statusCode, 201, cable.body);
   const originalPorts = db.prepare("SELECT * FROM ports WHERE deviceId=? ORDER BY id").all(host.id);
   const assignments = db.prepare("SELECT * FROM ipAssignments WHERE deviceId=? ORDER BY id").all(host.id);
-  assert.equal(assignments.length, 1);
+  assert.equal(assignments.length, 2);
   additionalAdapter = true;
   const repeated = await pull();
   assert.ok(repeated.deviceSync.devices.every((row: {action: string}) => row.action === "exists"));

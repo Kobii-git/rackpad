@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const tr = {
+  "Skip Discovery": "Keşfi atla",
+  "MTU (bytes)": "MTU (bayt)",
+  "Guest agent": "Konuk aracı",
+  "Unavailable": "Kullanılamıyor",
   "No lab access": "Laboratuvar erişimi yok",
   "Ask an administrator to grant you access to a lab.": "Bir yöneticiden size bir laboratuvara erişim vermesini isteyin.",
   "Device saved. Refresh to see the latest data.": "Cihaz kaydedildi. Güncel verileri görmek için yenileyin.",

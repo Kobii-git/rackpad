@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const he = {
+  "Skip Discovery": "דילוג על גילוי",
+  "MTU (bytes)": "MTU (בתים)",
+  "Guest agent": "סוכן אורח",
+  "Unavailable": "לא זמין",
   "No lab access": "אין גישה למעבדה",
   "Ask an administrator to grant you access to a lab.": "יש לבקש ממנהל המערכת להעניק לך גישה למעבדה.",
   "Device saved. Refresh to see the latest data.": "המכשיר נשמר. יש לרענן כדי לראות את הנתונים העדכניים.",

@@ -15,6 +15,7 @@ import {
   ensureCidr,
   ensureIpv4,
   optionalString,
+  optionalBoolean,
   optionalStringArray,
   optionalEnum,
   requiredEnum,
@@ -736,6 +737,8 @@ export const ipamRoutes: FastifyPluginAsync = async (app) => {
     assertSubnetIntegrityHealthy(subnetId)
     const ipAddress = ensureIpv4(requiredString(body, 'ipAddress', { maxLength: 40 }))
     const assignmentType = requiredEnum(body, 'assignmentType', ASSIGNMENT_TYPES)
+    const skipDiscovery = optionalBoolean(body, 'skipDiscovery') ?? false
+    if (skipDiscovery && assignmentType !== 'reserved') throw new ValidationError('Only reserved addresses can skip Discovery.')
     const deviceId = optionalString(body, 'deviceId', { maxLength: 80 })
     const portId = optionalString(body, 'portId', { maxLength: 80 })
     const vmId = optionalString(body, 'vmId', { maxLength: 80 })
@@ -753,11 +756,11 @@ export const ipamRoutes: FastifyPluginAsync = async (app) => {
     })
     validateAssignmentReferences(subnetId, { deviceId, portId, vmId, containerId })
     db.prepare(
-      'INSERT INTO ipAssignments (id, subnetId, ipAddress, assignmentType, allocationMode, dhcpScopeId, deviceId, portId, vmId, containerId, hostname, description) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
+      'INSERT INTO ipAssignments (id, subnetId, ipAddress, assignmentType, allocationMode, dhcpScopeId, deviceId, portId, vmId, containerId, hostname, description, skipDiscovery) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
     ).run(id, subnetId, ipAddress, assignmentType,
       allocationMode, dhcpScopeId ?? null,
       deviceId ?? null, portId ?? null, vmId ?? null, containerId ?? null,
-      hostname ?? null, description ?? null)
+      hostname ?? null, description ?? null, Number(skipDiscovery))
     const created = db.prepare('SELECT * FROM ipAssignments WHERE id = ?').get(id) as Record<string, unknown>
     return reply.status(201).send(
       serializeAssignmentWithIntegrity(created, subnet.labId, isGlobalAdmin(req.authUser)),
@@ -850,6 +853,12 @@ export const ipamRoutes: FastifyPluginAsync = async (app) => {
 
     if (subnetId !== undefined) { updates.push('subnetId = ?'); values.push(subnetId) }
     if (ipAddress !== undefined) { updates.push('ipAddress = ?'); values.push(ensureIpv4(ipAddress)) }
+    const skipDiscovery = optionalBoolean(body, 'skipDiscovery')
+    if (skipDiscovery && assignmentType !== 'reserved') throw new ValidationError('Only reserved addresses can skip Discovery.')
+    if (skipDiscovery != null || (assignment.skipDiscovery && assignmentType !== 'reserved')) {
+      updates.push('skipDiscovery = ?')
+      values.push(skipDiscovery ? 1 : 0)
+    }
     if ('assignmentType' in body) { updates.push('assignmentType = ?'); values.push(assignmentType) }
     if (allocationMode !== undefined) { updates.push('allocationMode = ?'); values.push(allocationMode ?? 'static') }
     if (dhcpScopeId !== undefined) { updates.push('dhcpScopeId = ?'); values.push(dhcpScopeId) }

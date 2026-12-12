@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const hi = {
+  "Skip Discovery": "खोज छोड़ें",
+  "MTU (bytes)": "एमटीयू (बाइट)",
+  "Guest agent": "गेस्ट एजेंट",
+  "Unavailable": "अनुपलब्ध",
   "No lab access": "किसी लैब का एक्सेस नहीं है",
   "Ask an administrator to grant you access to a lab.": "किसी एडमिन से आपको एक लैब का एक्सेस देने के लिए कहें।",
   "Device saved. Refresh to see the latest data.": "डिवाइस सहेजा गया। नवीनतम डेटा देखने के लिए रीफ़्रेश करें।",

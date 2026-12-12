@@ -2167,6 +2167,9 @@ export function IntegrationsPanel() {
                               metadata?.memoryGb != null && `${t("Memory (GB)")}: ${metadata.memoryGb}`,
                               metadata?.storageGb != null && `${t("Storage (GB)")}: ${metadata.storageGb}`,
                               metadata?.guestOsName && `${t("Guest OS")}: ${metadata.guestOsName}`,
+                              metadata?.agentStatus && `${t("Guest agent")}: ${t(metadata.agentStatus === "available" ? "Active" :
+                                metadata.agentStatus === "stopped" ? "Offline" : metadata.agentStatus === "not-applicable" ? "n/a" : "Unavailable")}`,
+                              metadata?.details,
                               metadata?.proxmoxVersion && `${t("Proxmox version")}: ${metadata.proxmoxVersion}`,
                             ].filter(Boolean).join(" · "),
                             action: entry.action,
@@ -2369,7 +2372,7 @@ function IntegrationDiffRows({
               {row.note && <span className="ms-1">{t("· {note}", { note: row.note })}</span>}
             </div>
             {row.metadataDetail && (
-              <div className="wrap-break-word text-[var(--color-fg-subtle)]">{row.metadataDetail}</div>
+              <div className="whitespace-pre-wrap wrap-break-word text-[var(--color-fg-subtle)]">{row.metadataDetail}</div>
             )}
             {row.metadataNotes && (
               <div className="line-clamp-2 wrap-break-word text-[var(--color-fg-subtle)]" title={row.metadataNotes}>

@@ -8,7 +8,13 @@ export interface HostNetworkAdapter {
   macAddress?: string;
   status?: string;
   linkSpeed?: string;
+  mtu?: number | string;
   ipAddresses?: string[];
+}
+
+export function adapterMtu(value: unknown) {
+  const mtu = typeof value === "string" && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof mtu === "number" && Number.isInteger(mtu) && mtu >= 68 && mtu <= 65535 ? { mtu } : {};
 }
 
 export function collectedHostIps(ips: unknown, adapters: HostNetworkAdapter[]) {
@@ -135,7 +141,11 @@ export function planHostAdapters(
           existing?.kind ??
           (switchNames.some((item) => item.toLowerCase() === key)
             ? ("virtual" as const)
-            : ("other" as const)),
+            : /^(?:fw(?:br|pr|ln)|tap|veth|vmbr|bond|vlan|ovs)/i.test(name) || name.includes(".")
+              ? ("virtual" as const)
+              : /^(?:eno|enp|ens|enx|eth)\d/i.test(name) && adapter.interfaceDescription === "ether"
+                ? ("rj45" as const) : ("other" as const)),
+        ...adapterMtu(adapter.mtu),
         ...(mac ? { macAddress: mac } : {}),
         ...(adapter.linkSpeed?.trim()
           ? { speed: adapter.linkSpeed.trim() }

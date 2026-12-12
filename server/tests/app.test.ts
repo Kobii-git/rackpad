@@ -51,6 +51,7 @@ const { inferDiscoveryPlacement } =
 const { setNetworkHostLookupForTests, setPinnedRequestTransportForTests } =
   await import("../lib/net-guard.js");
 const {
+  discoveryTargets,
   expandDiscoveryCidrs,
   expandDiscoveryScanChunks,
   parseArpScanOutput,
@@ -85,6 +86,62 @@ afterEach(async () => {
 after(() => {
   db.close();
   rmSync(tempDir, { recursive: true, force: true });
+});
+
+test("reserved addresses protect only their lab and survive backup with port MTU", async () => {
+  const token = await bootstrapAdmin();
+  const headers = { authorization: `Bearer ${token}` };
+  const post = async (url: string, payload: Record<string, unknown>) => {
+    const response = await app.inject({ method: "POST", url, headers, payload });
+    assert.equal(response.statusCode, 201, response.body);
+    return readJson(response);
+  };
+  const labId = "lab_home";
+  const cidr = "192.0.2.0/24";
+  const subnet = await post("/api/subnets", { labId, cidr, name: "Reservations" });
+  const device = await post("/api/devices", { labId, hostname: "interfaces", deviceType: "server" });
+  const port = await post("/api/ports", { deviceId: device.id, name: "nic0", kind: "rj45", mtu: 9000 });
+  const reservation = { subnetId: subnet.id, assignmentType: "reserved", ipAddress: "192.0.2.2", skipDiscovery: true };
+  const assignment = await post("/api/ip-assignments", reservation);
+  assert.equal(assignment.skipDiscovery, true);
+  const hosts = ["192.0.2.1", "192.0.2.2"];
+  assert.deepEqual(discoveryTargets(labId, cidr, hosts), { allowed: [hosts[0]], allowRange: false });
+  assert.deepEqual(discoveryTargets("another-lab", cidr, hosts), { allowed: hosts, allowRange: true });
+  assert.equal(discoveryTargets(labId, "192.0.2.128/25", []).allowRange, true);
+  // Even a reservation on the edge of a smaller requested range bars range-wide collection.
+  await post("/api/ip-assignments", { ...reservation, ipAddress: "192.0.2.128" });
+  assert.equal(discoveryTargets(labId, "192.0.2.128/25", []).allowRange, false);
+  const viewer = await createUserAndLogin(token, { username: "viewer-ip", displayName: "Viewer", password: "viewer-ip-fixture", role: "viewer" });
+  const editor = await createUserAndLogin(token, { username: "editor-ip", displayName: "Editor", password: "editor-ip-fixture", role: "editor" });
+  db.prepare("DELETE FROM userLabAccess WHERE labId=? AND userId=(SELECT id FROM users WHERE username=?)").run(labId, "editor-ip");
+  const url = `/api/ip-assignments/${assignment.id}`;
+  const portUrl = `/api/ports/${port.id}`;
+  for (const [path, payload] of [[url, { skipDiscovery: false }], [portUrl, { mtu: 1500 }]] as const) {
+    assert.equal((await app.inject({ method: "PATCH", url: path, payload })).statusCode, 401);
+    for (const denied of [viewer, editor]) {
+      assert.equal((await app.inject({ method: "PATCH", url: path, headers: { authorization: `Bearer ${denied}` }, payload })).statusCode, 403);
+    }
+  }
+  for (const [path, payload] of [[url, { skipDiscovery: "yes" }], [url, { assignmentType: "device", skipDiscovery: true }],
+    [portUrl, { mtu: 0 }], [portUrl, { mtu: 65536 }]] as const) {
+    assert.equal((await app.inject({ method: "PATCH", url: path, headers, payload })).statusCode, 400);
+  }
+  const snapshot = readJson(await app.inject({ method: "GET", url: "/api/admin/export", headers }));
+  for (const [table, key, invalid] of [["ports", "mtu", 10], ["ipAssignments", "skipDiscovery", 2]] as const) {
+    const bad = structuredClone(snapshot);
+    bad.data[table][0][key] = invalid;
+    const rejected = await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: bad });
+    assert.equal(rejected.statusCode, 422, rejected.body);
+    assert.deepEqual(discoveryTargets(labId, cidr, hosts).allowed, [hosts[0]]);
+  }
+  const enabled = await app.inject({ method: "PATCH", url, headers, payload: { skipDiscovery: false } });
+  assert.equal(readJson(enabled).skipDiscovery, false);
+  assert.deepEqual(discoveryTargets(labId, cidr, hosts).allowed, hosts);
+  await app.inject({ method: "PATCH", url: portUrl, headers, payload: { mtu: null } });
+  const restored = await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: snapshot });
+  assert.equal(restored.statusCode, 200, restored.body);
+  assert.deepEqual(discoveryTargets(labId, cidr, hosts).allowed, [hosts[0]]);
+  assert.deepEqual(db.prepare("SELECT mtu FROM ports WHERE id=?").get(port.id), { mtu: 9000 });
 });
 
 test("presentation settings validate, persist, reset and retain lab write authorization", async () => {
@@ -5072,6 +5129,23 @@ test("management IP edits preserve assignment ownership and roll back the whole 
     allocationMode: "static", dhcpScopeId: null,
   });
   assert.equal((readDeviceNetwork(child.id) as { managementIp: string | null }).managementIp, null);
+
+  const vm = await addDevice("guest-interfaces", {
+    deviceType: "vm", placement: "virtual", parentDeviceId: target.id,
+  });
+  const nic = await post("/api/ports", { deviceId: vm.id, name: "net0", kind: "virtual" });
+  const guestIp = await post("/api/ip-assignments", {
+    subnetId: subnet.id, ipAddress: "198.18.218.20", assignmentType: "vm",
+    deviceId: vm.id, vmId: vm.id, portId: nic.id,
+  });
+  const promote = await app.inject({
+    method: "PATCH", url: `/api/devices/${vm.id}`, headers,
+    payload: { syncManagementAssignment: true, managementIp: "198.18.218.20" },
+  });
+  assert.equal(promote.statusCode, 200, promote.body);
+  assert.equal(readJson(promote).managementIp, "198.18.218.20");
+  assert.equal((findIp("198.18.218.20") as { id: string }).id, guestIp.id);
+  assert.equal((await patch({ managementIp: "198.18.218.20" })).statusCode, 409);
 
   const scope = await post("/api/dhcp-scopes", {
     subnetId: subnet.id, name: "Management pool", startIp: "198.18.218.100", endIp: "198.18.218.120",
@@ -10267,7 +10341,7 @@ test("Docker, monitor TLS, and duplicate MAC migrations default existing rows sa
     DROP INDEX idx_docker_import_sources_enabled;
     DROP INDEX idx_docker_import_sources_lab_id;
 
-    ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
+    DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
     DROP TABLE snmpSyncSchedules;
 
@@ -10408,7 +10482,7 @@ test("storage topology migration upgrades a version-34 database without changing
     DROP TABLE driveSlots;
     DROP TABLE storageDrives;
     DROP TABLE driveBayTemplates;
-    ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
+    DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
     DROP TABLE snmpSyncSchedules;
     ALTER TABLE dockerImportSources DROP COLUMN verifyTls;
@@ -10540,7 +10614,7 @@ test("integration migrations upgrade schema 35 and remap legacy mirror schedules
   initializeDatabase();
   const legacy = new Database(legacyPath);
   legacy.exec(`
-    ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
+    DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
     DROP TABLE snmpSyncSchedules;
     ALTER TABLE dockerImportSources DROP COLUMN verifyTls;
@@ -10648,7 +10722,7 @@ test("integration migrations upgrade schema 35 and remap legacy mirror schedules
     ALTER TABLE portLinks DROP COLUMN label;
     ALTER TABLE portLinks DROP COLUMN visible;
     ALTER TABLE portLinks DROP COLUMN routeWaypoints;
-    ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; ALTER TABLE integrationConnections DROP COLUMN healthPollingEnabled; ALTER TABLE integrationConnections DROP COLUMN healthIntervalSeconds; ALTER TABLE integrationConnections DROP COLUMN healthLastCheckedAt; ALTER TABLE integrationConnections DROP COLUMN healthLastError; DROP TRIGGER floorplan_background_revision; DROP TRIGGER floorplan_marker_insert; DROP TRIGGER floorplan_marker_update; DROP TRIGGER floorplan_marker_delete; DROP TRIGGER floorplan_device_room; DROP TRIGGER floorplan_rack_room; DROP TABLE roomFloorplanMarkers; DROP TABLE roomFloorplans; DROP TRIGGER device_reference_immutable; DROP TRIGGER cable_reference_immutable; DROP INDEX idx_devices_publicReference; DROP INDEX idx_portLinks_publicReference; ALTER TABLE devices DROP COLUMN publicReference; ALTER TABLE portLinks DROP COLUMN publicReference; ALTER TABLE auditLog DROP COLUMN labIds; DROP INDEX IF EXISTS idx_auditLog_entity; ALTER TABLE deviceMonitors DROP COLUMN lastAlertAttemptAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertKind; ALTER TABLE deviceServices DROP COLUMN transportProtocol; ALTER TABLE deviceServices DROP COLUMN networkPort; ALTER TABLE rooms DROP COLUMN headerColor; ALTER TABLE racks DROP COLUMN headerColor; ALTER TABLE devices DROP COLUMN labelPosition; DROP TRIGGER cable_guide_device_delete;
+    DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; ALTER TABLE integrationConnections DROP COLUMN healthPollingEnabled; ALTER TABLE integrationConnections DROP COLUMN healthIntervalSeconds; ALTER TABLE integrationConnections DROP COLUMN healthLastCheckedAt; ALTER TABLE integrationConnections DROP COLUMN healthLastError; DROP TRIGGER floorplan_background_revision; DROP TRIGGER floorplan_marker_insert; DROP TRIGGER floorplan_marker_update; DROP TRIGGER floorplan_marker_delete; DROP TRIGGER floorplan_device_room; DROP TRIGGER floorplan_rack_room; DROP TABLE roomFloorplanMarkers; DROP TABLE roomFloorplans; DROP TRIGGER device_reference_immutable; DROP TRIGGER cable_reference_immutable; DROP INDEX idx_devices_publicReference; DROP INDEX idx_portLinks_publicReference; ALTER TABLE devices DROP COLUMN publicReference; ALTER TABLE portLinks DROP COLUMN publicReference; ALTER TABLE auditLog DROP COLUMN labIds; DROP INDEX IF EXISTS idx_auditLog_entity; ALTER TABLE deviceMonitors DROP COLUMN lastAlertAttemptAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertKind; ALTER TABLE deviceServices DROP COLUMN transportProtocol; ALTER TABLE deviceServices DROP COLUMN networkPort; ALTER TABLE rooms DROP COLUMN headerColor; ALTER TABLE racks DROP COLUMN headerColor; ALTER TABLE devices DROP COLUMN labelPosition; DROP TRIGGER cable_guide_device_delete;
     DROP TRIGGER cable_guide_device_room;
     DROP TRIGGER cable_guide_rack_room;
     ALTER TABLE portLinks DROP COLUMN routeMode;

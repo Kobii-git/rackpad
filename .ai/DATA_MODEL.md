@@ -233,3 +233,8 @@ Schema 62 appends `integrationConnections.options`, a JSON object defaulting to
 `{}`. Only NUT accepts `allowUnencrypted` (boolean); all other option keys/providers
 are rejected in routes and recovery. Option changes invalidate outstanding health
 and preview completions. Genuine schema-61 snapshots remain valid for migration.
+
+Schema 63 appends nullable `ports.mtu` (68–65535) and
+`ipAssignments.skipDiscovery` (0 by default, enabled only for reserved
+addresses). A partial index supports per-lab exclusions. Native restore accepts
+older records without either field and validates both when supplied.

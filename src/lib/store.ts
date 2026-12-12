@@ -2185,6 +2185,7 @@ export async function updatePort(
     "name",
     "kind",
     "speed",
+    "mtu",
     "linkState",
     "mode",
     "vlanId",

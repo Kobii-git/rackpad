@@ -60,6 +60,7 @@ export interface IntegrationPortSpec {
   // guest's parent host) and the addresses seen on it.
   virtualSwitchName?: string | null;
   ipAddresses?: string[];
+  mtu?: number | null;
 }
 
 // A hypervisor bridge/vswitch that becomes a Rackpad virtual switch on
@@ -80,6 +81,8 @@ export interface IntegrationDeviceMetadata {
   storageGb: number | null;
   guestOsName: string | null;
   proxmoxVersion: string | null;
+  details?: string;
+  agentStatus?: "available" | "unavailable" | "stopped" | "not-applicable";
   notes: string | null;
 }
 

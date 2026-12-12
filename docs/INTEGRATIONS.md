@@ -86,6 +86,10 @@ the new record to an existing device. Unbinding preserves the local device.
   OVS bridges remain virtual switches and do not invent host adapter ports.
   Physical Ethernet ports start as RJ45; review their connector media in inventory
   when the API does not identify it.
+  Where available, the preview shows QEMU agent status. Device imports retain
+  reported MTU and multiple eligible IPv4 addresses per interface. Review
+  address conflicts in the import result and filter guests by host in Devices.
+  Guests missing from a later pull remain in inventory.
   Matching existing devices remain unchanged under the merge-only contract,
   including manual connector choices, port IDs and cables. Previously imported
   hosts are not automatically enriched; review and add their missing fields

@@ -1652,6 +1652,16 @@ const SCHEMA_MIGRATIONS = [
     `,
   },
   { version:62, sql:`ALTER TABLE integrationConnections ADD COLUMN options TEXT NOT NULL DEFAULT '{}' CHECK(json_valid(options) AND json_type(options)='object');` },
+  {
+    version: 63,
+    sql: `
+      ALTER TABLE ports ADD COLUMN mtu INTEGER
+        CHECK(mtu IS NULL OR (typeof(mtu) = 'integer' AND mtu BETWEEN 68 AND 65535));
+      ALTER TABLE ipAssignments ADD COLUMN skipDiscovery INTEGER NOT NULL DEFAULT 0
+        CHECK(skipDiscovery = 0 OR (skipDiscovery = 1 AND assignmentType = 'reserved'));
+      CREATE INDEX idx_ip_discovery_exclusions ON ipAssignments(subnetId) WHERE skipDiscovery = 1;
+    `,
+  },
 ] as const;
 
 const applySchema = db.transaction(() => {

@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const ar = {
+  "Skip Discovery": "تخطّي الاكتشاف",
+  "MTU (bytes)": "وحدة الإرسال القصوى (بايت)",
+  "Guest agent": "وكيل النظام الضيف",
+  "Unavailable": "غير متاح",
   "No lab access": "لا يوجد وصول إلى أي مختبر",
   "Ask an administrator to grant you access to a lab.": "اطلب من المسؤول منحك الوصول إلى مختبر.",
   "Device saved. Refresh to see the latest data.": "تم حفظ الجهاز. حدّث الصفحة لعرض أحدث البيانات.",

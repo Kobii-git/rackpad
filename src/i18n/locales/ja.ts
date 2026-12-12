@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const ja = {
+  "Skip Discovery": "検出対象から除外",
+  "MTU (bytes)": "MTU（バイト）",
+  "Guest agent": "ゲストエージェント",
+  "Unavailable": "利用不可",
   "No lab access": "ラボへのアクセス権がありません",
   "Ask an administrator to grant you access to a lab.": "管理者にラボへのアクセス権の付与を依頼してください。",
   "Device saved. Refresh to see the latest data.": "デバイスを保存しました。最新のデータを表示するには更新してください。",

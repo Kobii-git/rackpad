@@ -1,4 +1,8 @@
 export const en = {
+  "Skip Discovery": "Skip Discovery",
+  "MTU (bytes)": "MTU (bytes)",
+  "Guest agent": "Guest agent",
+  "Unavailable": "Unavailable",
   "Chassis skin": "Chassis skin",
   "Graphite": "Graphite",
   "Silver": "Silver",

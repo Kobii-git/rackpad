@@ -90,7 +90,7 @@ function reserveManagementIp(
   if (target && (
     (target.deviceId !== device.id && (target.deviceId !== null || !target.portId)) ||
     target.assignmentType === "infrastructure" || target.assignmentType === "reserved" ||
-    target.vmId || target.containerId
+    (target.vmId && target.vmId !== device.id) || (target.containerId && target.containerId !== device.id)
   )) {
     throw new ValidationError(`IP ${ip} is already assigned.`, 409);
   }

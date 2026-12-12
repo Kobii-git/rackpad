@@ -515,6 +515,7 @@ test("image checks retain the current stable and beta recovery baselines in both
     "1.9.0-beta.7": "62",
     "1.9.0": "62",
     "1.9.1-beta.0": "62",
+    "1.9.1-beta.1": "62",
   }[version];
   assert.ok(expectedSchema, "review the published beta predecessor when preparing a new version");
   const { jobs } = workflow("docker-publish");
@@ -535,9 +536,9 @@ test("image checks retain the current stable and beta recovery baselines in both
         "ghcr.io/kobii-git/rackpad@sha256:c772ace14b832e0b855f92ede16bb79340d3a4edc6a3027c8ec6acb233cc6bec");
       assert.ok(step.run.includes('--previous-image "$PREVIOUS_STABLE_IMAGE" --previous-schema 55'));
     }
-    if (version === "1.9.1-beta.0") {
+    if (version === "1.9.1-beta.1") {
       assert.equal(step.env.PRECEDING_RELEASE_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:16abdf6e147a80e5b4abc882f9653562c73503cef9bc6a8a29fe61f002df0e49");
-      assert.equal(step.env.PREVIOUS_BETA_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:14982247fe0a5c65c32233003e670432ca6dbff131a5fa69e8810d33ee2375a5");
+      assert.equal(step.env.PREVIOUS_BETA_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:42d4042545adebf05a74d131ffec7844d4a26180cf4b4f5711f40b0bc395a2d6");
       assert.ok(step.run.includes('--previous-image "$PREVIOUS_BETA_IMAGE" --previous-schema 62'));
     }
     assert.ok(step.run.includes('--previous-image "$PRECEDING_RELEASE_IMAGE" --previous-schema "$PRECEDING_RELEASE_SCHEMA"'));
@@ -550,7 +551,7 @@ test("candidate smoke follows current schema across migrations while retaining p
   const source = readFileSync(new URL("./check-release-image.mjs", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "")
     .replaceAll("import.meta.url", JSON.stringify("file:///rackpad-fixture/scripts/check-release-image.mjs"));
-  for (const currentSchema of [55, 56, 58, 59, 60, 61, 62]) for (const previousSchema of [51, 53, 55, 57, 58, 59, 60, 61, 62].filter(value => value <= currentSchema)) for (const platform of ["linux/amd64", "linux/arm64"]) {
+  for (const currentSchema of [55, 56, 58, 59, 60, 61, 62, 63]) for (const previousSchema of [51, 53, 55, 57, 58, 59, 60, 61, 62].filter(value => value <= currentSchema)) for (const platform of ["linux/amd64", "linux/arm64"]) {
     const exercises = [];
     const selectedImages = new Map();
     let nonce = 0;

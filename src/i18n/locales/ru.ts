@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const ru = {
+  "Skip Discovery": "Пропустить при обнаружении",
+  "MTU (bytes)": "MTU (байты)",
+  "Guest agent": "Гостевой агент",
+  "Unavailable": "Недоступен",
   "No lab access": "Нет доступа к лабораториям",
   "Ask an administrator to grant you access to a lab.": "Попросите администратора предоставить вам доступ к лаборатории.",
   "Device saved. Refresh to see the latest data.": "Устройство сохранено. Обновите страницу, чтобы увидеть актуальные данные.",

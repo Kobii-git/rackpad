@@ -1,6 +1,10 @@
 import type { TranslationMap } from "../base";
 
 export const es = {
+  "Skip Discovery": "Omitir el descubrimiento",
+  "MTU (bytes)": "MTU (octetos)",
+  "Guest agent": "Agente invitado",
+  "Unavailable": "No disponible",
   "No lab access": "Sin acceso a laboratorios",
   "Ask an administrator to grant you access to a lab.": "Pide a un administrador que te conceda acceso a un laboratorio.",
   "Device saved. Refresh to see the latest data.": "Dispositivo guardado. Actualiza la vista para ver los datos más recientes.",
