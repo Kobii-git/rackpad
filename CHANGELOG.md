@@ -8,6 +8,11 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## 1.9.1-beta.1
 
+### Security
+
+- Update minimatch to 11.0.10 for runtime file matching and development
+  tooling to address CVE-2026-141514.
+
 ### Added
 
 - Assign multiple IPv4 addresses to a port, view them in Devices and Networks
