@@ -84,7 +84,9 @@ The utilization grid counts the subnet gateway as occupied once, even when a
 DHCP scope or an assignment also documents that address. Click or tap a cell
 to show its details. With a keyboard, Tab into the grid, use the arrow keys to
 move between addresses, press Enter or Space to open details, and press Escape
-to close them.
+to close them. For subnets larger than 256 addresses, use **Previous addresses**
+and **Next addresses** to browse the ranges or search for an IP to jump directly
+to its cell. The utilization summary covers the whole subnet.
 
 ## DHCP scopes, zones, and reservations
 
@@ -117,7 +119,8 @@ a DHCP pool unless the IP is in a static zone.
 
 Select a port in **Devices** and choose **Assign address**. Check the subnet,
 IPv4 address, allocation mode and port before saving. Repeat for additional
-addresses on the same interface. Networks shows the port alongside its device.
+addresses on the same interface. The Interfaces table lists each port's
+assigned addresses. Networks shows the port alongside its device.
 Use the device editor to change a management IP.
 
 To keep a particular address out of [Discovery](DISCOVERY.md#excluding-a-reserved-address),

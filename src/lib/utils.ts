@@ -110,7 +110,7 @@ export function intToIp(n: number): string {
   ].join(".");
 }
 
-function isIpv4Text(value: string): boolean {
+export function isIpv4Text(value: string): boolean {
   const octets = value.split(".");
   return (
     octets.length === 4 &&

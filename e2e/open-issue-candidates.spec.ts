@@ -553,7 +553,8 @@ test("multiple port addresses and a reserved discovery exclusion persist in Netw
     headers, data: { labId, cidr: "10.234.80.0/24", name: "Port addresses" },
   })).json();
   const device = await (await request.post("/api/devices", {
-    headers, data: { labId, hostname: "port-addresses", deviceType: "server" },
+    headers,
+    data: { labId, hostname: "port-addresses", deviceType: "server", managementIp: "10.234.80.9" },
   })).json();
   const port = await (await request.post("/api/ports", {
     headers, data: { deviceId: device.id, name: "eno-test", kind: "rj45", position: 1 },
@@ -568,8 +569,36 @@ test("multiple port addresses and a reserved discovery exclusion persist in Netw
       await page.getByRole("button", { name: "Assign IP", exact: true }).click();
       await expect.poll(assignments).toContainEqual(expect.objectContaining({ ipAddress, portId: port.id }));
     }
+    const secondPort = await request.post("/api/ports", {
+      headers, data: { deviceId: device.id, name: "eno-idle", kind: "rj45", position: 2 },
+    });
+    expect(secondPort.status()).toBe(201);
+    const { id: secondPortId } = (await secondPort.json()) as { id: string };
+
+    await page.goto(`/devices/${device.id}?tab=ports`);
+    await expect(page.getByRole("columnheader", { name: "IP addresses" })).toBeVisible();
+    const addressedRow = page.getByRole("row").filter({ hasText: "eno-test" });
+    const idleRow = page.getByRole("row").filter({ hasText: "eno-idle" });
+    await expect(addressedRow).toContainText("10.234.80.5");
+    await expect(addressedRow).toContainText("10.234.80.6");
+    await expect(addressedRow).not.toContainText("10.234.80.9");
+    await expect(idleRow).toContainText("Unassigned");
+
+    const portOnly = await request.post("/api/ip-assignments", {
+      headers,
+      data: {
+        subnetId: subnet.id, ipAddress: "10.234.80.8",
+        assignmentType: "interface", portId: secondPortId,
+      },
+    });
+    expect(portOnly.status()).toBe(201);
+    await page.reload();
+    await expect(idleRow).toContainText("10.234.80.8");
+    await expect(idleRow).not.toContainText("Unassigned");
+
     await page.goto(`/networks?subnetId=${subnet.id}`);
     await expect(page.getByText("eno-test", { exact: true })).toHaveCount(2);
+    await expect(page.getByRole("group", { name: "Address utilization" }).getByRole("button")).toHaveCount(256);
     await page.getByRole("button", { name: "Allocate", exact: true }).last().click();
     await page.getByRole("button", { name: /^reserved$/i }).click();
     await page.getByRole("textbox", { name: "IP address", exact: true }).fill("10.234.80.7");

@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type {
   Device,
   DeviceTypeDefinition,
+  IpAssignment,
   Port,
   PortLink,
   VirtualSwitch,
@@ -29,6 +30,7 @@ interface PortListProps {
   snmpVerifiedPortIds?: Set<string>;
   onSelectPort?: (portId: string) => void;
   selectedPortId?: string;
+  ipAssignmentsByPort?: ReadonlyMap<string, readonly IpAssignment[]>;
   selectedPortIds?: Set<string>;
   onTogglePortSelection?: (portId: string) => void;
 }
@@ -44,6 +46,7 @@ export function PortList({
   snmpVerifiedPortIds,
   onSelectPort,
   selectedPortId,
+  ipAssignmentsByPort,
   selectedPortIds,
   onTogglePortSelection,
 }: PortListProps) {
@@ -55,6 +58,7 @@ export function PortList({
       deviceTypes,
     ) === "patch_panel";
   const patchPanelRows = isPatchPanel ? buildPatchPanelRows(ports) : [];
+  const showIpAddresses = ipAssignmentsByPort !== undefined && !isPatchPanel;
 
   return (
     <div className="rk-table-shell">
@@ -64,6 +68,7 @@ export function PortList({
             {onTogglePortSelection && <Th className="w-1">{t("Select")}</Th>}
             <Th className="w-1">•</Th>
             <Th>{t("Port")}</Th>
+            {showIpAddresses && <Th>{t("IP addresses")}</Th>}
             <Th>{t("Type")}</Th>
             <Th>{t("Speed")}</Th>
             <Th>{t("Mode")}</Th>
@@ -199,6 +204,7 @@ export function PortList({
               })
             : ports.map((port) => {
                 const link = links[port.id];
+                const portIps = ipAssignmentsByPort?.get(port.id);
                 let otherDevice: Device | undefined;
                 let otherPort: Port | undefined;
                 if (link) {
@@ -258,6 +264,23 @@ export function PortList({
                         </span>
                       </Mono>
                     </Td>
+                    {showIpAddresses && (
+                      <Td>
+                        {portIps?.length ? (
+                          <div className="space-y-0.5">
+                            {portIps.map((assignment) => (
+                              <Mono key={assignment.id} dir="ltr" className="block">
+                                {assignment.ipAddress}
+                              </Mono>
+                            ))}
+                          </div>
+                        ) : (
+                          <span className="text-xs text-[var(--text-muted)]">
+                            {t("Unassigned")}
+                          </span>
+                        )}
+                      </Td>
+                    )}
                     <Td>
                       <span className="inline-flex items-center gap-2">
                         <span
