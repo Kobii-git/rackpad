@@ -99,7 +99,7 @@ import {
   relativeTime,
   statusLabel,
 } from "@/lib/utils";
-import { formatDeviceAddress } from "@/lib/network-labels";
+import { formatVlanLabel, formatDeviceAddress } from "@/lib/network-labels";
 import {
   deviceTypeBase,
   deviceTypeMatchesTemplate,
@@ -3275,7 +3275,7 @@ export default function DeviceDetail() {
                           {vlans.map((vlan) => (
                             <option key={vlan.id} value={vlan.id}>
                               {t("VLAN")}
-                              {vlan.vlanId} · {vlan.name}
+                              {formatVlanLabel(vlan, " · ")}
                             </option>
                           ))}
                         </Select>

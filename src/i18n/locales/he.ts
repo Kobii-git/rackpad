@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const he = {
+  "Network segments": "מקטעי רשת",
+  "Network segment": "מקטע רשת",
+  "All segments": "כל המקטעים",
+  "Default segment": "מקטע ברירת מחדל",
+  "Add segment": "הוספת מקטע",
+  "Delete segment {name}?": "למחוק את המקטע {name}?",
+  "Network segment change failed.": "שינוי מקטע הרשת נכשל.",
   "Skip Discovery": "דילוג על גילוי",
   "MTU (bytes)": "MTU (בתים)",
   "Guest agent": "סוכן אורח",

@@ -44,7 +44,7 @@ import type {
   WifiController,
   WifiSsid,
 } from "@/lib/types";
-import { formatDeviceAddress } from "@/lib/network-labels";
+import { formatVlanLabel, formatDeviceAddress } from "@/lib/network-labels";
 import { localizedDeviceTypeIdLabel } from "@/lib/device-types";
 import {
   cidrSize,
@@ -1779,7 +1779,7 @@ function buildLinksByPortId(portLinks: PortLink[]) {
 }
 
 function formatVlan(vlan?: Vlan) {
-  return vlan ? `${vlan.vlanId} - ${vlan.name}` : "";
+  return vlan ? formatVlanLabel(vlan) : "";
 }
 
 function formatMonitorTarget(monitor: DeviceMonitor) {

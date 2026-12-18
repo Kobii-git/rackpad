@@ -19,6 +19,21 @@ forcing a VLAN record.
 
 ![Rackpad device review showing an unmanaged environment sensor whose management IP differs from its recorded assignment](./screenshots/devices-ip-mismatches.png)
 
+## Network segments
+
+Name separate Layer 2 access networks under **Networks → Network segments**.
+Select the segment when adding a tagged network or editing a VLAN. Each segment
+can use the same VLAN numbers independently. Use the segment filter to browse
+the associated VLANs and subnets.
+
+Existing VLANs and VLANs created by unscoped imports or range allocation use the
+default segment. VLAN ranges plan capacity for the default segment. SNMP and
+controller sync leave manually assigned VLANs and subnets in named segments
+alone. Move a segment's VLANs before deleting the segment.
+
+IPv4 CIDRs must still be unique and non-overlapping within each lab. Moving a
+VLAN preserves its existing subnet and interface links.
+
 ## Subnet integrity
 
 Rackpad stores IPv4 CIDRs in canonical network form and rejects equivalent or

@@ -1676,6 +1676,29 @@ const SCHEMA_MIGRATIONS = [
       CREATE INDEX idx_documentationAttachments_page ON documentationAttachments(documentationPageId);
     `,
   },
+  {
+    version: 65,
+    sql: `
+      CREATE TABLE networkSegments (
+        id TEXT PRIMARY KEY,
+        labId TEXT NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
+        name TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(name)) BETWEEN 1 AND 120),
+        UNIQUE(labId, name)
+      );
+      ALTER TABLE vlans ADD COLUMN segmentId TEXT REFERENCES networkSegments(id);
+      DROP INDEX idx_vlans_lab_vlanId;
+      CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId) WHERE segmentId IS NULL;
+      CREATE UNIQUE INDEX idx_vlans_segment_vlanId ON vlans(segmentId, vlanId) WHERE segmentId IS NOT NULL;
+      CREATE TRIGGER vlan_segment_insert BEFORE INSERT ON vlans
+        WHEN NEW.segmentId IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM networkSegments WHERE id = NEW.segmentId AND labId = NEW.labId
+        ) BEGIN SELECT RAISE(ABORT, 'VLAN segment must belong to its lab.'); END;
+      CREATE TRIGGER vlan_segment_update BEFORE UPDATE OF segmentId, labId ON vlans
+        WHEN NEW.segmentId IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM networkSegments WHERE id = NEW.segmentId AND labId = NEW.labId
+        ) BEGIN SELECT RAISE(ABORT, 'VLAN segment must belong to its lab.'); END;
+    `,
+  },
 ] as const;
 
 const applySchema = db.transaction(() => {

@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const ja = {
+  "Network segments": "ネットワークセグメント一覧",
+  "Network segment": "ネットワークセグメント",
+  "All segments": "すべてのセグメント",
+  "Default segment": "既定のセグメント",
+  "Add segment": "セグメントを追加",
+  "Delete segment {name}?": "セグメント {name} を削除しますか？",
+  "Network segment change failed.": "ネットワークセグメントを変更できませんでした。",
   "Skip Discovery": "検出対象から除外",
   "MTU (bytes)": "MTU（バイト）",
   "Guest agent": "ゲストエージェント",

@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const tr = {
+  "Network segments": "Ağ segmentleri",
+  "Network segment": "Ağ segmenti",
+  "All segments": "Tüm segmentler",
+  "Default segment": "Varsayılan segment",
+  "Add segment": "Segment ekle",
+  "Delete segment {name}?": "{name} segmenti silinsin mi?",
+  "Network segment change failed.": "Ağ segmenti değiştirilemedi.",
   "Skip Discovery": "Keşfi atla",
   "MTU (bytes)": "MTU (bayt)",
   "Guest agent": "Konuk aracı",

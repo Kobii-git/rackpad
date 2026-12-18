@@ -52,7 +52,7 @@ import type {
   WifiRadio,
   WifiSsid,
 } from "@/lib/types";
-import { formatDeviceAddress } from "@/lib/network-labels";
+import { formatVlanLabel, formatDeviceAddress } from "@/lib/network-labels";
 import { deviceTypeBase } from "@/lib/device-types";
 import { relativeTime, statusLabel } from "@/lib/utils";
 import {
@@ -1517,7 +1517,7 @@ function SsidEditor({
             <option value="">{t("Unassigned")}</option>
             {vlans.map((vlan) => (
               <option key={vlan.id} value={vlan.id}>
-                {vlan.vlanId} · {vlan.name}
+                {formatVlanLabel(vlan, " · ")}
               </option>
             ))}
           </select>

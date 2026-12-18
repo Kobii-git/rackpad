@@ -242,6 +242,7 @@ const exportBackupSnapshot = db.transaction(
             "SELECT * FROM storagePoolDrives ORDER BY poolId, createdAt, driveId",
           )
           .all(),
+        networkSegments: db.prepare("SELECT * FROM networkSegments ORDER BY labId, name, id").all(),
         vlans: db.prepare("SELECT * FROM vlans ORDER BY vlanId, id").all(),
         vlanRanges: db
           .prepare("SELECT * FROM vlanRanges ORDER BY startVlan, id")
@@ -510,6 +511,7 @@ function validateBackupNetworkIntegrity(input: {
   labs: Record<string, unknown>[];
   rooms: Record<string, unknown>[];
   racks: Record<string, unknown>[];
+  networkSegments: Record<string, unknown>[];
   vlans: Record<string, unknown>[];
   vlanRanges: Record<string, unknown>[];
   subnets: Record<string, unknown>[];
@@ -576,12 +578,25 @@ function validateBackupNetworkIntegrity(input: {
   }
 
   const labIds = new Set(input.labs.map((row) => String(row.id ?? "")));
+  const segmentLabs = new Map<string, string>();
+  for (const row of input.networkSegments) {
+    const id = requiredString(row, "id", { maxLength: 80 });
+    const labId = requiredString(row, "labId", { maxLength: 80 });
+    requiredString(row, "name", { maxLength: 120 });
+    if (!labIds.has(labId) || segmentLabs.has(id)) {
+      invalid("Backup network segment has a missing lab or duplicate ID.", "networkSegment", id);
+    }
+    segmentLabs.set(id, labId);
+  }
   const vlansById = new Map<string, { id: string; labId: string }>();
   for (const row of input.vlans) {
     const id = entityId(row);
     const labId = String(row.labId ?? "");
     if (!labIds.has(labId)) {
       invalid("Backup VLAN references a missing lab.", "vlan", id);
+    }
+    if (row.segmentId != null && (typeof row.segmentId !== "string" || segmentLabs.get(row.segmentId) !== labId)) {
+      invalid("Backup VLAN references a missing network segment or one in a different lab.", "vlan", id);
     }
     vlansById.set(id, { id, labId });
   }
@@ -1330,6 +1345,7 @@ const restoreBackupSnapshot = db.transaction(
       data.storagePoolDrives ?? [],
       "data.storagePoolDrives",
     );
+    const networkSegments = normalizeArrayRecordArray(data.networkSegments ?? [], "data.networkSegments");
     const vlans = normalizeArrayRecordArray(data.vlans, "data.vlans");
     const vlanRanges = normalizeArrayRecordArray(
       data.vlanRanges,
@@ -1471,6 +1487,7 @@ const restoreBackupSnapshot = db.transaction(
       labs,
       rooms,
       racks,
+      networkSegments,
       vlans,
       vlanRanges,
       subnets,
@@ -1737,6 +1754,7 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM dhcpScopes;
     DELETE FROM subnets;
     DELETE FROM vlans;
+    DELETE FROM networkSegments;
     DELETE FROM vlanRanges;
     DELETE FROM portTemplates;
     DELETE FROM hardwareTemplateDefaults;
@@ -1827,8 +1845,9 @@ const restoreBackupSnapshot = db.transaction(
     INSERT INTO storagePoolDrives (poolId, driveId, createdAt)
     VALUES (?, ?, ?)
   `);
+    const insertNetworkSegment = db.prepare("INSERT INTO networkSegments (id, labId, name) VALUES (?, ?, ?)");
     const insertVlan = db.prepare(
-      "INSERT INTO vlans (id, labId, vlanId, name, description, color) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO vlans (id, labId, vlanId, name, description, color, segmentId) VALUES (?, ?, ?, ?, ?, ?, ?)",
     );
     const insertVlanRange = db.prepare(
       "INSERT INTO vlanRanges (id, labId, name, startVlan, endVlan, purpose, color) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -2472,6 +2491,9 @@ const restoreBackupSnapshot = db.transaction(
         Number(row.membersShareHostIp ?? 0),
       );
     }
+    for (const row of networkSegments) {
+      insertNetworkSegment.run(row.id, row.labId, row.name);
+    }
     for (const row of vlans) {
       insertVlan.run(
         row.id,
@@ -2480,6 +2502,7 @@ const restoreBackupSnapshot = db.transaction(
         row.name,
         row.description ?? null,
         row.color ?? null,
+        row.segmentId ?? null,
       );
     }
     for (const row of vlanRanges) {
@@ -3090,6 +3113,7 @@ const restoreBackupSnapshot = db.transaction(
         wifiSsids: wifiSsids.length,
         wifiRadios: wifiRadios.length,
         wifiClientAssociations: wifiClientAssociations.length,
+        networkSegments: networkSegments.length,
         vlans: vlans.length,
         subnets: subnets.length,
         users: users.length,

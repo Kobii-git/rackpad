@@ -52,6 +52,7 @@ import type {
   UiSettings,
   UserRole,
   Vlan,
+  NetworkSegment,
   VlanRange,
   VirtualSwitch,
   WifiAccessPoint,
@@ -136,6 +137,7 @@ interface State {
   portLinks: PortLink[];
   virtualSwitches: VirtualSwitch[];
   vlans: Vlan[];
+  networkSegments: NetworkSegment[];
   vlanRanges: VlanRange[];
   subnets: Subnet[];
   scopes: DhcpScope[];
@@ -173,6 +175,7 @@ const EMPTY_DATA = {
   portLinks: [] as PortLink[],
   virtualSwitches: [] as VirtualSwitch[],
   vlans: [] as Vlan[],
+  networkSegments: [] as NetworkSegment[],
   vlanRanges: [] as VlanRange[],
   subnets: [] as Subnet[],
   scopes: [] as DhcpScope[],
@@ -1247,6 +1250,7 @@ export async function loadAll(
         ports: api.getPorts(),
         portLinks: api.getPortLinks(),
         vlans: api.getVlans(),
+        networkSegments: api.getNetworkSegments({ labId: activeLab.id }),
         vlanRanges: api.getVlanRanges(),
         subnets: api.getSubnets(),
         scopes: api.getDhcpScopes(),
@@ -1605,6 +1609,7 @@ export async function loadAll(
         ports: allPorts,
         portLinks: allPortLinks,
         vlans: allVlans,
+        networkSegments: sortByName((resolved.get("networkSegments") as NetworkSegment[] | undefined) ?? []),
         vlanRanges: allVlanRanges,
         subnets: allSubnets,
         scopes: allScopes,
@@ -1990,7 +1995,7 @@ export function previewNextVlanId(rangeId: string): number | null {
   return nextFreeVlanId(
     range.startVlan,
     range.endVlan,
-    state.vlans.map((vlan) => vlan.vlanId),
+    state.vlans.filter((vlan) => !vlan.segmentId).map((vlan) => vlan.vlanId),
   );
 }
 
@@ -3841,12 +3846,33 @@ export async function allocateVlan(
   return created;
 }
 
+export async function saveNetworkSegment(labId: string, name: string, id?: string) {
+  const saved = id ? await api.renameNetworkSegment(id, name) : await api.createNetworkSegment({ labId, name });
+  setState((prev) => prev.lab.id === saved.labId ? {
+    ...prev,
+    networkSegments: sortByName([...prev.networkSegments.filter((entry) => entry.id !== saved.id), saved]),
+    vlans: prev.vlans.map((vlan) => vlan.segmentId === saved.id ? { ...vlan, segmentName: saved.name } : vlan),
+  } : prev);
+  void recordAudit(id ? "vlan.segment.update" : "vlan.segment.create", "NetworkSegment", saved.id, saved.name);
+  return saved;
+}
+
+export async function deleteNetworkSegment(id: string) {
+  await api.deleteNetworkSegment(id);
+  setState((prev) => ({
+    ...prev,
+    networkSegments: prev.networkSegments.filter((segment) => segment.id !== id),
+  }));
+  await refreshAuditHistory();
+}
+
 export async function createVlanRecord(
-  input: Omit<Vlan, "id" | "labId">,
+  input: Omit<Vlan, "id" | "labId" | "segmentName">,
 ): Promise<Vlan> {
   const created = await api.createVlan({
     labId: state.lab.id,
     vlanId: input.vlanId,
+    segmentId: input.segmentId,
     name: input.name,
     description: input.description,
     color: input.color,

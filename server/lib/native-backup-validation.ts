@@ -518,7 +518,8 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "purpose",
     "color",
   ],
-  vlans: ["id", "labId", "vlanId", "name", "description", "color"],
+  networkSegments: ["id", "labId", "name"],
+  vlans: ["id", "labId", "vlanId", "name", "description", "color", "segmentId"],
   wifiAccessPoints: [
     "deviceId",
     "controllerId",
@@ -655,11 +656,18 @@ export function validateRackpadSqliteDatabase(
   if (schema.version < 64 && database.prepare("SELECT name FROM sqlite_master WHERE name = 'documentationAttachments' COLLATE NOCASE").get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy documentation attachment schema.`);
   }
+  if (schema.version < 65 && (
+    database.prepare("SELECT name FROM sqlite_master WHERE name = 'networkSegments' COLLATE NOCASE").get() ||
+    database.prepare("SELECT 1 FROM pragma_table_info('vlans') WHERE name = 'segmentId' COLLATE NOCASE").get()
+  )) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy network segment schema.`);
+  }
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
   )) {
     if (schema.version < 64 && table === "documentationAttachments") continue;
+    if (schema.version < 65 && table === "networkSegments") continue;
     if (schema.version < 61 && ["integrationRecordBindings","integrationLatestReadings","externalMonitorMappings"].includes(table)) continue;
     if (schema.version < 60 && (table === "roomFloorplans" || table === "roomFloorplanMarkers")) continue;
     if (schema.version === 50 && (table === "deviceStackMembers" || table === "deviceStackMemberMacs")) continue;
@@ -677,6 +685,7 @@ export function validateRackpadSqliteDatabase(
       continue;
     }
     for (const column of requiredColumns) {
+      if (schema.version < 65 && table === "vlans" && column === "segmentId") continue;
       if (schema.version < 63 && ((table === "ports" && column === "mtu") ||
           (table === "ipAssignments" && column === "skipDiscovery"))) continue;
       if (schema.version < 62 && table === "integrationConnections" && column === "options") continue;
@@ -697,6 +706,14 @@ export function validateRackpadSqliteDatabase(
     throw new RackpadSqliteValidationError(
       `${label} is missing required Rackpad schema: ${missingSchema.join(", ")}.`,
     );
+  }
+
+  if (schema.version >= 65 && database.prepare(`
+    SELECT 1 FROM vlans LEFT JOIN networkSegments ON networkSegments.id = vlans.segmentId
+    WHERE vlans.segmentId IS NOT NULL AND (networkSegments.id IS NULL OR vlans.labId != networkSegments.labId)
+    LIMIT 1
+  `).get()) {
+    throw new RackpadSqliteValidationError(`${label} contains VLANs in a network segment outside their lab.`);
   }
 
   if (schema.version >= 64) {

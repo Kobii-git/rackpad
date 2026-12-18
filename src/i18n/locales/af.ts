@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const af = {
+  "Network segments": "Netwerksegmente",
+  "Network segment": "Netwerksegment",
+  "All segments": "Alle segmente",
+  "Default segment": "Versteksegment",
+  "Add segment": "Voeg segment by",
+  "Delete segment {name}?": "Vee segment {name} uit?",
+  "Network segment change failed.": "Die netwerksegment kon nie gewysig word nie.",
   "Skip Discovery": "Slaan ontdekking oor",
   "MTU (bytes)": "MTU (grepe)",
   "Guest agent": "Gasagent",

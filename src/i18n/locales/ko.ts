@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const ko = {
+  "Network segments": "네트워크 세그먼트 목록",
+  "Network segment": "네트워크 세그먼트",
+  "All segments": "모든 세그먼트",
+  "Default segment": "기본 세그먼트",
+  "Add segment": "세그먼트 추가",
+  "Delete segment {name}?": "세그먼트 {name}을(를) 삭제할까요?",
+  "Network segment change failed.": "네트워크 세그먼트를 변경하지 못했습니다.",
   "Skip Discovery": "검색에서 제외",
   "MTU (bytes)": "MTU(바이트)",
   "Guest agent": "게스트 에이전트",

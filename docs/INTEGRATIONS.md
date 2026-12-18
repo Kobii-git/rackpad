@@ -257,7 +257,7 @@ just as read-only previews:
   profiles and per-port overrides ("native" → access, "all" → trunk
   carrying every site VLAN, "customize" → trunk with the explicit tagged
   list); Omada reads the port PVID and treats the built-in "All" profile
-  as a trunk. VLAN links resolve against the lab's VLANs by number, so
+  as a trunk. VLAN links resolve against the lab’s default-segment VLANs by number, so
   apply the network preview first if the VLANs are new.
 - **Placement:** imported physical devices land unracked ("loose gear")
   so nothing guesses at physical location — rack them afterwards from the
