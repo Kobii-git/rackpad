@@ -62,10 +62,9 @@ constraints for changes.
   with a startup warning. Use Fastify's trusted request IP/host/protocol; never
   read forwarded host/protocol directly. The public edge must overwrite forwarded
   headers, and application-port access should be restricted to controlled proxies.
-- CodeQL does not model the global Fastify plugin, so its per-route
-  `js/missing-rate-limiting` reports are excluded until 2026-11-30. Runtime
-  cross-route/proxy tests and the ESLint single-app-factory rule plus
-  `lint:proof` are mandatory compensating controls.
+- CodeQL checks `js/missing-rate-limiting`. Runtime cross-route and proxy
+  tests verify the global Fastify limiter. The ESLint single-app-factory rule
+  and its `lint:proof` probe guard against a second Fastify app.
 
 ## Secrets and key loss
 

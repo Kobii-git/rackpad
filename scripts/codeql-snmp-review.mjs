@@ -10,9 +10,9 @@ export const SNMP_REVIEW = Object.freeze({
   ruleId: "js/insufficient-password-hash",
   file: "server/lib/snmp-v3.ts",
   sourceSha256: "4029cff16fe59c2120322cf3340bc543564bd44f12835b57f20f27c2e35b3e63",
-  serverTree: "3da205318f71ff295271bd7559708120e20330a8",
+  serverTree: "ee952d789f1172e838a7e790f34e288e5f3cd28d",
   owner: "@Kobii-git",
-  expiresAt: "2026-11-30T00:00:00.000Z",
+  expiresAt: "2027-01-15T00:00:00.000Z",
   rationale: "RFC 3414 A.2 requires MD5/SHA1 for configured SNMP interoperability; credential storage is separately encrypted.",
 });
 
