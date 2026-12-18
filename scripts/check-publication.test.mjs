@@ -516,7 +516,7 @@ test("image checks retain the current stable and beta recovery baselines in both
     "1.9.0": "62",
     "1.9.1-beta.0": "62",
     "1.9.1-beta.1": "62",
-    "1.9.1": "62",
+    "1.9.1": "63",
   }[version];
   assert.ok(expectedSchema, "review the published beta predecessor when preparing a new version");
   const { jobs } = workflow("docker-publish");
@@ -543,7 +543,9 @@ test("image checks retain the current stable and beta recovery baselines in both
       assert.ok(step.run.includes('--previous-image "$PREVIOUS_BETA_IMAGE" --previous-schema 62'));
     }
     if (version === "1.9.1") {
-      assert.equal(step.env.PRECEDING_RELEASE_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:16abdf6e147a80e5b4abc882f9653562c73503cef9bc6a8a29fe61f002df0e49");
+      assert.equal(step.env.PRECEDING_RELEASE_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:626add77346754c143e3109d0b8878dbfb0084eba824e7d604705b6e2353be71");
+      assert.equal(step.env.STABLE_190_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:16abdf6e147a80e5b4abc882f9653562c73503cef9bc6a8a29fe61f002df0e49");
+      assert.ok(step.run.includes('--previous-image "$STABLE_190_IMAGE" --previous-schema 62'));
       assert.equal(step.env.PREVIOUS_BETA_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:676ffcb5376c8a41fd4e3f1f56782ac51453cb90f8a832e6a9bb5b9b8a0a9a49");
       assert.equal(step.env.PREVIOUS_BETA_SCHEMA, "63");
       assert.ok(step.run.includes('--previous-image "$PREVIOUS_BETA_IMAGE" --previous-schema "$PREVIOUS_BETA_SCHEMA"'));
