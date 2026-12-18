@@ -1,9 +1,8 @@
 # Rackpad Installation Guide
 
-Current stable release: `v1.9.0` ([upgrade notes](docs/releases/v1.9.0.md)).
-Read the [v1.9.1 upgrade and rollback instructions](docs/releases/v1.9.1.md)
-before upgrading stable installations to schema 63. The
-[v1.9.1-beta.1 notes](docs/releases/v1.9.1-beta.1.md) cover the testing image.
+Current stable release: `v1.9.2` ([upgrade notes](docs/releases/v1.9.2.md)).
+Stable installations before v1.9.1 can use the
+[schema 63 migration notes](docs/releases/v1.9.1.md).
 Use [GitHub Releases](https://github.com/Kobii-git/rackpad/releases) to confirm
 the immutable tag and published artifacts before installation.
 
