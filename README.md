@@ -30,9 +30,9 @@ devices, ports, cables, Networks/IPAM, storage, Wi-Fi, compute, discovery,
 monitoring, documentation, images, integrations, reports, labs, and
 administration into one clean app.
 
-Stable: **v1.8.6**.
+Stable: **v1.9.1**.
 Use [GitHub Releases](https://github.com/Kobii-git/rackpad/releases) to confirm published artifacts.
-See the [stable release notes](https://github.com/Kobii-git/rackpad/releases/tag/v1.8.6).
+See the [stable release notes](https://github.com/Kobii-git/rackpad/releases/tag/v1.9.1).
 
 This branch prepares **v1.8.4-dev.7** for dependency, IPAM, template-editor, stack-layout, and deployment testing.
 See the [beta upgrade and acceptance notes](docs/releases/v1.8.4-beta.9.md).
