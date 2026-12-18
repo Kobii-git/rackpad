@@ -6,6 +6,13 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [1.9.2]
+
+### Security
+
+- Update Fastify from 5.12.7 to 5.12.10 for the upstream security fixes.
+  See the [release and rollback notes](docs/releases/v1.9.2.md).
+
 ## [1.9.1]
 
 ### Added
