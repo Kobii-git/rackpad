@@ -6,6 +6,19 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## 1.10.0-beta.0
+
+### Added
+
+- Attach PDF manuals up to 6 MiB to Docs pages and download them from the
+  page, including when opened from a linked device (#270).
+
+### Upgrade
+
+Schema 64 stores PDF attachments with their Docs pages. Logical backups include
+attachments. Use native backup and restore if a snapshot exceeds the JSON
+restore limit. See the [beta upgrade and rollback notes](docs/releases/v1.10.0-beta.0.md).
+
 ## [1.9.1]
 
 ### Added
