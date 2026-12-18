@@ -5054,6 +5054,57 @@ test("documentation images open safely with mouse and keyboard", async ({
   await mousePopup.close();
 });
 
+test("documentation PDF uploads and downloads from a linked device", async ({ page, request }) => {
+  await authenticate(page);
+  const headers = { authorization: `Bearer ${token}` };
+  const title = "PDF test device manual";
+  const pdfName = "Hardware manual.pdf";
+  const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
+  const docResponse = await request.post("/api/documentation", {
+    headers, data: { labId: "lab_home", title },
+  });
+  expect(docResponse.status()).toBe(201);
+  const { id: pageId } = (await docResponse.json()) as { id: string };
+  let deviceId: string | undefined;
+  try {
+    const deviceResponse = await request.post("/api/devices", {
+      headers, data: { labId: "lab_home", hostname: "pdf-test-device", deviceType: "server" },
+    });
+    expect(deviceResponse.status()).toBe(201);
+    deviceId = ((await deviceResponse.json()) as { id: string }).id;
+    const linked = await request.post(`/api/documentation/${pageId}/device-links`, {
+      headers, data: { deviceId },
+    });
+    expect(linked.status()).toBe(201);
+    await page.goto(`/devices/${deviceId}`);
+    const linkedManual = page.getByRole("link", { name: title });
+    await expect(linkedManual).toBeVisible();
+    await linkedManual.click();
+    const section = page.getByRole("region", { name: "PDF attachments" });
+    await expect(section.getByText("No PDF attachments.")).toBeVisible();
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      section.getByRole("button", { name: "Attach PDF" }).click(),
+    ]);
+    await chooser.setFiles({ name: pdfName, mimeType: "application/pdf", buffer: pdf });
+    await expect(section.getByText(pdfName, { exact: true })).toBeVisible();
+
+    await page.reload();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      section.getByRole("button", { name: `Download ${pdfName}` }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(pdfName);
+    expect(await readFile(await download.path() as string)).toEqual(pdf);
+    page.once("dialog", (dialog) => dialog.accept());
+    await section.getByRole("button", { name: `Delete ${pdfName}?` }).click();
+    await expect(section.getByText("No PDF attachments.")).toBeVisible();
+  } finally {
+    await request.delete(`/api/documentation/${pageId}`, { headers });
+    if (deviceId) await request.delete(`/api/devices/${deviceId}`, { headers });
+  }
+});
+
 test("device overview storage follows topology precedence without rewriting manual storage", async ({
   page,
   request,
@@ -6864,7 +6915,18 @@ test.describe("address utilization", () => {
       });
       const gatewayDetails = page.getByRole("dialog", { name: gateway });
       const usedCount = page.getByText("1 / 510", { exact: true });
+      const previous = page.getByRole("button", { name: "Previous addresses" });
+      const next = page.getByRole("button", { name: "Next addresses" });
+      const search = page.getByRole("textbox", { name: "IP address", exact: true });
       await expect(usedCount).toBeVisible();
+      await expect(grid.getByRole("button")).toHaveCount(256);
+      await expect(grid.getByRole("button", { name: "198.18.240.255" })).toBeVisible();
+      await expect(gatewayCell).toHaveCount(0);
+      await expect(previous).toBeDisabled();
+      await next.click();
+      await expect(next).toBeDisabled();
+      await expect(grid.getByRole("button")).toHaveCount(256);
+      await expect(gatewayCell).toHaveCount(1);
       await expect(grid.locator('button[tabindex="0"]')).toHaveCount(1);
       await expect(gatewayCell.locator("span")).toHaveCSS("opacity", "1");
       await gatewayCell.hover();
@@ -6879,26 +6941,28 @@ test.describe("address utilization", () => {
       await expect(gatewayCell).toBeFocused();
 
       await page.keyboard.press("Home");
-      await expect(
-        grid.getByRole("button", { name: "198.18.240.0" }),
-      ).toBeFocused();
-      await page.keyboard.press("ArrowRight");
       const freeCell = grid.getByRole("button", {
-        name: "198.18.240.1",
+        name: "198.18.241.0",
         exact: true,
       });
       await expect(freeCell).toBeFocused();
+      await page.keyboard.press("ArrowRight");
+      await expect(gatewayCell).toBeFocused();
+      await page.keyboard.press("ArrowLeft");
+      await expect(freeCell).toBeFocused();
       await expect(freeCell.locator("span")).toHaveCSS("opacity", "0.18");
       await page.keyboard.press("Enter");
-      const freeDetails = page.getByRole("dialog", { name: "198.18.240.1" });
+      const freeDetails = page.getByRole("dialog", { name: "198.18.241.0" });
       await expect(freeDetails.getByText("free", { exact: true })).toBeVisible();
       await page.keyboard.press("Escape");
       await page.keyboard.press("End");
-      await expect(gatewayCell).toBeFocused();
+      const broadcast = grid.getByRole("button", { name: "198.18.241.255" });
+      await expect(broadcast).toBeFocused();
       await page.keyboard.press("Space");
-      await expect(gatewayDetails).toBeVisible();
+      const broadcastDetails = page.getByRole("dialog", { name: "198.18.241.255" });
+      await expect(broadcastDetails.getByText("broadcast", { exact: true })).toBeVisible();
       await freeCell.tap();
-      await expect(gatewayDetails).toBeHidden();
+      await expect(broadcastDetails).toBeHidden();
       await expect(freeDetails).toBeVisible();
       await page.getByRole("heading", { name: "Address utilization" }).tap();
       await expect(freeDetails).toBeHidden();
@@ -6907,6 +6971,17 @@ test.describe("address utilization", () => {
       await page.keyboard.press("Tab");
       await expect(freeDetails).toBeHidden();
       await expect(freeCell).not.toBeFocused();
+
+      await previous.click();
+      await expect(previous).toBeDisabled();
+      await search.fill("198.18.242.1");
+      await search.press("Enter");
+      await expect(search).toHaveJSProperty("validationMessage", "Enter an IP address in this subnet.");
+      await expect(gatewayCell).toHaveCount(0);
+      await search.fill(gateway);
+      await search.press("Enter");
+      await expect(gatewayCell).toBeFocused();
+      await expect(usedCount).toBeVisible();
 
       const scope = await request.post("/api/dhcp-scopes", {
         headers,
@@ -6931,12 +7006,39 @@ test.describe("address utilization", () => {
       expect(assignment.status()).toBe(201);
       await page.reload();
       await expect(usedCount).toBeVisible();
+      await next.click();
       await gatewayCell.tap();
       await expect(gatewayDetails).toContainText("Gateway");
       await expect(gatewayDetails).toContainText("Dynamic pool gateway");
       await expect(gatewayDetails).toContainText("test-router");
     } finally {
       await request.delete(`/api/subnets/${subnetId}`, { headers });
+    }
+  });
+
+  test("renders small subnets without address navigation", async ({ page, request }) => {
+    await authenticate(page);
+    const headers = { authorization: `Bearer ${token}` };
+    for (const [cidr, cellCount] of [
+      ["198.18.242.0/30", 4],
+      ["198.18.242.4/31", 2],
+      ["198.18.242.6/32", 1],
+    ] as const) {
+      const response = await request.post("/api/subnets", {
+        headers,
+        data: { labId: "lab_home", cidr, name: cidr },
+      });
+      expect(response.status()).toBe(201);
+      const { id } = (await response.json()) as { id: string };
+
+      try {
+        await page.goto(`/networks?subnetId=${id}`);
+        const grid = page.getByRole("group", { name: "Address utilization" });
+        await expect(grid.getByRole("button")).toHaveCount(cellCount);
+        await expect(page.getByRole("button", { name: "Next addresses" })).toHaveCount(0);
+      } finally {
+        await request.delete(`/api/subnets/${id}`, { headers });
+      }
     }
   });
 });

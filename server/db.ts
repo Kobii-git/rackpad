@@ -1662,6 +1662,20 @@ const SCHEMA_MIGRATIONS = [
       CREATE INDEX idx_ip_discovery_exclusions ON ipAssignments(subnetId) WHERE skipDiscovery = 1;
     `,
   },
+  {
+    version: 64,
+    sql: `
+      CREATE TABLE documentationAttachments (
+        id TEXT PRIMARY KEY,
+        documentationPageId TEXT NOT NULL REFERENCES documentationPages(id) ON DELETE CASCADE,
+        fileName TEXT NOT NULL CHECK(length(fileName) BETWEEN 1 AND 180),
+        dataBase64 TEXT NOT NULL CHECK(length(dataBase64) BETWEEN 1 AND 8388608),
+        byteLength INTEGER NOT NULL CHECK(typeof(byteLength) = 'integer' AND byteLength BETWEEN 1 AND 6291456),
+        createdAt TEXT NOT NULL
+      );
+      CREATE INDEX idx_documentationAttachments_page ON documentationAttachments(documentationPageId);
+    `,
+  },
 ] as const;
 
 const applySchema = db.transaction(() => {

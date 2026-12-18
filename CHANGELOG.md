@@ -6,6 +6,52 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## 1.10.0-beta.0
+
+### Added
+
+- Attach PDF manuals up to 6 MiB to Docs pages and download them from the
+  page, including when opened from a linked device (#270).
+
+### Upgrade
+
+Schema 64 stores PDF attachments with their Docs pages. Logical backups include
+attachments. Use native backup and restore if a snapshot exceeds the JSON
+restore limit. See the [beta upgrade and rollback notes](docs/releases/v1.10.0-beta.0.md).
+
+## [1.9.1]
+
+### Added
+
+- Assign multiple IPv4 addresses to a port and record its MTU. The Interfaces
+  table shows each port's assigned addresses. Proxmox imports preserve eligible
+  interface assignments, and Devices can filter guests by host (#252, #264, #269).
+- Exclude individual reserved addresses from manual and scheduled Discovery in
+  their lab with **Skip Discovery** (#265).
+
+### Fixed
+
+- Browse the full IPv4 subnet in Address utilization and search for an IP.
+  Gateway, DHCP, and assignment details are available throughout the range
+  (#251, #267).
+- Keep a signed-in viewer with no lab grants on **No lab access** and stop
+  repeated inventory requests. **Check access** retries after a grant (#259).
+- Save unrelated device edits when an existing management IP conflicts.
+  Management IP changes remain atomic, and a guest can promote its own port
+  address without duplicating the IPAM entry (#260).
+- Preserve the available Proxmox host and guest details on import and leave
+  saved hardware, notes, and IPs intact during API inventory sync (#252).
+
+### Security
+
+- Carry forward dependency security updates from the 1.9.1 betas and update
+  Vite and semver to patched versions for the release build.
+
+### Upgrade
+
+Schema 63 adds optional interface MTU and an opt-in Discovery preference.
+Read the [upgrade and rollback notes](docs/releases/v1.9.1.md).
+
 ## 1.9.1-beta.1
 
 ### Security

@@ -18,6 +18,13 @@ Images inserted into Markdown are stored as data URLs in the documentation page.
 Use them for diagrams, rack photos, room references, screenshots, or small
 how-to images.
 
+## PDF attachments
+
+Open a saved Docs page and choose **Attach PDF**. Each file can be up to
+6 MB. Anyone with read access to the page's lab can download its PDFs. A
+device linked to the page can open it from **Linked documentation**. Lab
+editors can delete attachments, and deleting the page also deletes its files.
+
 ## Device Images
 
 Open Rackpad -> `Devices`, choose a device, then open the `Images` tab.
@@ -43,10 +50,17 @@ wall-mount references, serial label photos, or before/after cabling shots.
 
 Admin backups include:
 
-- documentation pages
+- documentation pages and their PDF attachments
 - inline Markdown images
 - device image attachments
 - labels and notes
+
+PDF contents are included in logical and native backups. A logical restore
+uploads the entire JSON snapshot and is subject to Rackpad's 20 MiB API body
+limit. Base64 representation increases the size of PDF data in JSON.
+Use a [native SQLite snapshot](../INSTALL.md#native-sqlite-snapshots-optional)
+and [offline native restore](../INSTALL.md#offline-native-restore) for
+installations whose logical backup exceeds that limit.
 
 Before upgrades, download a backup from:
 

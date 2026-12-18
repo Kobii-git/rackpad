@@ -1,6 +1,6 @@
 {
   "name": "rackpad",
-  "version": "1.9.1-beta.1",
+  "version": "1.10.0-beta.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -120,6 +120,6 @@
     "tsx": "^4.23.15",
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.72.0",
-    "vite": "^8.3.5"
+    "vite": "^8.3.7"
   }
 }

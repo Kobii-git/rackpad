@@ -1,7 +1,17 @@
 import { useI18n } from "@/i18n";
-import { type KeyboardEvent, useId, useMemo, useRef, useState } from "react";
+import {
+  type FormEvent,
+  type KeyboardEvent,
+  useId,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
 import type { DhcpScope, IpAssignment, Subnet } from "@/lib/types";
-import { cidrBounds, intToIp, ipToInt } from "@/lib/utils";
+import { cidrBounds, intToIp, ipToInt, isIpv4Text } from "@/lib/utils";
+import { Button } from "@/components/ui/Button";
+import { Input } from "@/components/ui/Input";
 import {
   Popover,
   PopoverContent,
@@ -20,6 +30,7 @@ interface IpUtilizationBarProps {
 }
 
 const EMPTY_SCOPES: DhcpScope[] = [];
+const ADDRESSES_PER_PAGE = 256;
 
 export function IpUtilizationBar(props: IpUtilizationBarProps) {
   const { id, cidr, gateway } = props.subnet;
@@ -36,6 +47,9 @@ function IpUtilizationGrid({
   const { t } = useI18n();
   const detailsId = useId();
   const gridRef = useRef<HTMLDivElement>(null);
+  const addressInputRef = useRef<HTMLInputElement>(null);
+  const pendingFocusIp = useRef<number | null>(null);
+  const [page, setPage] = useState(0);
   const [openIp, setOpenIp] = useState<number | null>(null);
   const [focusIndex, setFocusIndex] = useState(0);
   const {
@@ -93,12 +107,46 @@ function IpUtilizationGrid({
     return usedAddresses.size;
   }, [subnetGateway, technicalMap, usedMap]);
   const pct = Math.round((used / hostCount) * 100);
+  const pageStart = baseInt + page * ADDRESSES_PER_PAGE;
+  const pageEnd = Math.min(pageStart + ADDRESSES_PER_PAGE - 1, broadcastInt);
   const addresses = Array.from(
-    { length: Math.min(total, 256) },
-    (_, index) => baseInt + index,
+    { length: pageEnd - pageStart + 1 },
+    (_, index) => pageStart + index,
   );
-  if (subnetGateway !== null && subnetGateway >= baseInt + addresses.length) {
-    addresses.push(subnetGateway);
+
+  useLayoutEffect(() => {
+    const target = pendingFocusIp.current;
+    if (target === null) return;
+    pendingFocusIp.current = null;
+    focusCell(gridRef.current, target - pageStart);
+  }, [pageStart]);
+
+  function changePage(nextPage: number) {
+    setOpenIp(null);
+    setFocusIndex(0);
+    setPage(nextPage);
+  }
+
+  function findAddress(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const field = addressInputRef.current;
+    if (!field) return;
+    const address = field.value.trim();
+    const target = isIpv4Text(address) ? ipToInt(address) : -1;
+    if (target < baseInt || target > broadcastInt) {
+      field.setCustomValidity(t("Enter an IP address in this subnet."));
+      field.reportValidity();
+      return;
+    }
+
+    const targetPage = Math.floor((target - baseInt) / ADDRESSES_PER_PAGE);
+    if (targetPage === page) {
+      setOpenIp(null);
+      focusCell(gridRef.current, target - pageStart);
+    } else {
+      pendingFocusIp.current = target;
+      changePage(targetPage);
+    }
   }
 
   return (
@@ -115,6 +163,51 @@ function IpUtilizationGrid({
           <span className="text-[var(--accent-primary)]">{pct}%</span>
         </div>
       </div>
+
+      {total > ADDRESSES_PER_PAGE && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={page === 0}
+              onClick={() => changePage(page - 1)}
+            >
+              {t("Previous addresses")}
+            </Button>
+            <span
+              dir="ltr"
+              role="status"
+              className="font-mono text-[11px] text-[var(--text-secondary)]"
+            >
+              {intToIp(pageStart)} – {intToIp(pageEnd)}
+            </span>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={pageEnd === broadcastInt}
+              onClick={() => changePage(page + 1)}
+            >
+              {t("Next addresses")}
+            </Button>
+          </div>
+          <form className="flex items-center gap-2" onSubmit={findAddress}>
+            <Input
+              ref={addressInputRef}
+              className="w-36"
+              dir="ltr"
+              aria-label={t("IP address")}
+              placeholder={t("IP address")}
+              onInput={(event) => event.currentTarget.setCustomValidity("")}
+            />
+            <Button type="submit" size="sm" variant="outline">
+              {t("Search")}
+            </Button>
+          </form>
+        </div>
+      )}
 
       <div
         ref={gridRef}

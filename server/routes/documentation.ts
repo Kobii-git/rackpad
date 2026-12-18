@@ -10,6 +10,11 @@ import {
 } from "../lib/lab-access.js";
 import { createId } from "../lib/ids.js";
 import {
+  MAX_DOCUMENTATION_PDF_BASE64,
+  pdfDownloadDisposition,
+  validateDocumentationPdf,
+} from "../lib/documentation-pdf.js";
+import {
   asObject,
   optionalString,
   requiredString,
@@ -17,6 +22,12 @@ import {
 } from "../lib/validation.js";
 
 const MAX_MARKDOWN_LENGTH = 10 * 1024 * 1024;
+const ATTACHMENT_METADATA = "id, documentationPageId, fileName, byteLength, createdAt";
+
+function attachmentPage(pageId: string) {
+  return db.prepare("SELECT labId FROM documentationPages WHERE id = ?")
+    .get(pageId) as { labId: string } | undefined;
+}
 
 export const documentationRoutes: FastifyPluginAsync = async (app) => {
   app.get<{ Querystring: { labId?: string } }>("/", async (req, reply) => {
@@ -103,6 +114,64 @@ export const documentationRoutes: FastifyPluginAsync = async (app) => {
       }
 
       return reply.status(400).send({ error: "deviceId or pageId is required." });
+    },
+  );
+
+  app.get<{ Params: { pageId: string } }>("/:pageId/attachments", async (req, reply) => {
+    const { pageId } = req.params;
+    if (!assertLabReadFromRow(req, reply, attachmentPage(pageId))) return;
+    return db.prepare(`SELECT ${ATTACHMENT_METADATA} FROM documentationAttachments
+      WHERE documentationPageId = ? ORDER BY createdAt DESC, id`).all(pageId);
+  });
+
+  app.post<{ Params: { pageId: string } }>(
+    "/:pageId/attachments",
+    { bodyLimit: MAX_DOCUMENTATION_PDF_BASE64 + 2048 },
+    async (req, reply) => {
+      const { pageId } = req.params;
+      if (!assertLabWriteFromRow(req, reply, attachmentPage(pageId))) return;
+      const { fileName, dataBase64, byteLength } = validateDocumentationPdf(asObject(req.body));
+      const id = createId("docpdf");
+      const createdAt = new Date().toISOString();
+      db.prepare(`INSERT INTO documentationAttachments
+        (id, documentationPageId, fileName, dataBase64, byteLength, createdAt)
+        VALUES (?, ?, ?, ?, ?, ?)`).run(id, pageId, fileName, dataBase64, byteLength, createdAt);
+      return reply.status(201).send({ id, documentationPageId: pageId, fileName, byteLength, createdAt });
+    },
+  );
+
+  app.get<{ Params: { pageId: string; attachmentId: string } }>(
+    "/:pageId/attachments/:attachmentId/download",
+    async (req, reply) => {
+      const { pageId, attachmentId } = req.params;
+      if (!assertLabReadFromRow(req, reply, attachmentPage(pageId))) return;
+      const attachment = db.prepare(`SELECT fileName, dataBase64 FROM documentationAttachments
+        WHERE documentationPageId = ? AND id = ?`).get(pageId, attachmentId) as
+        { fileName: string; dataBase64: string } | undefined;
+      if (!attachment) return reply.status(404).send({ error: "Documentation attachment not found." });
+      return reply
+        .type("application/pdf")
+        .header("Content-Disposition", pdfDownloadDisposition(attachment.fileName))
+        .header("X-Content-Type-Options", "nosniff")
+        .send(Buffer.from(attachment.dataBase64, "base64"));
+    },
+  );
+
+  app.delete<{ Params: { pageId: string; attachmentId: string } }>(
+    "/:pageId/attachments/:attachmentId",
+    (req, reply) => {
+      const { pageId, attachmentId } = req.params;
+      return withAuditedDeletion(req, reply, {
+        entityType: "DocumentationPage", entityId: pageId,
+        action: "documentation.attachment.delete",
+        summary: `Deleted a PDF attachment from documentation page ${pageId}`,
+      }, () => {
+        if (!assertLabWriteFromRow(req, reply, attachmentPage(pageId))) return;
+        const deleted = db.prepare(`DELETE FROM documentationAttachments
+          WHERE documentationPageId = ? AND id = ?`).run(pageId, attachmentId);
+        if (deleted.changes === 0) return reply.status(404).send({ error: "Documentation attachment not found." });
+        return true;
+      });
     },
   );
 

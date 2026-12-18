@@ -30,9 +30,9 @@ devices, ports, cables, Networks/IPAM, storage, Wi-Fi, compute, discovery,
 monitoring, documentation, images, integrations, reports, labs, and
 administration into one clean app.
 
-This branch prepares **v1.9.1-beta.1**. The current stable release is [v1.9.0](docs/releases/v1.9.0.md).
-Use [GitHub Releases](https://github.com/Kobii-git/rackpad/releases) to confirm published artifacts.
-Read the [beta upgrade and rollback notes](docs/releases/v1.9.1-beta.1.md) before testing schema 63.
+For **v1.9.1**, read the [upgrade and rollback notes](docs/releases/v1.9.1.md)
+before moving to schema 63. Confirm the published tag and artifacts in
+[GitHub Releases](https://github.com/Kobii-git/rackpad/releases).
 
 Docker is the supported deployment; native Proxmox LXC remains experimental.
 See the [changelog](./CHANGELOG.md); the latest-tag badge may show a prerelease.
@@ -370,7 +370,7 @@ OIDC users must reset passwords in the identity provider.
 
 Use the [installation guide](./INSTALL.md) for the canonical Linux, Windows,
 Proxmox, source-build, backup, update, and recovery procedures. Stable installations
-can pin `RACKPAD_TAG=1.9.0`; `latest` follows stable and `beta` follows testing.
+can pin a published version; `latest` follows stable and `beta` follows testing.
 The normal deployment uses one hardened container and a persistent SQLite volume.
 
 ## Linux test deploy

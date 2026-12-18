@@ -645,6 +645,24 @@ export default function DeviceDetail() {
   const deviceIps = device?.id
     ? ipAssignments.filter((assignment) => assignment.deviceId === device.id)
     : [];
+  const ipAssignmentsByPort = useMemo(() => {
+    const portIds = new Set(devicePorts.map((port) => port.id));
+    const assignmentsByPort = new Map<string, IpAssignment[]>();
+    for (const assignment of ipAssignments) {
+      const { portId, deviceId, integrity } = assignment;
+      if (
+        !portId ||
+        !portIds.has(portId) ||
+        (deviceId && deviceId !== device?.id) ||
+        (integrity && integrity.state !== "ok")
+      ) continue;
+
+      const portAssignments = assignmentsByPort.get(portId);
+      if (portAssignments) portAssignments.push(assignment);
+      else assignmentsByPort.set(portId, [assignment]);
+    }
+    return assignmentsByPort;
+  }, [device?.id, devicePorts, ipAssignments]);
   const hostSharedAssignment =
     device?.managementIp && device.parentDeviceId
       ? ipAssignments.find(
@@ -2009,6 +2027,7 @@ export default function DeviceDetail() {
                         deviceTypes={deviceTypes}
                         vlansById={vlanById}
                         virtualSwitchesById={virtualSwitchById}
+                        ipAssignmentsByPort={ipAssignmentsByPort}
                         onSelectPort={(portId) => {
                           setCreatingPort(false);
                           setSelectedPortId(portId);
@@ -2036,7 +2055,7 @@ export default function DeviceDetail() {
                   port={selectedPort}
                   addresses={selectedPort && !creatingPort && selectedPort.kind !== "power" && (
                     <div className="space-y-2 text-xs">
-                      {deviceIps.filter(ip => ip.portId === selectedPort.id).map(ip => (
+                      {ipAssignmentsByPort.get(selectedPort.id)?.map(ip => (
                         <div key={ip.id} className="flex items-center justify-between">
                           <Mono>{ip.ipAddress}</Mono>
                           {canEdit && <Button size="sm" variant="ghost" onClick={() => openPortAddress(selectedPort, ip)}>{t("Edit")}</Button>}

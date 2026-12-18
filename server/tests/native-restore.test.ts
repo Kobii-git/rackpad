@@ -87,6 +87,82 @@ test("offline native restore validates, preserves mode, and creates a safety sna
   }
 });
 
+test("offline native recovery preserves PDF attachments larger than the logical restore limit", async () => {
+  const directory = temporaryRestoreDirectory();
+  const active = path.join(directory, "active.db");
+  const source = path.join(directory, "source.db");
+  const backup = path.join(directory, "native-backup.db");
+  try {
+    fixture(active, "before");
+    fixture(source, "with attachments");
+    const writer = new Database(source);
+    const limit = 6 * 1024 * 1024;
+    const bytes = Buffer.alloc(limit, 32);
+    bytes.write("%PDF-1.4\n");
+    bytes.write("%%EOF\n", limit - 6);
+    const dataBase64 = bytes.toString("base64");
+    try {
+      writer.exec(`INSERT INTO labs(id, name) VALUES ('lab-pdf','Manuals');
+        INSERT INTO documentationPages(id,labId,title,content,createdAt,updatedAt)
+        VALUES ('doc-pdf','lab-pdf','Device manuals','','2026-12-18','2026-12-18');`);
+      const insert = writer.prepare(`INSERT INTO documentationAttachments
+        (id, documentationPageId, fileName, dataBase64, byteLength, createdAt)
+        VALUES (?, 'doc-pdf', ?, ?, ?, '2026-12-18')`);
+      for (const index of [1, 2, 3]) insert.run(`pdf-${index}`, `manual-${index}.pdf`, dataBase64, limit);
+      assert.ok(dataBase64.length * 3 > 20 * 1024 * 1024);
+      await writer.backup(backup);
+    } finally {
+      writer.close();
+    }
+    await restoreNativeBackup({ source: backup, active });
+    assert.equal(marker(active), "with attachments");
+    const restored = new Database(active, { readonly: true });
+    try {
+      const rows = restored.prepare(`SELECT id, documentationPageId, dataBase64, byteLength
+        FROM documentationAttachments ORDER BY id`).iterate() as Iterable<{
+          id: string; documentationPageId: string; dataBase64: string; byteLength: number;
+        }>;
+      let count = 0;
+      for (const row of rows) {
+        count += 1;
+        assert.equal(row.id, `pdf-${count}`);
+        assert.equal(row.documentationPageId, "doc-pdf");
+        assert.equal(row.byteLength, limit);
+        assert.equal(row.dataBase64 === dataBase64, true);
+      }
+      assert.equal(count, 3);
+    } finally {
+      restored.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("offline native restore rejects an attachment table marked as schema 63", async () => {
+  const directory = temporaryRestoreDirectory();
+  const active = path.join(directory, "active.db");
+  const source = path.join(directory, "source.db");
+  try {
+    fixture(active, "before");
+    fixture(source, "forged", 63);
+    const assertRejected = async () => {
+      await assert.rejects(restoreNativeBackup({ source, active }), /inconsistent legacy documentation attachment schema/);
+      assert.equal(marker(active), "before");
+    };
+    await assertRejected();
+    const database = new Database(source);
+    try {
+      database.exec("ALTER TABLE documentationAttachments RENAME TO temporaryAttachments; ALTER TABLE temporaryAttachments RENAME TO DOCUMENTATIONATTACHMENTS;");
+    } finally {
+      database.close();
+    }
+    await assertRejected();
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
 test("offline native restore round-trips unmanaged device status", async () => {
   const directory = temporaryRestoreDirectory();
   const active = path.join(directory, "active.db");
