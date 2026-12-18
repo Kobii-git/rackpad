@@ -280,8 +280,8 @@ export const portsRoutes: FastifyPluginAsync = async (app) => {
 
     db.transaction(() => {
       db.prepare(`
-        INSERT INTO ports (id, deviceId, name, position, kind, speed, linkState, mode, vlanId, allowedVlanIds, description, face, virtualSwitchId, macAddress)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO ports (id, deviceId, name, position, kind, speed, linkState, mode, vlanId, allowedVlanIds, description, face, virtualSwitchId, macAddress, mtu)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(
         id,
         deviceId,
@@ -297,6 +297,7 @@ export const portsRoutes: FastifyPluginAsync = async (app) => {
         face,
         virtualSwitchId ?? null,
         macAddress,
+        optionalInteger(body, 'mtu', { min: 68, max: 65535 }) ?? null,
       )
       const stackMemberId = optionalString(body, 'stackMemberId', { maxLength: 80 }) ?? null
       assertPortStackMember(deviceId, stackMemberId)
@@ -351,6 +352,8 @@ export const portsRoutes: FastifyPluginAsync = async (app) => {
         : null
 
     if (name !== undefined) { updates.push('name = ?'); values.push(name) }
+    const mtu = optionalInteger(body, 'mtu', { min: 68, max: 65535 })
+    if (mtu !== undefined) { updates.push('mtu = ?'); values.push(mtu) }
     if (speed !== undefined) { updates.push('speed = ?'); values.push(speed) }
     if (vlanId !== undefined) { updates.push('vlanId = ?'); values.push(normalizedVlanId) }
     if (virtualSwitchId !== undefined) { updates.push('virtualSwitchId = ?'); values.push(virtualSwitchId) }

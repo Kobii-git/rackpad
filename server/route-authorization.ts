@@ -344,7 +344,7 @@ function routeKey(method: string, url: string) {
   return `${method.toUpperCase()} ${canonicalUrl}`;
 }
 
-function configuredAuthorization(
+function getRouteAuthorizationMetadata(
   method: HTTPMethods | HTTPMethods[],
   url: string,
 ) {
@@ -367,7 +367,7 @@ export function configureRouteAuthorization(app: FastifyInstance) {
     const methods = Array.isArray(options.method)
       ? options.method
       : [options.method];
-    const authorization = configuredAuthorization(options.method, options.url);
+    const authorization = getRouteAuthorizationMetadata(options.method, options.url);
     if (!authorization) {
       throw new Error(
         `API route is missing authorization metadata: ${methods.join(",")} ${options.url}`,

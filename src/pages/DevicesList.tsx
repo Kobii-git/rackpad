@@ -128,6 +128,13 @@ export default function DevicesList() {
   const deviceMonitors = useStore((s) => s.deviceMonitors);
   const canEdit = canEditInventory(currentUser);
   const [query, setQuery] = useState("");
+  const [hostId, setHostId] = useState("");
+  const guestHosts = useMemo(() => {
+    const ids = new Set(devices.filter(device => ["vm", "container"].includes(deviceTypeBase(device.deviceType, deviceTypes)))
+      .map(device => device.parentDeviceId));
+    return devices.filter(device => ids.has(device.id)).sort((a, b) => a.hostname.localeCompare(b.hostname));
+  }, [devices, deviceTypes]);
+  const hostFilter = guestHosts.some(host => host.id === hostId) ? hostId : "";
   const [type, setType] = useState<DeviceType | null>(null);
   const [sort, setSort] = useState<SortState<SortKey>>({
     key: "hostname",
@@ -292,6 +299,8 @@ export default function DevicesList() {
   const filtered = useMemo(() => {
     return devices
       .filter((device) => {
+        if (hostFilter && (device.parentDeviceId !== hostFilter ||
+          !["vm", "container"].includes(deviceTypeBase(device.deviceType, deviceTypes)))) return false;
         if (type && device.deviceType !== type) return false;
         if (statusParam && device.status !== statusParam) return false;
         if (showUnplacedOnly && !isUnplacedDevice(device)) return false;
@@ -332,6 +341,8 @@ export default function DevicesList() {
       );
   }, [
     assignmentsByDeviceId,
+    hostFilter,
+    deviceTypes,
     deviceById,
     devices,
     ipMismatchDeviceIds,
@@ -726,6 +737,12 @@ export default function DevicesList() {
               className="pl-7"
             />
           </div>
+          {guestHosts.length > 0 && (
+            <Select ariaLabel={t("Host")} value={hostFilter} onChange={setHostId}>
+              <option value="">{t("Host")} · {t("All")}</option>
+              {guestHosts.map(host => <option key={host.id} value={host.id}>{host.hostname}</option>)}
+            </Select>
+          )}
           <Select
             ariaLabel={t("Status")}
             value={statusParam ?? ""}
@@ -1413,6 +1430,9 @@ export default function DevicesList() {
                           <Mono className="text-[var(--color-fg)]">
                             {device.managementIp ?? "-"}
                           </Mono>
+                          {(assignmentsByDeviceId.get(device.id) ?? [])
+                            .filter(ip => ip.ipAddress !== device.managementIp && !matchedAssignedIps.includes(ip.ipAddress))
+                            .map(ip => <Mono key={ip.id} className="block text-[11px] text-[var(--color-fg-subtle)]">{ip.ipAddress}</Mono>)}
                           {matchedAssignedIps.length > 0 && (
                             <Mono
                               data-testid="matched-assigned-ip"

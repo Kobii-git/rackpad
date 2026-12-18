@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const vi = {
+  "Skip Discovery": "Bỏ qua khi khám phá",
+  "MTU (bytes)": "MTU (byte)",
+  "Guest agent": "Tác nhân máy khách",
+  "Unavailable": "Không khả dụng",
+  "No lab access": "Không có quyền truy cập phòng lab",
+  "Ask an administrator to grant you access to a lab.": "Hãy yêu cầu quản trị viên cấp quyền truy cập vào một phòng lab.",
+  "Device saved. Refresh to see the latest data.": "Đã lưu thiết bị. Làm mới để xem dữ liệu mới nhất.",
+  "Check access": "Kiểm tra quyền truy cập",
   "Chassis skin": "Giao diện khung máy",
   "Graphite": "Màu than chì",
   "Silver": "Màu bạc",
@@ -335,6 +343,10 @@ export const vi = {
   "Imported container {name}.": "Thùng nhập khẩu {name}.",
   "Subnet": "Mạng con",
   "IP address": "Địa chỉ IP",
+  "Previous addresses": "Các địa chỉ trước",
+  "Next addresses": "Các địa chỉ tiếp theo",
+  "Enter an IP address in this subnet.": "Nhập địa chỉ IP trong mạng con này.",
+  "IP addresses": "Danh sách địa chỉ IP",
   "Type": "Loại",
   "Allocation": "Phân bổ",
   "DHCP scope": "Phạm vi DHCP",

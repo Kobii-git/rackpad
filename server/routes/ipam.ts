@@ -15,6 +15,7 @@ import {
   ensureCidr,
   ensureIpv4,
   optionalString,
+  optionalBoolean,
   optionalStringArray,
   optionalEnum,
   requiredEnum,
@@ -35,16 +36,12 @@ import {
   validateAssignmentReferences,
 } from '../lib/ip-assignment-integrity.js'
 
-const IP_ZONE_KINDS = ['static', 'dhcp', 'reserved', 'infrastructure'] as const
-const ASSIGNMENT_TYPES = ['device', 'interface', 'vm', 'container', 'reserved', 'infrastructure'] as const
-const ALLOCATION_MODES = ['static', 'dhcp-reservation'] as const
-const TECHNICAL_ASSIGNMENT_TYPES = new Set<string>(['reserved', 'infrastructure'])
-const TECHNICAL_OVERLAY_ASSIGNMENT_TYPES = new Set<string>([
-  'interface',
-  'reserved',
-  'infrastructure',
-])
-const HOST_ASSIGNMENT_TYPES = new Set<string>(['device', 'interface', 'vm', 'container'])
+import {
+  ALLOCATION_MODES,
+  ASSIGNMENT_TYPES,
+  IP_ZONE_KINDS,
+  validateAssignmentSemantics,
+} from '../lib/ip-assignment-rules.js'
 
 function parseScope(row: Record<string, unknown>) {
   return parseRow(row, ['dnsServers'])
@@ -56,11 +53,6 @@ function parseSubnet(row: Record<string, unknown>) {
 
 function stringifyDnsServers(value: string[] | null | undefined) {
   return value ? JSON.stringify(value.map((entry) => ensureIpv4(entry, 'dnsServers'))) : null
-}
-
-function ipInRange(ipAddress: string, startIp: string, endIp: string) {
-  const target = ipToInt(ipAddress)
-  return target >= ipToInt(startIp) && target <= ipToInt(endIp)
 }
 
 function ensureIpRange(startIp: string, endIp: string, label: string) {
@@ -171,153 +163,6 @@ function validateSubnetChildrenForCidr(subnetId: string, cidr: string) {
       `Existing ${zone.kind} IP zone`,
       `Existing ${zone.kind} IP zone start IP`,
       `Existing ${zone.kind} IP zone end IP`,
-    )
-  }
-}
-
-function assertAssignmentSubnet(subnetId: string, ipAddress: string) {
-  const subnet = db.prepare('SELECT cidr FROM subnets WHERE id = ?').get(subnetId) as { cidr?: string } | undefined
-  if (!subnet?.cidr) {
-    throw new ValidationError('Subnet not found.', 404)
-  }
-  if (!cidrContainsHostIp(subnet.cidr, ipAddress)) {
-    throw new ValidationError(`IP ${ipAddress} does not belong to the usable host range of subnet ${subnet.cidr}.`)
-  }
-}
-
-function dhcpScopeForIp(subnetId: string, ipAddress: string) {
-  return (db.prepare('SELECT * FROM dhcpScopes WHERE subnetId = ?').all(subnetId) as Array<{
-    id: string
-    name: string
-    startIp: string
-    endIp: string
-    gateway: string | null
-    dnsServers: string | null
-  }>).find((scope) => ipInRange(ipAddress, scope.startIp, scope.endIp))
-}
-
-function dhcpZonesForSubnet(subnetId: string) {
-  return db.prepare(`
-    SELECT startIp, endIp
-    FROM ipZones
-    WHERE subnetId = ?
-      AND kind = 'dhcp'
-    ORDER BY startIp
-  `).all(subnetId) as Array<{ startIp: string; endIp: string }>
-}
-
-function ipZonesForIp(subnetId: string, ipAddress: string) {
-  return (db.prepare(`
-    SELECT kind, startIp, endIp
-    FROM ipZones
-    WHERE subnetId = ?
-    ORDER BY startIp
-  `).all(subnetId) as Array<{
-    kind: (typeof IP_ZONE_KINDS)[number]
-    startIp: string
-    endIp: string
-  }>).filter((zone) => ipInRange(ipAddress, zone.startIp, zone.endIp))
-}
-
-function dhcpTechnicalRole(subnetId: string, ipAddress: string) {
-  const subnet = db.prepare('SELECT name, gateway, dnsServers FROM subnets WHERE id = ?').get(subnetId) as
-    | { name: string; gateway: string | null; dnsServers: string | null }
-    | undefined
-  if (subnet?.gateway === ipAddress) {
-    return { role: 'gateway', reason: `${subnet.name} gateway` }
-  }
-  if (subnet?.dnsServers) {
-    try {
-      const dnsServers = JSON.parse(subnet.dnsServers) as unknown
-      if (Array.isArray(dnsServers) && dnsServers.some((entry) => String(entry) === ipAddress)) {
-        return { role: 'dns', reason: `${subnet.name} DNS server` }
-      }
-    } catch {
-      // Ignore malformed legacy DNS JSON.
-    }
-  }
-
-  const scopes = db.prepare('SELECT name, gateway, dnsServers FROM dhcpScopes WHERE subnetId = ?').all(subnetId) as Array<{
-    name: string
-    gateway: string | null
-    dnsServers: string | null
-  }>
-
-  for (const scope of scopes) {
-    if (scope.gateway === ipAddress) {
-      return { role: 'gateway', reason: `${scope.name} gateway` }
-    }
-    if (!scope.dnsServers) continue
-    try {
-      const dnsServers = JSON.parse(scope.dnsServers) as unknown
-      if (Array.isArray(dnsServers) && dnsServers.some((entry) => String(entry) === ipAddress)) {
-        return { role: 'dns', reason: `${scope.name} DNS server` }
-      }
-    } catch {
-      // Ignore malformed legacy DNS JSON.
-    }
-  }
-
-  return null
-}
-
-function validateAssignmentSemantics(input: {
-  existingId?: string
-  subnetId: string
-  ipAddress: string
-  assignmentType: (typeof ASSIGNMENT_TYPES)[number]
-  allocationMode: (typeof ALLOCATION_MODES)[number]
-  dhcpScopeId?: string | null
-}) {
-  assertAssignmentSubnet(input.subnetId, input.ipAddress)
-
-  const technical = dhcpTechnicalRole(input.subnetId, input.ipAddress)
-  if (technical && !TECHNICAL_OVERLAY_ASSIGNMENT_TYPES.has(input.assignmentType)) {
-    throw new ValidationError(
-      `${input.ipAddress} is ${technical.reason}; document it as an interface, reserved, or infrastructure address instead of assigning it as a normal endpoint.`,
-    )
-  }
-
-  const existingTechnical = db.prepare(`
-    SELECT assignmentType
-    FROM ipAssignments
-    WHERE subnetId = ?
-      AND ipAddress = ?
-      AND id != ?
-      AND assignmentType IN ('reserved', 'infrastructure')
-  `).get(input.subnetId, input.ipAddress, input.existingId ?? '') as { assignmentType?: string } | undefined
-  if (existingTechnical && !TECHNICAL_ASSIGNMENT_TYPES.has(input.assignmentType)) {
-    throw new ValidationError(
-      `${input.ipAddress} is already documented as ${existingTechnical.assignmentType}; edit that technical assignment instead of overwriting it.`,
-    )
-  }
-
-  const containingScope = dhcpScopeForIp(input.subnetId, input.ipAddress)
-  const containingZones = ipZonesForIp(input.subnetId, input.ipAddress)
-  const inStaticZone = containingZones.some((zone) => zone.kind === 'static')
-  const inDhcpZone = containingZones.some((zone) => zone.kind === 'dhcp')
-  if (input.allocationMode === 'dhcp-reservation') {
-    if (!input.dhcpScopeId) {
-      throw new ValidationError('DHCP reservation assignments must reference a DHCP scope.')
-    }
-    const scope = db.prepare('SELECT subnetId, startIp, endIp FROM dhcpScopes WHERE id = ?').get(input.dhcpScopeId) as
-      | { subnetId: string; startIp: string; endIp: string }
-      | undefined
-    if (!scope || scope.subnetId !== input.subnetId) {
-      throw new ValidationError('Selected DHCP scope does not belong to this subnet.')
-    }
-    if (!ipInRange(input.ipAddress, scope.startIp, scope.endIp)) {
-      throw new ValidationError('DHCP reservation IP must be inside the selected DHCP scope.')
-    }
-    const dhcpZones = dhcpZonesForSubnet(input.subnetId)
-    if ((dhcpZones.length > 0 || containingZones.length > 0) && !inDhcpZone) {
-      throw new ValidationError('DHCP reservation IP must be inside a DHCP IP zone.')
-    }
-  } else if (input.dhcpScopeId) {
-    throw new ValidationError('Static assignments cannot reference a DHCP scope.')
-  } else if (containingScope && !inStaticZone && HOST_ASSIGNMENT_TYPES.has(input.assignmentType)) {
-    throw new ValidationError(
-      'Device, interface, VM, and container IPs inside a DHCP scope must be marked as DHCP reservations.',
     )
   }
 }
@@ -892,6 +737,8 @@ export const ipamRoutes: FastifyPluginAsync = async (app) => {
     assertSubnetIntegrityHealthy(subnetId)
     const ipAddress = ensureIpv4(requiredString(body, 'ipAddress', { maxLength: 40 }))
     const assignmentType = requiredEnum(body, 'assignmentType', ASSIGNMENT_TYPES)
+    const skipDiscovery = optionalBoolean(body, 'skipDiscovery') ?? false
+    if (skipDiscovery && assignmentType !== 'reserved') throw new ValidationError('Only reserved addresses can skip Discovery.')
     const deviceId = optionalString(body, 'deviceId', { maxLength: 80 })
     const portId = optionalString(body, 'portId', { maxLength: 80 })
     const vmId = optionalString(body, 'vmId', { maxLength: 80 })
@@ -909,11 +756,11 @@ export const ipamRoutes: FastifyPluginAsync = async (app) => {
     })
     validateAssignmentReferences(subnetId, { deviceId, portId, vmId, containerId })
     db.prepare(
-      'INSERT INTO ipAssignments (id, subnetId, ipAddress, assignmentType, allocationMode, dhcpScopeId, deviceId, portId, vmId, containerId, hostname, description) VALUES (?,?,?,?,?,?,?,?,?,?,?,?)'
+      'INSERT INTO ipAssignments (id, subnetId, ipAddress, assignmentType, allocationMode, dhcpScopeId, deviceId, portId, vmId, containerId, hostname, description, skipDiscovery) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)'
     ).run(id, subnetId, ipAddress, assignmentType,
       allocationMode, dhcpScopeId ?? null,
       deviceId ?? null, portId ?? null, vmId ?? null, containerId ?? null,
-      hostname ?? null, description ?? null)
+      hostname ?? null, description ?? null, Number(skipDiscovery))
     const created = db.prepare('SELECT * FROM ipAssignments WHERE id = ?').get(id) as Record<string, unknown>
     return reply.status(201).send(
       serializeAssignmentWithIntegrity(created, subnet.labId, isGlobalAdmin(req.authUser)),
@@ -1006,6 +853,12 @@ export const ipamRoutes: FastifyPluginAsync = async (app) => {
 
     if (subnetId !== undefined) { updates.push('subnetId = ?'); values.push(subnetId) }
     if (ipAddress !== undefined) { updates.push('ipAddress = ?'); values.push(ensureIpv4(ipAddress)) }
+    const skipDiscovery = optionalBoolean(body, 'skipDiscovery')
+    if (skipDiscovery && assignmentType !== 'reserved') throw new ValidationError('Only reserved addresses can skip Discovery.')
+    if (skipDiscovery != null || (assignment.skipDiscovery && assignmentType !== 'reserved')) {
+      updates.push('skipDiscovery = ?')
+      values.push(skipDiscovery ? 1 : 0)
+    }
     if ('assignmentType' in body) { updates.push('assignmentType = ?'); values.push(assignmentType) }
     if (allocationMode !== undefined) { updates.push('allocationMode = ?'); values.push(allocationMode ?? 'static') }
     if (dhcpScopeId !== undefined) { updates.push('dhcpScopeId = ?'); values.push(dhcpScopeId) }

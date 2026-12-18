@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const th = {
+  "Skip Discovery": "ข้ามการค้นหา",
+  "MTU (bytes)": "MTU (ไบต์)",
+  "Guest agent": "เอเจนต์ระบบแขก",
+  "Unavailable": "ไม่พร้อมใช้งาน",
+  "No lab access": "ไม่มีสิทธิ์เข้าถึงแล็บ",
+  "Ask an administrator to grant you access to a lab.": "ขอให้ผู้ดูแลระบบให้สิทธิ์คุณเข้าถึงแล็บ",
+  "Device saved. Refresh to see the latest data.": "บันทึกอุปกรณ์แล้ว รีเฟรชเพื่อดูข้อมูลล่าสุด",
+  "Check access": "ตรวจสอบสิทธิ์เข้าถึง",
   "Chassis skin": "รูปลักษณ์ตัวเครื่อง",
   "Graphite": "สีกราไฟต์",
   "Silver": "สีเงิน",
@@ -335,6 +343,10 @@ export const th = {
   "Imported container {name}.": "ตู้คอนเทนเนอร์นำเข้า {name}.",
   "Subnet": "ซับเน็ต",
   "IP address": "ที่อยู่ IP",
+  "Previous addresses": "ที่อยู่ก่อนหน้า",
+  "Next addresses": "ที่อยู่ถัดไป",
+  "Enter an IP address in this subnet.": "ป้อนที่อยู่ IP ในซับเน็ตนี้",
+  "IP addresses": "รายการที่อยู่ IP",
   "Type": "ประเภท",
   "Allocation": "การจัดสรร",
   "DHCP scope": "ขอบเขต DHCP",

@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const af = {
+  "Skip Discovery": "Slaan ontdekking oor",
+  "MTU (bytes)": "MTU (grepe)",
+  "Guest agent": "Gasagent",
+  "Unavailable": "Onbeskikbaar",
+  "No lab access": "Geen labtoegang nie",
+  "Ask an administrator to grant you access to a lab.": "Vra 'n administrateur om jou toegang tot ’n lab te gee.",
+  "Device saved. Refresh to see the latest data.": "Toestel gestoor. Verfris om die jongste data te sien.",
+  "Check access": "Kontroleer toegang",
   "Chassis skin": "Chassisafwerking",
   "Graphite": "Grafiet",
   "Silver": "Silwer",
@@ -335,6 +343,10 @@ export const af = {
   "Imported container {name}.": "Ingevoerde houer {name}.",
   "Subnet": "Subnet",
   "IP address": "IP-adres",
+  "Previous addresses": "Vorige adresse",
+  "Next addresses": "Volgende adresse",
+  "Enter an IP address in this subnet.": "Voer 'n IP-adres in hierdie subnet in.",
+  "IP addresses": "IP-adresse",
   "Type": "Tipe",
   "Allocation": "Toekenning",
   "DHCP scope": "DHCP-omvang",

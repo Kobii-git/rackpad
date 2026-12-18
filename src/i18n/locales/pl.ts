@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const pl = {
+  "Skip Discovery": "Pomiń wykrywanie",
+  "MTU (bytes)": "MTU (bajty)",
+  "Guest agent": "Agent gościa",
+  "Unavailable": "Niedostępny",
+  "No lab access": "Brak dostępu do laboratoriów",
+  "Ask an administrator to grant you access to a lab.": "Poproś administratora o przyznanie dostępu do laboratorium.",
+  "Device saved. Refresh to see the latest data.": "Urządzenie zapisane. Odśwież widok, aby zobaczyć najnowsze dane.",
+  "Check access": "Sprawdź dostęp",
   "Chassis skin": "Wykończenie obudowy",
   "Graphite": "Grafit",
   "Silver": "Srebro",
@@ -335,6 +343,10 @@ export const pl = {
   "Imported container {name}.": "Zaimportowany kontener {name}.",
   "Subnet": "Podsieć",
   "IP address": "Adres IP",
+  "Previous addresses": "Poprzednie adresy",
+  "Next addresses": "Następne adresy",
+  "Enter an IP address in this subnet.": "Wpisz adres IP z tej podsieci.",
+  "IP addresses": "Adresy IP",
   "Type": "Typ",
   "Allocation": "Alokacja",
   "DHCP scope": "Zakres DHCP",

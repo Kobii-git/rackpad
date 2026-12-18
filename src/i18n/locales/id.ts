@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const id = {
+  "Skip Discovery": "Lewati penemuan",
+  "MTU (bytes)": "MTU (bita)",
+  "Guest agent": "Agen tamu",
+  "Unavailable": "Tidak tersedia",
+  "No lab access": "Tidak ada akses lab",
+  "Ask an administrator to grant you access to a lab.": "Minta administrator untuk memberi Anda akses ke lab.",
+  "Device saved. Refresh to see the latest data.": "Perangkat tersimpan. Muat ulang untuk melihat data terbaru.",
+  "Check access": "Periksa akses",
   "Chassis skin": "Tampilan sasis",
   "Graphite": "Grafit",
   "Silver": "Perak",
@@ -335,6 +343,10 @@ export const id = {
   "Imported container {name}.": "Kontainer impor {name}.",
   "Subnet": "Subnet",
   "IP address": "Alamat IP",
+  "Previous addresses": "Alamat sebelumnya",
+  "Next addresses": "Alamat berikutnya",
+  "Enter an IP address in this subnet.": "Masukkan alamat IP di subnet ini.",
+  "IP addresses": "Alamat-alamat IP",
   "Type": "Tipe",
   "Allocation": "Alokasi",
   "DHCP scope": "Cakupan DHCP",

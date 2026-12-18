@@ -25,6 +25,7 @@ import {
   canEditInventory,
   createDhcpScopeRecord,
   createIpZoneRecord,
+  updateIpAssignmentRecord,
   createNetworkRecord,
   createSubnetRecord,
   createVlanRangeRecord,
@@ -2538,8 +2539,24 @@ function AssignmentsSection({
 }) {
   const { t } = useI18n();
   const deviceTypes = useStore((state) => state.deviceTypes);
+  const ports = useStore(state => state.ports);
+  const portNames = useMemo(() => new Map(ports.map(port => [port.id, port.name])), [ports]);
+  const [pending, setPending] = useState("");
+  const [error, setError] = useState("");
+  async function toggleExclusion(assignment: IpAssignment) {
+    setPending(assignment.id);
+    setError("");
+    try {
+      await updateIpAssignmentRecord(assignment.id, { skipDiscovery: !assignment.skipDiscovery });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("Error"));
+    } finally {
+      setPending("");
+    }
+  }
   return (
     <>
+      {error && <p role="alert">{error}</p>}
       {VISIBLE_ASSIGNMENT_TYPES.map((type) => {
         const items = grouped[type];
         if (!items || items.length === 0) return null;
@@ -2613,6 +2630,14 @@ function AssignmentsSection({
                                 ),
                               })
                             : (assignment.description ?? "-")}
+                          {assignment.portId && portNames.has(assignment.portId) && <div>{portNames.get(assignment.portId)}</div>}
+                          {type === "reserved" && (
+                            <label className="flex items-center gap-2">
+                              <input type="checkbox" checked={!!assignment.skipDiscovery} disabled={!canEdit || !!pending}
+                                onChange={() => void toggleExclusion(assignment)} />
+                              {t("Skip Discovery")}
+                            </label>
+                          )}
                         </div>
                         <div className="col-span-3 flex items-center justify-end gap-2">
                           <Badge tone={badgeTone(type)}>

@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const he = {
+  "Skip Discovery": "דילוג על גילוי",
+  "MTU (bytes)": "MTU (בתים)",
+  "Guest agent": "סוכן אורח",
+  "Unavailable": "לא זמין",
+  "No lab access": "אין גישה למעבדה",
+  "Ask an administrator to grant you access to a lab.": "יש לבקש ממנהל המערכת להעניק לך גישה למעבדה.",
+  "Device saved. Refresh to see the latest data.": "המכשיר נשמר. יש לרענן כדי לראות את הנתונים העדכניים.",
+  "Check access": "בדיקת גישה",
   "Chassis skin": "מראה המארז",
   "Graphite": "גרפיט",
   "Silver": "כסף",
@@ -335,6 +343,10 @@ export const he = {
   "Imported container {name}.": "מיכל מיובא {name}.",
   "Subnet": "תת-רשת",
   "IP address": "כתובת IP",
+  "Previous addresses": "כתובות קודמות",
+  "Next addresses": "כתובות הבאות",
+  "Enter an IP address in this subnet.": "יש להזין כתובת IP ברשת המשנה הזו.",
+  "IP addresses": "כתובות IP",
   "Type": "סוג",
   "Allocation": "הקצאה",
   "DHCP scope": "טווח DHCP",

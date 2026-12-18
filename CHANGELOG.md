@@ -6,6 +6,83 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [1.9.1]
+
+### Added
+
+- Assign multiple IPv4 addresses to a port and record its MTU. The Interfaces
+  table shows each port's assigned addresses. Proxmox imports preserve eligible
+  interface assignments, and Devices can filter guests by host (#252, #264, #269).
+- Exclude individual reserved addresses from manual and scheduled Discovery in
+  their lab with **Skip Discovery** (#265).
+
+### Fixed
+
+- Browse the full IPv4 subnet in Address utilization and search for an IP.
+  Gateway, DHCP, and assignment details are available throughout the range
+  (#251, #267).
+- Keep a signed-in viewer with no lab grants on **No lab access** and stop
+  repeated inventory requests. **Check access** retries after a grant (#259).
+- Save unrelated device edits when an existing management IP conflicts.
+  Management IP changes remain atomic, and a guest can promote its own port
+  address without duplicating the IPAM entry (#260).
+- Preserve the available Proxmox host and guest details on import and leave
+  saved hardware, notes, and IPs intact during API inventory sync (#252).
+
+### Security
+
+- Carry forward dependency security updates from the 1.9.1 betas and update
+  Vite and semver to patched versions for the release build.
+
+### Upgrade
+
+Schema 63 adds optional interface MTU and an opt-in Discovery preference.
+Read the [upgrade and rollback notes](docs/releases/v1.9.1.md).
+
+## 1.9.1-beta.1
+
+### Security
+
+- Update minimatch to 11.0.10 for runtime file matching and development
+  tooling to address CVE-2026-141514.
+
+### Added
+
+- Assign multiple IPv4 addresses to a port, view them in Devices and Networks
+  and record interface MTU. Proxmox imports link eligible addresses to the
+  corresponding host or guest interfaces (#264).
+- Exclude individual reserved addresses from manual and scheduled Discovery
+  in their lab with **Skip Discovery** (#265).
+- Filter guests by host and review more Proxmox guest and adapter details
+  when available, including guest agent status (#252).
+
+### Fixed
+
+- Preserve existing management addresses on repeat imports when IPs are
+  disabled or unavailable. A guest can use its own port address for management
+  without duplicating the IPAM record (#260).
+
+### Upgrade
+
+SQLite schema 63 adds optional port MTU and a discovery preference that defaults
+to off. Read the [beta upgrade notes](docs/releases/v1.9.1-beta.1.md).
+
+## 1.9.1-beta.0
+
+### Fixed
+
+- Stop repeated inventory requests after a denied lab lookup and let signed-in
+  users check access again after an administrator grants it (#259).
+- Save unrelated device edits when an existing management IP conflicts. Apply
+  device and IPAM changes together when a management IP is edited. Controller
+  imports report occupied management IPs and leave the field empty (#260).
+- Count the subnet gateway once in address utilization and open cell details
+  by mouse, touch, or keyboard (#251).
+- Preserve available Proxmox API-token host capacity and version, plus guest
+  capacity, configured OS, storage, and notes on new imports (#252).
+- Update minimatch, glob, React Router, ws, and cross-spawn to versions that
+  address dependency advisories found during beta release validation.
+
 ## [1.9.0]
 
 ### Added

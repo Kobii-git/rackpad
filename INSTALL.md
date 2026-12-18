@@ -1,6 +1,9 @@
 # Rackpad Installation Guide
 
-Current stable release: `v1.8.6` (confirm publication below).
+Current stable release: `v1.9.0` ([upgrade notes](docs/releases/v1.9.0.md)).
+Read the [v1.9.1 upgrade and rollback instructions](docs/releases/v1.9.1.md)
+before upgrading stable installations to schema 63. The
+[v1.9.1-beta.1 notes](docs/releases/v1.9.1-beta.1.md) cover the testing image.
 Use [GitHub Releases](https://github.com/Kobii-git/rackpad/releases) to confirm
 the immutable tag and published artifacts before installation.
 
@@ -19,7 +22,7 @@ without cloning the repo, or clone the repo and build it yourself.
 ## Main Branch Or Version Tag?
 
 - `main` is the stable source branch and is fine for cloning the latest stable code.
-- `RACKPAD_TAG=1.8.6` pins the Docker image to a known release. Git tags use
+- `RACKPAD_TAG=1.9.0` pins the Docker image to a known release. Git tags use
   the `v` prefix, but Docker image tags do not.
 - `RACKPAD_TAG=latest` follows the newest published stable GHCR image and is
   convenient for quick installs or test labs.
@@ -137,7 +140,7 @@ TRUSTED_ORIGINS=
 Most users only change:
 
 - `RACKPAD_PORT`: host port to expose, default `3000`.
-- `RACKPAD_TAG`: release version to run, for example `1.8.6`, or `latest` for
+- `RACKPAD_TAG`: release version to run, for example `1.9.0`, or `latest` for
   the newest stable GHCR image.
 - `TRUST_PROXY`, `TRUSTED_HOSTS`, `TRUSTED_ORIGINS`: set these when using a reverse proxy.
 
@@ -379,7 +382,7 @@ sudo docker compose up --build -d
 To build an exact release instead of current `main`:
 
 ```bash
-sudo git checkout v1.8.6
+sudo git checkout v1.9.0
 sudo docker compose up --build -d
 ```
 

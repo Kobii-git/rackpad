@@ -93,6 +93,7 @@ import {
 } from "lucide-react";
 import {
   cidrBounds,
+  cidrContainsIp,
   formatPortLabel,
   intToIp,
   relativeTime,
@@ -305,6 +306,7 @@ export default function DeviceDetail() {
   const [networkForm, setNetworkForm] = useState<NetworkIpForm>(
     EMPTY_NETWORK_IP_FORM,
   );
+  const [portIp, setPortIp] = useState("");
   const [networkSaving, setNetworkSaving] = useState(false);
   const [networkError, setNetworkError] = useState("");
   const [selectedPortId, setSelectedPortId] = useState<string | undefined>();
@@ -643,6 +645,24 @@ export default function DeviceDetail() {
   const deviceIps = device?.id
     ? ipAssignments.filter((assignment) => assignment.deviceId === device.id)
     : [];
+  const ipAssignmentsByPort = useMemo(() => {
+    const portIds = new Set(devicePorts.map((port) => port.id));
+    const assignmentsByPort = new Map<string, IpAssignment[]>();
+    for (const assignment of ipAssignments) {
+      const { portId, deviceId, integrity } = assignment;
+      if (
+        !portId ||
+        !portIds.has(portId) ||
+        (deviceId && deviceId !== device?.id) ||
+        (integrity && integrity.state !== "ok")
+      ) continue;
+
+      const portAssignments = assignmentsByPort.get(portId);
+      if (portAssignments) portAssignments.push(assignment);
+      else assignmentsByPort.set(portId, [assignment]);
+    }
+    return assignmentsByPort;
+  }, [device?.id, devicePorts, ipAssignments]);
   const hostSharedAssignment =
     device?.managementIp && device.parentDeviceId
       ? ipAssignments.find(
@@ -677,6 +697,7 @@ export default function DeviceDetail() {
     }),
     [childDevices],
   );
+  useEffect(() => setPortIp(""), [selectedPortId]);
   const selectedPort = selectedPortId
     ? devicePorts.find((port) => port.id === selectedPortId)
     : undefined;
@@ -882,6 +903,10 @@ export default function DeviceDetail() {
   }
 
   function startEditingAssignment(assignment: IpAssignment) {
+    if (assignment.ipAddress === device?.managementIp) {
+      setDrawerOpen(true);
+      return;
+    }
     setEditingAssignmentId(assignment.id);
     setNetworkError("");
     setNetworkForm({
@@ -893,6 +918,25 @@ export default function DeviceDetail() {
       portId: assignment.portId ?? "",
       description: assignment.description ?? "",
     });
+  }
+
+  function openPortAddress(port: Port, assignment?: IpAssignment) {
+    if (assignment?.ipAddress && assignment.ipAddress === device?.managementIp) {
+      setDrawerOpen(true);
+      return;
+    }
+    if (assignment) startEditingAssignment(assignment);
+    else {
+      const ipAddress = portIp.trim();
+      const subnet = subnets.find(entry => entry.integrity.state === "ok" && cidrContainsIp(entry.cidr, ipAddress));
+      setEditingAssignmentId(null);
+      setNetworkError("");
+      setNetworkForm({ ...EMPTY_NETWORK_IP_FORM, portId: port.id, subnetId: subnet?.id ?? "", ipAddress });
+    }
+    setPortIp("");
+    const next = new URLSearchParams(searchParams);
+    next.set("tab", "network");
+    setSearchParams(next);
   }
 
   function cancelEditingAssignment() {
@@ -938,7 +982,11 @@ export default function DeviceDetail() {
       };
 
       if (editingAssignmentId) {
-        await updateIpAssignmentRecord(editingAssignmentId, payload);
+        await updateIpAssignmentRecord(editingAssignmentId, {
+          ...payload,
+          portId: payload.portId ?? null,
+          dhcpScopeId: payload.dhcpScopeId ?? null,
+        });
         cancelEditingAssignment();
       } else {
         await createIpAssignmentRecord(payload);
@@ -1640,7 +1688,7 @@ export default function DeviceDetail() {
                     />
                   </dl>
                   {device.specs && (
-                    <div className="mt-4 rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs text-[var(--color-fg-subtle)]">
+                    <div className="mt-4 whitespace-pre-wrap wrap-anywhere rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-2 text-xs text-[var(--color-fg-subtle)]">
                       {device.specs}
                     </div>
                   )}
@@ -1979,6 +2027,7 @@ export default function DeviceDetail() {
                         deviceTypes={deviceTypes}
                         vlansById={vlanById}
                         virtualSwitchesById={virtualSwitchById}
+                        ipAssignmentsByPort={ipAssignmentsByPort}
                         onSelectPort={(portId) => {
                           setCreatingPort(false);
                           setSelectedPortId(portId);
@@ -2004,6 +2053,23 @@ export default function DeviceDetail() {
                   device={device}
                   deviceTypes={deviceTypes}
                   port={selectedPort}
+                  addresses={selectedPort && !creatingPort && selectedPort.kind !== "power" && (
+                    <div className="space-y-2 text-xs">
+                      {ipAssignmentsByPort.get(selectedPort.id)?.map(ip => (
+                        <div key={ip.id} className="flex items-center justify-between">
+                          <Mono>{ip.ipAddress}</Mono>
+                          {canEdit && <Button size="sm" variant="ghost" onClick={() => openPortAddress(selectedPort, ip)}>{t("Edit")}</Button>}
+                        </div>
+                      ))}
+                      {canEdit && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Input aria-label={t("IP address")} placeholder={t("IP address")} value={portIp}
+                            onChange={event => setPortIp(event.target.value)} className="min-w-32 flex-1" />
+                          <Button size="sm" variant="outline" onClick={() => openPortAddress(selectedPort)}>{t("Assign address")}</Button>
+                        </div>
+                      )}
+                    </div>
+                  )}
                   creating={creatingPort}
                   canEdit={canEdit}
                   devicePorts={devicePorts}

@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const tr = {
+  "Skip Discovery": "Keşfi atla",
+  "MTU (bytes)": "MTU (bayt)",
+  "Guest agent": "Konuk aracı",
+  "Unavailable": "Kullanılamıyor",
+  "No lab access": "Laboratuvar erişimi yok",
+  "Ask an administrator to grant you access to a lab.": "Bir yöneticiden size bir laboratuvara erişim vermesini isteyin.",
+  "Device saved. Refresh to see the latest data.": "Cihaz kaydedildi. Güncel verileri görmek için yenileyin.",
+  "Check access": "Erişimi kontrol et",
   "Chassis skin": "Kasa görünümü",
   "Graphite": "Grafit",
   "Silver": "Gümüş",
@@ -335,6 +343,10 @@ export const tr = {
   "Imported container {name}.": "İçe aktarılan kapsayıcı {name}.",
   "Subnet": "Alt ağ",
   "IP address": "IP adresi",
+  "Previous addresses": "Önceki adresler",
+  "Next addresses": "Sonraki adresler",
+  "Enter an IP address in this subnet.": "Bu alt ağdaki bir IP adresini girin.",
+  "IP addresses": "IP adresleri",
   "Type": "Tür",
   "Allocation": "Tahsis",
   "DHCP scope": "DHCP kapsamı",

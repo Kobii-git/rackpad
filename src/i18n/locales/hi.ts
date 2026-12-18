@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const hi = {
+  "Skip Discovery": "खोज छोड़ें",
+  "MTU (bytes)": "एमटीयू (बाइट)",
+  "Guest agent": "गेस्ट एजेंट",
+  "Unavailable": "अनुपलब्ध",
+  "No lab access": "किसी लैब का एक्सेस नहीं है",
+  "Ask an administrator to grant you access to a lab.": "किसी एडमिन से आपको एक लैब का एक्सेस देने के लिए कहें।",
+  "Device saved. Refresh to see the latest data.": "डिवाइस सहेजा गया। नवीनतम डेटा देखने के लिए रीफ़्रेश करें।",
+  "Check access": "एक्सेस जाँचें",
   "Chassis skin": "चेसिस का आवरण",
   "Graphite": "ग्रेफाइट",
   "Silver": "चाँदी",
@@ -335,6 +343,10 @@ export const hi = {
   "Imported container {name}.": "आयातित कंटेनर {name}।",
   "Subnet": "सबनेट",
   "IP address": "IP पता",
+  "Previous addresses": "पिछले पते",
+  "Next addresses": "अगले पते",
+  "Enter an IP address in this subnet.": "इस सबनेट का कोई IP पता दर्ज करें।",
+  "IP addresses": "IP पते",
   "Type": "प्रकार",
   "Allocation": "आवंटन",
   "DHCP scope": "DHCP स्कोप",

@@ -5,10 +5,11 @@ import path from 'node:path'
 import { startOidcTestProvider } from '../server/tests/helpers/oidc-provider.js'
 
 let origin: string
+let provider: Awaited<ReturnType<typeof startOidcTestProvider>>
 let stop: () => Promise<void>
 test.beforeAll(async () => {
   const directory = mkdtempSync(path.join(os.tmpdir(), 'rackpad-oidc-browser-'))
-  const provider = await startOidcTestProvider()
+  provider = await startOidcTestProvider()
   provider.setClaims({ sub: 'browser-subject', preferred_username: 'browser-user', email: 'browser@example.test', email_verified: true })
   process.env.DATABASE_PATH = path.join(directory, 'test.db')
   process.env.NODE_ENV = 'test'
@@ -65,4 +66,21 @@ test('a completion link from another browser cannot sign the victim into the att
     await original.goto(completion)
     await expect.poll(() => original.evaluate(() => localStorage.getItem('rackpad.auth.token'))).toBeTruthy()
   } finally { await initiator.close(); await victim.close() }
+})
+
+test('OIDC sign-in with no lab access keeps the session and stops inventory loading', async ({ page }) => {
+  provider.setClaims({ sub: 'ungranted-viewer', preferred_username: 'ungranted-viewer', email: 'ungranted@example.test', email_verified: true })
+  const loads: string[] = []
+  page.on('request', request => {
+    const pathname = new URL(request.url()).pathname
+    if (pathname.startsWith('/api/') && !pathname.startsWith('/api/auth/')) loads.push(pathname)
+  })
+  await page.goto(`${origin}/api/auth/oidc/start`)
+  await expect(page.getByRole('heading', { name: 'No lab access' })).toBeVisible()
+  await expect(page).not.toHaveURL(/auth\/oidc\/callback/)
+  expect(await page.evaluate(() => Boolean(localStorage.getItem('rackpad.auth.token')))).toBe(true)
+  expect(loads).toEqual(['/api/labs'])
+  await expect(page.waitForRequest(request => new URL(request.url()).pathname === '/api/labs', {
+    timeout: 300,
+  })).rejects.toThrow(/Timeout/)
 })

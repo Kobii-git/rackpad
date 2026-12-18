@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const zh = {
+  "Skip Discovery": "跳过发现",
+  "MTU (bytes)": "MTU（字节）",
+  "Guest agent": "客户机代理",
+  "Unavailable": "不可用",
+  "No lab access": "无实验室访问权限",
+  "Ask an administrator to grant you access to a lab.": "请管理员为你授予实验室访问权限。",
+  "Device saved. Refresh to see the latest data.": "设备已保存。请刷新以查看最新数据。",
+  "Check access": "检查访问权限",
   "Chassis skin": "机箱外观",
   "Graphite": "石墨色",
   "Silver": "银色",
@@ -335,6 +343,10 @@ export const zh = {
   "Imported container {name}.": "已导入容器 {name}。",
   "Subnet": "子网",
   "IP address": "IP 地址",
+  "Previous addresses": "上一组地址",
+  "Next addresses": "下一组地址",
+  "Enter an IP address in this subnet.": "请输入此子网中的 IP 地址。",
+  "IP addresses": "IP 地址列表",
   "Type": "类型",
   "Allocation": "分配",
   "DHCP scope": "DHCP 作用域",

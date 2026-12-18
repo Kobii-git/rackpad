@@ -405,12 +405,12 @@ test("host networking imports management IP and adapters idempotently without ch
   const link = await linkResponse.json();
   const payload = { schema: "rackpad.proxmox.inventory.v1", provider: "proxmox", host: { computerName: host.hostname, hostIpAddresses: ["10.234.50.5"] }, switches: [{ name: "vmbr0", kind: "external" }], hostAdapters: [
     { name: "eno1", macAddress: "02:00:00:00:55:01", status: "UP", linkSpeed: "10000 Mb/s", ipAddresses: [] },
-    { name: "vmbr0", macAddress: "02:00:00:00:55:01", status: "UP", ipAddresses: ["10.234.50.5"] },
+    { name: "vmbr0", macAddress: "02:00:00:00:55:01", status: "UP", mtu: 9000, ipAddresses: ["10.234.50.5", "10.234.50.6"] },
   ], vms: [] };
   try {
     await page.goto("/imports");
     await page.getByLabel("Choose import JSON").setInputFiles({ name: "proxmox.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(payload)) });
-    await expect(page.getByRole("combobox", { name: "Management IP", exact: true })).toHaveValue("10.234.50.5");
+    await page.getByRole("combobox", { name: "Management IP", exact: true }).selectOption("10.234.50.5");
     await expect(page.getByTestId("host-adapter-preview").getByRole("checkbox")).toHaveCount(2);
     for (let iteration = 0; iteration < 2; iteration++) {
       await page.getByRole("button", { name: "Import selected", exact: true }).click();
@@ -419,7 +419,13 @@ test("host networking imports management IP and adapters idempotently without ch
       const ports = await (await request.get(`/api/ports?deviceId=${host.id}`, { headers })).json() as Array<{ id: string; name: string; kind: string; macAddress: string }>;
       expect(ports).toHaveLength(2);
       expect(ports.find(port => port.name === "eno1")).toMatchObject({ id: original.id, kind: "sfp_plus", macAddress: "02:00:00:00:55:01" });
-      expect(ports.find(port => port.name === "vmbr0")?.kind).toBe("virtual");
+      const bridge = ports.find(port => port.name === "vmbr0");
+      expect(bridge).toMatchObject({kind: "virtual", mtu: 9000});
+      const assignments = await (await request.get(`/api/ip-assignments?deviceId=${host.id}`, {headers})).json();
+      expect(assignments).toMatchObject([
+        {ipAddress: "10.234.50.5", portId: bridge!.id},
+        {ipAddress: "10.234.50.6", portId: bridge!.id},
+      ]);
       expect((await (await request.get("/api/port-links", { headers })).json()).find((item: { id: string }) => item.id === link.id)).toMatchObject({ fromPortId: original.id, toPortId: peerPort.id });
       await page.reload();
       await page.getByLabel("Choose import JSON").setInputFiles({ name: "proxmox.json", mimeType: "application/json", buffer: Buffer.from(JSON.stringify(payload)) });
@@ -492,7 +498,8 @@ test("host networking skips technical management IPs while retaining hosts adapt
   const hostname = `technical-host-${Date.now()}`;
   const guestname = `${hostname}-guest`;
   const payload = { schema: "rackpad.proxmox.inventory.v1", provider: "proxmox", host: { computerName: hostname, hostIpAddresses: ["10.234.70.1", "10.234.70.2"] }, hostAdapters: [{ name: "eno1", status: "up" }], switches: [],
-    vms: [{ id: "qemu/970", vmid: 970, kind: "qemu", name: guestname, state: "running", processorCount: 2, memoryStartupGb: 2, storageGb: 20, networkAdapters: [] }] };
+    vms: [{ id: "qemu/970", vmid: 970, kind: "qemu", name: guestname, state: "running", processorCount: 2, memoryStartupGb: 2, storageGb: 20,
+      guest: { kvpAvailable: true }, networkAdapters: [{ name: "net0", mtu: 1450, ipAddresses: ["10.234.70.20", "10.234.70.21"] }] }] };
   const ids: string[] = [];
   try {
     await page.goto("/imports");
@@ -519,12 +526,95 @@ test("host networking skips technical management IPs while retaining hosts adapt
     await page.reload();
     await upload();
     await expect(management).toHaveValue("10.234.70.10");
+    await expect(page.getByText("Guest agent: Active", { exact: true })).toBeVisible();
     await importButton.click();
     await expect(importButton).toBeEnabled();
     expect((await (await request.get(`/api/devices/${host.id}`, { headers })).json()).managementIp).toBe("10.234.70.10");
     expect(await (await request.get(`/api/ports?deviceId=${host.id}`, { headers })).json()).toHaveLength(1);
+    const guestPorts = await (await request.get(`/api/ports?deviceId=${guest.id}`, { headers })).json();
+    expect(guestPorts).toMatchObject([{ name: "net0", mtu: 1450 }]);
+    const ips = await (await request.get(`/api/ip-assignments?deviceId=${guest.id}`, { headers })).json();
+    expect(ips).toHaveLength(2);
+    for (const ipAddress of ["10.234.70.20", "10.234.70.21"])
+      expect(ips).toContainEqual(expect.objectContaining({ ipAddress, portId: guestPorts[0].id }));
+    await page.goto("/devices");
+    await page.getByRole("combobox", { name: "Host", exact: true }).selectOption(host.id);
+    await expect(page.getByText(guestname, { exact: true }).first()).toBeVisible();
   } finally {
     for (const id of ids.reverse()) await request.delete(`/api/devices/${id}`, { headers });
+    await request.delete(`/api/subnets/${subnet.id}`, { headers });
+  }
+});
+
+test("multiple port addresses and a reserved discovery exclusion persist in Networks", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const labId = "lab_home";
+  const subnet = await (await request.post("/api/subnets", {
+    headers, data: { labId, cidr: "10.234.80.0/24", name: "Port addresses" },
+  })).json();
+  const device = await (await request.post("/api/devices", {
+    headers,
+    data: { labId, hostname: "port-addresses", deviceType: "server", managementIp: "10.234.80.9" },
+  })).json();
+  const port = await (await request.post("/api/ports", {
+    headers, data: { deviceId: device.id, name: "eno-test", kind: "rj45", position: 1 },
+  })).json();
+  const assignments = async () => (await request.get(`/api/ip-assignments?subnetId=${subnet.id}`, { headers })).json();
+  try {
+    expect(port.id).toBeTruthy();
+    for (const ipAddress of ["10.234.80.5", "10.234.80.6"]) {
+      await page.goto(`/devices/${device.id}?tab=ports`);
+      await page.getByRole("textbox", { name: "IP address", exact: true }).fill(ipAddress);
+      await page.getByRole("button", { name: "Assign address", exact: true }).click();
+      await page.getByRole("button", { name: "Assign IP", exact: true }).click();
+      await expect.poll(assignments).toContainEqual(expect.objectContaining({ ipAddress, portId: port.id }));
+    }
+    const secondPort = await request.post("/api/ports", {
+      headers, data: { deviceId: device.id, name: "eno-idle", kind: "rj45", position: 2 },
+    });
+    expect(secondPort.status()).toBe(201);
+    const { id: secondPortId } = (await secondPort.json()) as { id: string };
+
+    await page.goto(`/devices/${device.id}?tab=ports`);
+    await expect(page.getByRole("columnheader", { name: "IP addresses" })).toBeVisible();
+    const addressedRow = page.getByRole("row").filter({ hasText: "eno-test" });
+    const idleRow = page.getByRole("row").filter({ hasText: "eno-idle" });
+    await expect(addressedRow).toContainText("10.234.80.5");
+    await expect(addressedRow).toContainText("10.234.80.6");
+    await expect(addressedRow).not.toContainText("10.234.80.9");
+    await expect(idleRow).toContainText("Unassigned");
+
+    const portOnly = await request.post("/api/ip-assignments", {
+      headers,
+      data: {
+        subnetId: subnet.id, ipAddress: "10.234.80.8",
+        assignmentType: "interface", portId: secondPortId,
+      },
+    });
+    expect(portOnly.status()).toBe(201);
+    await page.reload();
+    await expect(idleRow).toContainText("10.234.80.8");
+    await expect(idleRow).not.toContainText("Unassigned");
+
+    await page.goto(`/networks?subnetId=${subnet.id}`);
+    await expect(page.getByText("eno-test", { exact: true })).toHaveCount(2);
+    await expect(page.getByRole("group", { name: "Address utilization" }).getByRole("button")).toHaveCount(256);
+    await page.getByRole("button", { name: "Allocate", exact: true }).last().click();
+    await page.getByRole("button", { name: /^reserved$/i }).click();
+    await page.getByRole("textbox", { name: "IP address", exact: true }).fill("10.234.80.7");
+    const skip = page.getByRole("checkbox", { name: "Skip Discovery" });
+    await skip.check();
+    await page.getByRole("button", { name: "Allocate 10.234.80.7" }).click();
+    const reserved = (skipDiscovery: boolean) => expect.objectContaining({ ipAddress: "10.234.80.7", skipDiscovery });
+    await expect.poll(assignments).toContainEqual(reserved(true));
+    await page.reload();
+    await expect(skip).toBeChecked();
+    await skip.click();
+    await expect(skip).not.toBeChecked();
+    await expect.poll(assignments).toContainEqual(reserved(false));
+  } finally {
+    for (const entry of await assignments()) await request.delete(`/api/ip-assignments/${entry.id}`, { headers });
+    await request.delete(`/api/devices/${device.id}`, { headers });
     await request.delete(`/api/subnets/${subnet.id}`, { headers });
   }
 });

@@ -144,6 +144,7 @@ function displayMac(value: unknown) {
 }
 
 function isUsableIpv4(value: string) {
+  if (!/^(?:\d{1,3}\.){3}\d{1,3}$/.test(value)) return false;
   const octets = value.split(".");
   if (octets.length !== 4) return false;
   const numbers = octets.map((octet) => Number(octet));
@@ -349,6 +350,9 @@ interface ProxmoxNetworkEntry {
   iface: string;
   type: string;
   address: string;
+  addresses?: string[];
+  mtu?: number | null;
+  speed?: string | null;
   cidr: string;
   gateway: string;
   bridgePorts: string;
@@ -409,7 +413,10 @@ function parseNodeNetwork(data: unknown): ProxmoxNetworkEntry[] {
   return asArray(data)
     .map((entry): ProxmoxNetworkEntry => {
       const row = asRecord(entry);
-      const address = cleanIpv4(row.address) || cleanIpv4(row.cidr);
+      const addresses = unique([cleanIpv4(row.address), cleanIpv4(row.cidr),
+        ...asArray(row.addresses ?? row.ipAddresses).map(entry => cleanIpv4(asRecord(entry).address ?? entry))]);
+      const address = addresses[0] ?? "";
+      const speed = asNumber(row.speed);
       const netmask = asText(row.netmask);
       let cidr = asText(row.cidr);
       if (!cidr && address && netmask.includes(".")) {
@@ -426,6 +433,9 @@ function parseNodeNetwork(data: unknown): ProxmoxNetworkEntry[] {
       return {
         iface: asText(row.iface),
         type: asText(row.type),
+        addresses,
+        speed: speed != null && speed > 0 ? `${speed} Mb/s` : null,
+        mtu: asNumber(row.mtu),
         address,
         cidr,
         gateway: asText(row.gateway),
@@ -496,6 +506,11 @@ async function proxmoxFetchInventory(
           .join(", ") || null,
     });
     if (connection.syncHosts) {
+      const status = asRecord(await tryProxmoxGet(
+        connection, `/nodes/${encodeURIComponent(node.node)}/status`, warnings,
+      ));
+      const proxmoxVersion = typeof status.pveversion === "string" ? status.pveversion : null;
+
       importableDevices.push({
         name: node.node,
         deviceType: "server",
@@ -505,6 +520,14 @@ async function proxmoxFetchInventory(
         serial: null,
         firmware: null,
         online: node.status === "online",
+        metadata: {
+          cpuCores: node.maxcpu ?? asNumber(asRecord(status.cpuinfo).cpus),
+          memoryGb: node.maxmemGb ?? bytesToGb(asRecord(status.memory).total),
+          storageGb: null,
+          guestOsName: null,
+          proxmoxVersion,
+          notes: null,
+        },
         ports: [],
       });
     }
@@ -565,10 +588,11 @@ async function proxmoxFetchInventory(
       importable.ports = interfaces.map(entry => ({
         name: entry.iface,
         kind: entry.type === "eth" || entry.type === "OVSPort" ? "rj45" : "virtual",
-        speed: null,
+        speed: entry.speed ?? null,
+        mtu: entry.mtu,
         linkState: entry.linkState,
         macAddress: entry.macAddress,
-        ipAddresses: entry.address ? [entry.address] : [],
+        ipAddresses: entry.addresses ?? [],
       }));
     }
     for (const entry of network) {
@@ -787,6 +811,7 @@ function qemuNetworkAdapter(
     status: connected ? "up" : "down",
     connected,
     ipAddresses: ipByMac.get(macKey) ?? [],
+    mtu: asNumber(options.mtu),
     vlan: vlanFromOptions(options),
     model,
     raw: asText(value),
@@ -817,6 +842,7 @@ function lxcNetworkAdapter(
     status: "up",
     connected: true,
     ipAddresses: unique([configuredIp, ...liveIps]),
+    mtu: asNumber(options.mtu),
     vlan: vlanFromOptions(options),
     model: options.type || "veth",
     raw: asText(value),
@@ -836,6 +862,7 @@ async function qemuAgentIpMap(
       `/nodes/${node}/qemu/${vmid}/agent/network-get-interfaces`,
     );
     const record = asRecord(data);
+    if (!Array.isArray(record.result ?? data)) return { byMac, error: "Guest interfaces unavailable." };
     entries = asArray(record.result ?? data);
   } catch (error) {
     return {
@@ -860,7 +887,7 @@ async function qemuAgentIpMap(
       const ip = cleanIpv4(ipRow["ip-address"] ?? ipRow.address);
       if (ip) ips.push(ip);
     }
-    byMac.set(mac, unique(ips));
+    byMac.set(mac, unique([...(byMac.get(mac) ?? []), ...ips]));
   }
   return { byMac, error: null };
 }
@@ -886,10 +913,9 @@ async function lxcLiveIpMaps(
       const row = asRecord(entry);
       const name = asText(row.name);
       const mac = normalizeMac(row.hwaddr);
-      const ip = cleanIpv4(asText(row.inet).split("/")[0]);
-      const ips = ip ? [ip] : [];
-      if (name) byName.set(name, ips);
-      if (mac) byMac.set(mac, ips);
+      const ips = (Array.isArray(row.inet) ? row.inet : [row.inet]).map(cleanIpv4);
+      if (name) byName.set(name, unique([...(byName.get(name) ?? []), ...ips]));
+      if (mac) byMac.set(mac, unique([...(byMac.get(mac) ?? []), ...ips]));
     }
     return { byName, byMac, error: null };
   } catch (error) {
@@ -938,6 +964,7 @@ function workloadImportable(
       macAddress: adapter.macAddress || null,
       virtualSwitchName: adapter.switchName || null,
       ipAddresses: adapter.ipAddresses,
+      mtu: adapter.mtu,
     };
   });
   return {
@@ -949,6 +976,30 @@ function workloadImportable(
     serial: null,
     firmware: null,
     online: workload.state === "running",
+    metadata: {
+      cpuCores: workload.processorCount,
+      memoryGb: workload.memoryAssignedGb,
+      storageGb: workload.storageGb,
+      guestOsName: workload.kind === "lxc" && !workload.guestOsVersion ? null : workload.guestOsName,
+      proxmoxVersion: null,
+      agentStatus: workload.kind === "lxc" ? "not-applicable"
+        : workload.state === "stopped" ? "stopped"
+        : workload.guest.kvpAvailable ? "available" : "unavailable",
+      details: [
+        `Proxmox VMID: ${workload.vmid}`,
+        `Proxmox node: ${node}`,
+        `Workload type: ${workload.kind.toUpperCase()}`,
+        workload.tags.length && `Source tags: ${workload.tags.join(", ")}`,
+        workload.uptimeSeconds != null && `Uptime: ${workload.uptimeSeconds} seconds`,
+        workload.version && `Configuration version: ${workload.version}`,
+        workload.memoryUsedGb != null && `Memory used at collection: ${workload.memoryUsedGb} GB`,
+        workload.onBoot != null && `Start on boot: ${workload.onBoot ? "yes" : "no"}`,
+        "unprivileged" in workload && workload.unprivileged != null && `Unprivileged container: ${workload.unprivileged ? "yes" : "no"}`,
+        "swapGb" in workload && workload.swapGb != null && `Swap: ${workload.swapGb} GB`,
+        ...workload.disks.map(disk => `Disk: ${disk.path} (${disk.sizeGb ?? "unknown"} GB, ${disk.vhdType})`),
+      ].filter(Boolean).join("\n").slice(0, 3200),
+      notes: workload.notes || null,
+    },
     parentName: node,
     ports,
   };
@@ -1004,7 +1055,7 @@ async function stageQemuWorkload(
   const cpuCount = cores
     ? Math.trunc(cores * sockets)
     : Math.trunc(asNumber(status.cpus) ?? 0) || null;
-  const ostype = asText(config.ostype) || null;
+  const ostype = typeof config.ostype === "string" ? asText(config.ostype) || null : null;
 
   return {
     id: `qemu-${node}-${vmid}`,
@@ -1032,14 +1083,14 @@ async function stageQemuWorkload(
     },
     guestOsName: ostype,
     guestOsVersion: null,
-    notes: asText(config.description),
+    notes: typeof config.description === "string" ? asText(config.description) : "",
     kind: "qemu",
     vmType: "qemu",
     vmid: asNumber(item.vmid) ?? vmid,
     node,
     template: enabledFlag(config.template),
     tags: splitTags(config.tags),
-    onBoot: enabledFlag(config.onboot),
+    onBoot: config.onboot == null ? null : enabledFlag(config.onboot),
     uptimeSeconds: asNumber(status.uptime),
     collectorErrors: unique(errors),
   };
@@ -1087,7 +1138,7 @@ async function stageLxcWorkload(
     disks.reduce((sum, disk) => sum + (disk.sizeGb ?? 0), 0) ||
     bytesToGb(status.maxdisk) ||
     null;
-  const ostype = asText(config.ostype);
+  const ostype = typeof config.ostype === "string" ? asText(config.ostype) : "";
 
   return {
     id: `lxc-${node}-${vmid}`,
@@ -1116,16 +1167,16 @@ async function stageLxcWorkload(
     },
     guestOsName: ostype ? `LXC ${ostype}` : "LXC container",
     guestOsVersion: ostype || null,
-    notes: asText(config.description),
+    notes: typeof config.description === "string" ? asText(config.description) : "",
     kind: "lxc",
     vmType: "lxc",
     vmid: asNumber(item.vmid) ?? vmid,
     node,
     template: enabledFlag(config.template),
     tags: splitTags(config.tags),
-    onBoot: enabledFlag(config.onboot),
+    onBoot: config.onboot == null ? null : enabledFlag(config.onboot),
     uptimeSeconds: asNumber(status.uptime),
-    unprivileged: enabledFlag(config.unprivileged),
+    unprivileged: config.unprivileged == null ? null : enabledFlag(config.unprivileged),
     swapGb: mibToGb(config.swap),
     collectorErrors: unique(errors),
   };

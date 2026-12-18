@@ -78,14 +78,14 @@ export function passwordToKey(
     // RFC 3414 A.2.1 requires this hash for wire interoperability, not password
     // storage. Credential storage remains separately encrypted. The configured
     // device auth protocol requires MD5 for legacy device support.
-    // Owner: @Kobii-git; review legacy interoperability by 2026-11-30.
+    // Owner: @Kobii-git; review legacy interoperability by 2026-12-17.
     // codeql[js/weak-cryptographic-algorithm,js/insufficient-password-hash]
     hash = createHash("md5").update(digestInput).digest();
   } else {
     // RFC 3414 A.2.2 requires this hash for wire interoperability, not password
     // storage. Credential storage remains separately encrypted. The configured
     // device auth protocol requires SHA1 for legacy device support.
-    // Owner: @Kobii-git; review legacy interoperability by 2026-11-30.
+    // Owner: @Kobii-git; review legacy interoperability by 2026-12-17.
     // codeql[js/weak-cryptographic-algorithm,js/insufficient-password-hash]
     hash = createHash("sha1").update(digestInput).digest();
   }
@@ -94,7 +94,7 @@ export function passwordToKey(
   if (protocol === "MD5") {
     // SNMPv3 USM localizes the derived key with the engine ID using the same
     // configured auth protocol, so stronger password hashing is not applicable.
-    // Owner: @Kobii-git; review legacy interoperability by 2026-11-30.
+    // Owner: @Kobii-git; review legacy interoperability by 2026-12-17.
     // codeql[js/weak-cryptographic-algorithm]
     localized = createHash("md5")
       .update(Buffer.concat([hash, engineId, hash]))
@@ -102,7 +102,7 @@ export function passwordToKey(
   } else {
     // SNMPv3 USM localizes the derived key with the engine ID using the same
     // configured auth protocol, so stronger password hashing is not applicable.
-    // Owner: @Kobii-git; review legacy interoperability by 2026-11-30.
+    // Owner: @Kobii-git; review legacy interoperability by 2026-12-17.
     // codeql[js/weak-cryptographic-algorithm]
     localized = createHash("sha1")
       .update(Buffer.concat([hash, engineId, hash]))
@@ -126,7 +126,7 @@ export function buildAuth(
   wholeMessage: Buffer,
 ) {
   // SNMPv3 USM authenticates messages with the device-selected legacy HMAC.
-  // Owner: @Kobii-git; review legacy interoperability by 2026-11-30.
+  // Owner: @Kobii-git; review legacy interoperability by 2026-12-17.
   // codeql[js/weak-cryptographic-algorithm]
   const mac =
     protocol === "MD5"

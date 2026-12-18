@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const zhTW = {
+  "Skip Discovery": "略過探索",
+  "MTU (bytes)": "MTU（位元組）",
+  "Guest agent": "客體代理程式",
+  "Unavailable": "無法使用",
+  "No lab access": "沒有實驗室存取權限",
+  "Ask an administrator to grant you access to a lab.": "請管理員授予你實驗室存取權限。",
+  "Device saved. Refresh to see the latest data.": "裝置已儲存。請重新整理以查看最新資料。",
+  "Check access": "檢查存取權限",
   "Chassis skin": "機殼外觀",
   "Graphite": "石墨色",
   "Silver": "銀色",
@@ -335,6 +343,10 @@ export const zhTW = {
   "Imported container {name}.": "進口貨櫃{name}。",
   "Subnet": "子網路",
   "IP address": "IP 位址",
+  "Previous addresses": "上一組位址",
+  "Next addresses": "下一組位址",
+  "Enter an IP address in this subnet.": "請輸入此子網路中的 IP 位址。",
+  "IP addresses": "IP 位址清單",
   "Type": "類型",
   "Allocation": "分配",
   "DHCP scope": "DHCP 範圍",

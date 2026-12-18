@@ -306,6 +306,22 @@ export function expandDiscoveryScanChunks(cidr: string) {
   });
 }
 
+// Resolve reservations at execution time for manual and scheduled jobs.
+// Range-wide tools cannot guarantee exclusion, even at a chunk boundary.
+export function discoveryTargets(labId: string, cidr: string, hosts: string[]) {
+  const exclusions = db.prepare(`
+    SELECT a.ipAddress FROM ipAssignments a JOIN subnets s ON s.id = a.subnetId
+    WHERE s.labId = ? AND a.skipDiscovery = 1
+  `).all(labId) as Array<{ ipAddress: string }>;
+  const { network, broadcast } = cidrBounds(cidr);
+  const skipped = new Set(exclusions.map(row => ipToInt(row.ipAddress))
+    .filter(address => address >= network && address <= broadcast));
+  return {
+    allowed: hosts.filter(host => !skipped.has(ipToInt(host))),
+    allowRange: skipped.size === 0,
+  };
+}
+
 function parseStringArray(value: unknown) {
   if (!value) return [];
   if (Array.isArray(value)) {
@@ -981,8 +997,14 @@ async function runDiscoveryScanChunk({
   scannedAt: string;
   technicalAddresses: TechnicalAddressContext;
 }): Promise<DiscoveryScanChunkResult> {
-  const macScan = await collectSubnetMacAddresses(cidr);
-  const reachableHosts = (await scanHosts(hosts, macScan.macByIp, labId)).map(
+  const { allowed, allowRange } = discoveryTargets(labId, cidr, hosts);
+  const macScan: MacScanContext = allowRange
+    ? await collectSubnetMacAddresses(cidr)
+    : { macByIp: new Map(), diagnostics: [{
+        code: "discovery-exclusion", severity: "info",
+        message: `Skipped ${hosts.length - allowed.length} reserved addresses. Range-wide MAC collection disabled for this block.`,
+      }] };
+  const reachableHosts = (await scanHosts(allowed, macScan.macByIp, labId)).map(
     (record) => {
       if (!record) return record;
       const technical = technicalAddressForIp(
@@ -1011,7 +1033,7 @@ async function runDiscoveryScanChunk({
   persistDiscoveredHosts(labId, scannedAt, reachableHosts);
 
   return {
-    scannedHostCount: hosts.length,
+    scannedHostCount: allowed.length,
     macAddressCount,
     vendorCount,
     technicalCount,

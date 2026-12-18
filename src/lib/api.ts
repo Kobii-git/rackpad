@@ -36,6 +36,7 @@ import type {
   IntegrationTestResult,
   HardwareTemplateDefault,
   HardwareTemplateV1,
+  IpAllocationMode,
   IpAssignment,
   IpZone,
   ID,
@@ -1199,6 +1200,9 @@ export const api = {
     body: DevicePatch & {
       portTemplateId?: string | null;
       driveBayTemplateId?: string | null;
+      syncManagementAssignment?: boolean;
+      ipAllocationMode?: IpAllocationMode;
+      dhcpScopeId?: string | null;
     },
   ) {
     return request<Device>(`/devices/${id}`, {

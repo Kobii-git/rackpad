@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const bn = {
+  "Skip Discovery": "ডিসকভারি এড়িয়ে যান",
+  "MTU (bytes)": "এমটিইউ (বাইট)",
+  "Guest agent": "গেস্ট এজেন্ট",
+  "Unavailable": "অনুপলব্ধ",
+  "No lab access": "কোনো ল্যাবে প্রবেশাধিকার নেই",
+  "Ask an administrator to grant you access to a lab.": "কোনো ল্যাবে প্রবেশাধিকার দিতে একজন প্রশাসককে বলুন।",
+  "Device saved. Refresh to see the latest data.": "ডিভাইস সংরক্ষিত হয়েছে। সর্বশেষ ডেটা দেখতে রিফ্রেশ করুন।",
+  "Check access": "প্রবেশাধিকার যাচাই করুন",
   "Chassis skin": "চ্যাসিসের আবরণ",
   "Graphite": "গ্রাফাইট",
   "Silver": "রুপালি",
@@ -335,6 +343,10 @@ export const bn = {
   "Imported container {name}.": "আমদানি করা ধারক {name}।",
   "Subnet": "সাবনেট",
   "IP address": "IP ঠিকানা",
+  "Previous addresses": "আগের ঠিকানাগুলো",
+  "Next addresses": "পরের ঠিকানাগুলো",
+  "Enter an IP address in this subnet.": "এই সাবনেটের একটি IP ঠিকানা লিখুন।",
+  "IP addresses": "IP ঠিকানাগুলো",
   "Type": "ধরন",
   "Allocation": "বরাদ্দ",
   "DHCP scope": "DHCP স্কোপ",

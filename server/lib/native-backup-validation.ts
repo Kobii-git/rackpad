@@ -311,6 +311,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "description",
     "allocationMode",
     "dhcpScopeId",
+    "skipDiscovery",
   ],
   ipZones: ["id", "subnetId", "kind", "startIp", "endIp", "description"],
   labs: ["id", "name", "description", "location"],
@@ -367,6 +368,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "portRole",
     "aggregatePortId",
     "stackMemberId",
+    "mtu",
   ],
   racks: [
     "id",
@@ -641,6 +643,12 @@ export function validateRackpadSqliteDatabase(
   if (schema.version < 61) {
     if (database.prepare("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('integrationRecordBindings','integrationLatestReadings','externalMonitorMappings')").get() || (database.prepare("PRAGMA table_info(integrationConnections)").all() as Array<{name:string}>).some(column => column.name === "healthPollingEnabled") || database.prepare("SELECT id FROM deviceMonitors WHERE type='external'").get()) throw new RackpadSqliteValidationError(`${label} has inconsistent legacy external health schema.`);
   }
+  if (schema.version < 63) {
+    for (const [table, field] of [["ports", "mtu"], ["ipAssignments", "skipDiscovery"]]) {
+      if ((database.pragma(`table_info(${table})`) as Array<{name: string}>).some(column => column.name === field))
+        throw new RackpadSqliteValidationError(`${label} has inconsistent legacy network fields.`);
+    }
+  }
   if(schema.version < 62 && (database.prepare("PRAGMA table_info(integrationConnections)").all() as Array<{name:string}>).some(column=>column.name==="options")) throw new RackpadSqliteValidationError(`${label} has inconsistent legacy integration options.`);
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
@@ -663,6 +671,8 @@ export function validateRackpadSqliteDatabase(
       continue;
     }
     for (const column of requiredColumns) {
+      if (schema.version < 63 && ((table === "ports" && column === "mtu") ||
+          (table === "ipAssignments" && column === "skipDiscovery"))) continue;
       if (schema.version < 62 && table === "integrationConnections" && column === "options") continue;
       if (schema.version < 61 && table === "integrationConnections" && ["healthPollingEnabled","healthIntervalSeconds","healthLastCheckedAt","healthLastError"].includes(column)) continue;
       if (schema.version < 59 && column === "publicReference" && (table === "devices" || table === "portLinks")) continue;

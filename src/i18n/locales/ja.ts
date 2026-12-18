@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const ja = {
+  "Skip Discovery": "検出対象から除外",
+  "MTU (bytes)": "MTU（バイト）",
+  "Guest agent": "ゲストエージェント",
+  "Unavailable": "利用不可",
+  "No lab access": "ラボへのアクセス権がありません",
+  "Ask an administrator to grant you access to a lab.": "管理者にラボへのアクセス権の付与を依頼してください。",
+  "Device saved. Refresh to see the latest data.": "デバイスを保存しました。最新のデータを表示するには更新してください。",
+  "Check access": "アクセス権を確認",
   "Chassis skin": "筐体の外観",
   "Graphite": "グラファイト",
   "Silver": "シルバー",
@@ -335,6 +343,10 @@ export const ja = {
   "Imported container {name}.": "輸入コンテナ {name}。",
   "Subnet": "サブネット",
   "IP address": "IP アドレス",
+  "Previous addresses": "前のアドレス範囲",
+  "Next addresses": "次のアドレス範囲",
+  "Enter an IP address in this subnet.": "このサブネット内の IP アドレスを入力してください。",
+  "IP addresses": "IP アドレス一覧",
   "Type": "種別",
   "Allocation": "割り当て",
   "DHCP scope": "DHCP スコープ",

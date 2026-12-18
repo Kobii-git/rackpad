@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const fa = {
+  "Skip Discovery": "رد شدن از شناسایی",
+  "MTU (bytes)": "حداکثر واحد انتقال (بایت)",
+  "Guest agent": "عامل مهمان",
+  "Unavailable": "در دسترس نیست",
+  "No lab access": "بدون دسترسی به آزمایشگاه",
+  "Ask an administrator to grant you access to a lab.": "از مدیر بخواهید به شما دسترسی به یک آزمایشگاه بدهد.",
+  "Device saved. Refresh to see the latest data.": "دستگاه ذخیره شد. برای دیدن تازه‌ترین داده‌ها صفحه را تازه کنید.",
+  "Check access": "بررسی دسترسی",
   "Chassis skin": "نمای بدنه",
   "Graphite": "گرافیتی",
   "Silver": "نقره‌ای",
@@ -335,6 +343,10 @@ export const fa = {
   "Imported container {name}.": "ظرف {name} وارد شده است.",
   "Subnet": "زیرشبکه",
   "IP address": "آدرس IP",
+  "Previous addresses": "آدرس‌های قبلی",
+  "Next addresses": "آدرس‌های بعدی",
+  "Enter an IP address in this subnet.": "یک آدرس IP در این زیرشبکه وارد کنید.",
+  "IP addresses": "آدرس‌های IP",
   "Type": "نوع",
   "Allocation": "تخصیص",
   "DHCP scope": "محدوده DHCP",

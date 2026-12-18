@@ -115,6 +115,9 @@ const responses: Record<string, unknown> = {
       memory: { total: 64 * GIB, used: 32 * GIB },
     },
   },
+  "/api2/json/nodes/pve2/status": {
+    data: { pveversion: "pve-manager/8.2.3/fixture" },
+  },
   "/api2/json/nodes/pve1/qemu": {
     data: [{ vmid: 100, name: "web01", status: "running" }],
   },
@@ -127,9 +130,10 @@ const responses: Record<string, unknown> = {
       ostype: "l26",
       onboot: 1,
       machine: "q35",
+      tags: "production;web",
       scsi0: "local-lvm:vm-100-disk-0,size=32G",
       ide2: "local:iso/debian.iso,media=cdrom",
-      net0: "virtio=AA:BB:CC:DD:EE:01,bridge=vmbr0,tag=20",
+      net0: "virtio=AA:BB:CC:DD:EE:01,bridge=vmbr0,tag=20,mtu=1420",
       description: "main web server",
     },
   },
@@ -343,6 +347,53 @@ test("proxmox inventory maps bridges, SDN vnets, and DHCP ranges", async () => {
       notes: "Members: nic1 nic2",
     },
   ]);
+});
+
+test("Proxmox metadata stages per-node capacity and version plus guest specs", async () => {
+  useFakeProxmox();
+  const inventory = await proxmoxIntegrationClient.fetchInventory(connection);
+  const metadata = (name: string) =>
+    inventory.importableDevices?.find((device) => device.name === name)?.metadata;
+  assert.deepEqual(metadata("pve1"), {
+    cpuCores: 16, memoryGb: 64, storageGb: null, guestOsName: null,
+    proxmoxVersion: "pve-manager/8.2.4/faf36e24", notes: null,
+  });
+  const { details, agentStatus, ...guestFields } = metadata("web01")!;
+  assert.equal(agentStatus, "available");
+  assert.match(details!, /Proxmox VMID: 100\nProxmox node: pve1/);
+  assert.match(details!, /Source tags: production, web/);
+  assert.equal(inventory.importableDevices?.find(device => device.name === "web01")?.ports[0]?.mtu, 1420);
+  assert.match(details!, /Uptime: 3600 seconds/);
+  assert.match(details!, /Disk: local-lvm:vm-100-disk-0 \(32 GB/);
+  assert.ok(!details!.includes("debian.iso"));
+  assert.deepEqual(guestFields, {
+    cpuCores: 4, memoryGb: 8, storageGb: 32, guestOsName: "l26",
+    proxmoxVersion: null, notes: "main web server",
+  });
+  const container = metadata("db01")!;
+  assert.equal(container.agentStatus, "not-applicable");
+  assert.match(container.details!, /Proxmox VMID: 101/);
+  assert.deepEqual(container, {
+    agentStatus: "not-applicable", details: container.details,
+    cpuCores: 2, memoryGb: 2, storageGb: 8, guestOsName: "LXC debian",
+    proxmoxVersion: null, notes: null,
+  });
+  assert.equal(metadata("pve2")?.proxmoxVersion, "pve-manager/8.2.3/fixture");
+  assert.equal(seenRequests.filter((request) => /\/nodes\/[^/]+\/status$/.test(request.url.pathname)).length, 2);
+
+  useFakeProxmox({
+    "/api2/json/nodes/pve1/status": { status: 403 },
+    "/api2/json/nodes/pve1/lxc/101/config": { status: 403 },
+    "/api2/json/nodes/pve1/qemu/100/agent/network-get-interfaces": { status: 403 },
+  });
+  const restricted = await proxmoxIntegrationClient.fetchInventory(connection);
+  const guest = restricted.importableDevices?.find((device) => device.name === "db01");
+  assert.equal(guest?.metadata?.guestOsName, null);
+  assert.equal(restricted.importableDevices?.find(d => d.name === "web01")?.metadata?.agentStatus, "unavailable");
+  const host = restricted.importableDevices?.find((device) => device.name === "pve1");
+  assert.equal(host?.metadata?.cpuCores, 16);
+  assert.equal(host?.metadata?.proxmoxVersion, null);
+  assert.ok(restricted.warnings.some((warning) => warning.startsWith("/nodes/pve1/status:")));
 });
 
 test("proxmox auth failures produce a clear error", async () => {

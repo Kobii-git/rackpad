@@ -64,6 +64,7 @@ interface PortFormState {
   name: string;
   kind: Port["kind"];
   speed: string;
+  mtu: string;
   linkState: Port["linkState"];
   mode: NonNullable<Port["mode"]>;
   vlanId: string;
@@ -79,6 +80,7 @@ function portToForm(port: Port): PortFormState {
     name: port.name,
     kind: port.kind,
     speed: port.speed ?? "",
+    mtu: port.mtu?.toString() ?? "",
     linkState: port.linkState,
     mode: port.mode ?? "access",
     vlanId: port.vlanId ?? "",
@@ -99,6 +101,7 @@ function blankPortForm(
   return {
     name: "",
     kind: isVirtualDevice ? "virtual" : "rj45",
+    mtu: "",
     speed: isVirtualDevice ? "virtio" : "",
     linkState: "down",
     mode: "access",
@@ -164,6 +167,7 @@ export function DevicePortEditor({
   peerDevice,
   link,
   showFaceInHeading = false,
+  addresses,
   onCancelCreate,
   onSaved,
   onDeleted,
@@ -180,6 +184,7 @@ export function DevicePortEditor({
   peerDevice?: Device;
   link?: PortLink;
   showFaceInHeading?: boolean;
+  addresses?: React.ReactNode;
   onCancelCreate: () => void;
   onSaved: (port: Port) => void;
   onDeleted: () => void;
@@ -244,6 +249,7 @@ export function DevicePortEditor({
         name: form.name.trim(),
         kind: form.kind,
         speed: form.speed.trim() || undefined,
+        mtu: form.mtu ? Number(form.mtu) : null,
         linkState: form.linkState,
         mode: form.mode,
         vlanId: form.vlanId || undefined,
@@ -316,6 +322,7 @@ export function DevicePortEditor({
         ) : null}
       </CardHeader>
       <CardBody className="space-y-4">
+        {addresses}
         {!canEdit ? (
           !port ? (
             <div className="text-sm text-[var(--color-fg-subtle)]">
@@ -377,6 +384,10 @@ export function DevicePortEditor({
                   }
                   placeholder={t("e.g. 10G")}
                 />
+              </Field>
+              <Field label={t("MTU (bytes)")}>
+                <Input aria-label={t("MTU (bytes)")} type="number" min={68} max={65535} value={form.mtu}
+                  onChange={event => setForm(prev => prev ? { ...prev, mtu: event.target.value } : prev)} />
               </Field>
               <Field label={t("MAC address")}>
                 <Input
@@ -731,6 +742,7 @@ function ReadOnlyPortDetails({
     <>
       <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-1">
         <InspectorRow label={t("State")} value={port.linkState} />
+        <InspectorRow label={t("MTU (bytes)")} value={port.mtu?.toString() ?? t("n/a")} mono />
         <InspectorRow label={t("Speed")} value={port.speed ?? t("n/a")} mono />
         <InspectorRow label={t("Mode")} value={port.mode ?? "access"} />
         <InspectorRow label={t("Face")} value={port.face ?? "front"} />

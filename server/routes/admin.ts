@@ -917,7 +917,15 @@ function validateBackupNetworkIntegrity(input: {
     }
   }
 
+  for (const port of input.ports) {
+    if (port.mtu != null && (typeof port.mtu !== "number" || !Number.isInteger(port.mtu) || port.mtu < 68 || port.mtu > 65535))
+      invalid("Invalid port MTU.", "port", entityId(port));
+  }
+
   for (const assignment of input.ipAssignments) {
+    if ((assignment.skipDiscovery !== undefined && assignment.skipDiscovery !== 0 && assignment.skipDiscovery !== 1) ||
+        (assignment.skipDiscovery === 1 && assignment.assignmentType !== "reserved"))
+      invalid("Invalid Discovery exclusion.", "ipAssignment", entityId(assignment));
     const id = entityId(assignment);
     const subnetId = String(assignment.subnetId ?? "");
     const subnet = subnetsById.get(subnetId);
@@ -1750,8 +1758,8 @@ const restoreBackupSnapshot = db.transaction(
     VALUES (?, ?, ?, ?, ?, ?)
   `);
     const insertPort = db.prepare(`
-    INSERT INTO ports (id, deviceId, name, position, kind, speed, linkState, mode, vlanId, allowedVlanIds, description, face, virtualSwitchId, snmpIfIndex, macAddress, portRole, aggregatePortId)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO ports (id, deviceId, name, position, kind, speed, linkState, mode, vlanId, allowedVlanIds, description, face, virtualSwitchId, snmpIfIndex, macAddress, portRole, aggregatePortId, mtu)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
     const updatePortAggregate = db.prepare(`
     UPDATE ports
@@ -1820,8 +1828,8 @@ const restoreBackupSnapshot = db.transaction(
       "INSERT INTO ipZones (id, subnetId, kind, startIp, endIp, description) VALUES (?, ?, ?, ?, ?, ?)",
     );
     const insertIpAssignment = db.prepare(`
-    INSERT INTO ipAssignments (id, subnetId, ipAddress, assignmentType, deviceId, portId, vmId, containerId, hostname, description, allocationMode, dhcpScopeId)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    INSERT INTO ipAssignments (id, subnetId, ipAddress, assignmentType, deviceId, portId, vmId, containerId, hostname, description, allocationMode, dhcpScopeId, skipDiscovery)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
     const insertDiscoveredDevice = db.prepare(`
     INSERT INTO discoveredDevices
@@ -2501,6 +2509,7 @@ const restoreBackupSnapshot = db.transaction(
         row.macAddress ?? null,
         row.portRole ?? "physical",
         null,
+        row.mtu ?? null,
       );
     }
     ensurePatchPanelPassThroughPorts(
@@ -2730,6 +2739,7 @@ const restoreBackupSnapshot = db.transaction(
         row.description ?? null,
         row.allocationMode ?? "static",
         row.dhcpScopeId ?? null,
+        row.skipDiscovery ?? 0,
       );
     }
     for (const row of discoveredDevices) {

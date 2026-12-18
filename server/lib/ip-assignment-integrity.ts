@@ -145,7 +145,7 @@ export function serializeAssignmentWithIntegrity<T extends Record<string, unknow
     vmId: row.vmId ? String(row.vmId) : null,
     containerId: row.containerId ? String(row.containerId) : null,
   })
-  const result: Record<string, unknown> = { ...row, integrity }
+  const result: Record<string, unknown> = { ...row, skipDiscovery: row.skipDiscovery === 1, integrity }
   if (!isAdmin && integrity.state !== 'ok') {
     for (const field of integrity.fields) result[field] = null
   }

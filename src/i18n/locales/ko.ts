@@ -1,6 +1,14 @@
 import type { TranslationMap } from "../base";
 
 export const ko = {
+  "Skip Discovery": "검색에서 제외",
+  "MTU (bytes)": "MTU(바이트)",
+  "Guest agent": "게스트 에이전트",
+  "Unavailable": "사용할 수 없음",
+  "No lab access": "랩 접근 권한 없음",
+  "Ask an administrator to grant you access to a lab.": "관리자에게 랩 접근 권한을 요청하세요.",
+  "Device saved. Refresh to see the latest data.": "장치를 저장했습니다. 최신 데이터를 보려면 새로 고침하세요.",
+  "Check access": "접근 권한 확인",
   "Chassis skin": "섀시 외관",
   "Graphite": "흑연색",
   "Silver": "은색",
@@ -335,6 +343,10 @@ export const ko = {
   "Imported container {name}.": "수입 컨테이너 {name}.",
   "Subnet": "서브넷",
   "IP address": "IP 주소",
+  "Previous addresses": "이전 주소",
+  "Next addresses": "다음 주소",
+  "Enter an IP address in this subnet.": "이 서브넷의 IP 주소를 입력하세요.",
+  "IP addresses": "IP 주소 목록",
   "Type": "유형",
   "Allocation": "할당",
   "DHCP scope": "DHCP 범위",
