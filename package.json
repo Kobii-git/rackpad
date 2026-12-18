@@ -80,9 +80,15 @@
     "zod": "^4.6.7"
   },
   "overrides": {
-    "eslint": { "minimatch": "11.0.5" },
-    "@eslint/config-array": { "minimatch": "11.0.5" },
-    "@typescript-eslint/typescript-estree": { "minimatch": "11.0.5" }
+    "eslint": {
+      "minimatch": "11.0.10"
+    },
+    "@eslint/config-array": {
+      "minimatch": "11.0.10"
+    },
+    "@typescript-eslint/typescript-estree": {
+      "minimatch": "11.0.10"
+    }
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.0",
