@@ -73,6 +73,7 @@ import type {
   UiSettings,
   UserRole,
   Vlan,
+  NetworkSegment,
   VlanRange,
   VirtualSwitch,
   WifiAccessPoint,
@@ -228,7 +229,8 @@ export type SubnetPatch = Nullable<Omit<Subnet, "id" | "labId" | "integrity">>;
 export type DhcpScopePatch = Nullable<Omit<DhcpScope, "id" | "subnetId">>;
 export type IpZonePatch = Nullable<Omit<IpZone, "id" | "subnetId">>;
 export type IpAssignmentPatch = Nullable<Omit<IpAssignment, "id">>;
-export type VlanPatch = Nullable<Omit<Vlan, "id" | "labId">>;
+type VlanFields = Omit<Vlan, "id" | "segmentName">;
+export type VlanPatch = Nullable<Omit<VlanFields, "labId">>;
 export type VlanRangePatch = Nullable<Omit<VlanRange, "id" | "labId">>;
 export type PortPatch = Nullable<Omit<Port, "id" | "deviceId" | "position">>;
 export interface PortAggregatePayload {
@@ -399,7 +401,7 @@ export type MonitorPatch = Nullable<
 
 export interface NetworkCreateInput {
   labId: ID;
-  vlan?: (Omit<Vlan, "id" | "labId"> & { id?: string }) | null;
+  vlan?: (Omit<VlanFields, "labId"> & { id?: string }) | null;
   subnet: Omit<Subnet, "id" | "labId" | "vlanId" | "integrity"> & {
     id?: string;
   };
@@ -1602,11 +1604,29 @@ export const api = {
     });
   },
 
+  getNetworkSegments(params?: { labId?: string }) {
+    return request<NetworkSegment[]>("/network-segments", undefined, params);
+  },
+
+  createNetworkSegment(body: Omit<NetworkSegment, "id">) {
+    return request<NetworkSegment>("/network-segments", { method: "POST", body: JSON.stringify(body) });
+  },
+
+  renameNetworkSegment(id: string, name: string) {
+    return request<NetworkSegment>(`/network-segments/${encodeURIComponent(id)}`, {
+      method: "PATCH", body: JSON.stringify({ name }),
+    });
+  },
+
+  deleteNetworkSegment(id: string) {
+    return request<void>(`/network-segments/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
   getVlans(params?: { labId?: string }) {
     return request<Vlan[]>("/vlans", undefined, params);
   },
 
-  createVlan(body: Omit<Vlan, "id"> & { id?: string }) {
+  createVlan(body: VlanFields & { id?: string }) {
     return request<Vlan>("/vlans", {
       method: "POST",
       body: JSON.stringify(body),

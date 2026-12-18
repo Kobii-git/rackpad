@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const zhTW = {
+  "Network segments": "網路區段",
+  "Network segment": "網路區段",
+  "All segments": "所有區段",
+  "Default segment": "預設區段",
+  "Add segment": "新增區段",
+  "Delete segment {name}?": "要刪除區段 {name} 嗎？",
+  "Network segment change failed.": "無法變更網路區段。",
   "Skip Discovery": "略過探索",
   "MTU (bytes)": "MTU（位元組）",
   "Guest agent": "客體代理程式",

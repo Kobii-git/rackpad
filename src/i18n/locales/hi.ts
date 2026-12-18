@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const hi = {
+  "Network segments": "नेटवर्क सेगमेंट",
+  "Network segment": "नेटवर्क का सेगमेंट",
+  "All segments": "सभी सेगमेंट",
+  "Default segment": "डिफ़ॉल्ट सेगमेंट",
+  "Add segment": "सेगमेंट जोड़ें",
+  "Delete segment {name}?": "{name} सेगमेंट हटाएँ?",
+  "Network segment change failed.": "नेटवर्क सेगमेंट बदला नहीं जा सका।",
   "Skip Discovery": "खोज छोड़ें",
   "MTU (bytes)": "एमटीयू (बाइट)",
   "Guest agent": "गेस्ट एजेंट",

@@ -1,4 +1,11 @@
 export const en = {
+  "Network segments": "Network segments",
+  "Network segment": "Network segment",
+  "All segments": "All segments",
+  "Default segment": "Default segment",
+  "Add segment": "Add segment",
+  "Delete segment {name}?": "Delete segment {name}?",
+  "Network segment change failed.": "Network segment change failed.",
   "Skip Discovery": "Skip Discovery",
   "MTU (bytes)": "MTU (bytes)",
   "Guest agent": "Guest agent",

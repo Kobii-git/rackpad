@@ -1064,10 +1064,18 @@ export interface DockerImportSource {
   updatedAt: string;
 }
 
+export interface NetworkSegment {
+  id: ID;
+  labId: ID;
+  name: string;
+}
+
 export interface Vlan {
   id: ID;
   labId: ID;
   vlanId: number;
+  segmentId?: ID | null;
+  segmentName?: string | null;
   name: string;
   description?: string;
   color?: string;

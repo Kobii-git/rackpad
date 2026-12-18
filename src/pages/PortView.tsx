@@ -48,7 +48,7 @@ import {
   localizedDeviceTypeIdLabel,
   deviceTypeMatchesTemplate,
 } from "@/lib/device-types";
-import {
+import { formatVlanLabel,
   formatDeviceAddress,
   matchesMacAwareSearch,
 } from "@/lib/network-labels";
@@ -1461,7 +1461,7 @@ export default function PortView() {
                           <option value="">{t("Unassigned")}</option>
                           {vlans.map((vlan) => (
                             <option key={vlan.id} value={vlan.id}>
-                              {vlan.vlanId} - {vlan.name}
+                              {formatVlanLabel(vlan)}
                             </option>
                           ))}
                         </Select>
@@ -1674,7 +1674,7 @@ export default function PortView() {
                               </option>
                               {vlans.map((vlan) => (
                                 <option key={vlan.id} value={vlan.id}>
-                                  {vlan.vlanId} - {vlan.name}
+                                  {formatVlanLabel(vlan)}
                                 </option>
                               ))}
                             </Select>
@@ -1708,7 +1708,7 @@ export default function PortView() {
                                   )
                                   .map((vlan) => (
                                     <option key={vlan.id} value={vlan.id}>
-                                      {vlan.vlanId} - {vlan.name}
+                                      {formatVlanLabel(vlan)}
                                     </option>
                                   ))}
                               </Select>

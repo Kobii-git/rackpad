@@ -10,6 +10,7 @@ import {
   resolveLabIdsForList,
 } from '../lib/lab-access.js'
 import { createId } from '../lib/ids.js'
+import { getVlanWithSegment, readVlanSegment } from '../lib/vlan-segments.js'
 import {
   asObject,
   ensureCidr,
@@ -334,6 +335,7 @@ export const ipamRoutes: FastifyPluginAsync = async (app) => {
           name: requiredString(vlanBody, 'name', { maxLength: 120 }),
           description: optionalString(vlanBody, 'description', { maxLength: 500 }),
           color: optionalString(vlanBody, 'color', { maxLength: 30 }),
+          segmentId: readVlanSegment(vlanBody, labId) ?? null,
         }
       : null
 
@@ -381,7 +383,7 @@ export const ipamRoutes: FastifyPluginAsync = async (app) => {
       let vlan: Record<string, unknown> | null = null
       if (vlanDraft) {
         db.prepare(
-          'INSERT INTO vlans (id, labId, vlanId, name, description, color) VALUES (?,?,?,?,?,?)',
+          'INSERT INTO vlans (id, labId, vlanId, name, description, color, segmentId) VALUES (?,?,?,?,?,?,?)',
         ).run(
           vlanDraft.id,
           labId,
@@ -389,8 +391,9 @@ export const ipamRoutes: FastifyPluginAsync = async (app) => {
           vlanDraft.name,
           vlanDraft.description ?? null,
           vlanDraft.color ?? null,
+          vlanDraft.segmentId,
         )
-        vlan = db.prepare('SELECT * FROM vlans WHERE id = ?').get(vlanDraft.id) as Record<string, unknown>
+        vlan = getVlanWithSegment(vlanDraft.id) ?? null
       }
 
       db.prepare(

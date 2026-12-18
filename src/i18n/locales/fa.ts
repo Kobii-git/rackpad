@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const fa = {
+  "Network segments": "بخش‌های شبکه",
+  "Network segment": "بخش شبکه",
+  "All segments": "همهٔ بخش‌ها",
+  "Default segment": "بخش پیش‌فرض",
+  "Add segment": "افزودن بخش",
+  "Delete segment {name}?": "بخش {name} حذف شود؟",
+  "Network segment change failed.": "تغییر بخش شبکه ناموفق بود.",
   "Skip Discovery": "رد شدن از شناسایی",
   "MTU (bytes)": "حداکثر واحد انتقال (بایت)",
   "Guest agent": "عامل مهمان",

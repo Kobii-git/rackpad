@@ -9,6 +9,7 @@ import {
   resolveLabIdsForList,
 } from '../lib/lab-access.js'
 import { createId } from '../lib/ids.js'
+import { getVlanWithSegment, readVlanSegment, VLAN_WITH_SEGMENT_SQL } from '../lib/vlan-segments.js'
 import { asObject, optionalInteger, optionalString, requiredInteger, requiredString } from '../lib/validation.js'
 
 export const vlansRoutes: FastifyPluginAsync = async (app) => {
@@ -22,8 +23,8 @@ export const vlansRoutes: FastifyPluginAsync = async (app) => {
       return reply.status(filter.status).send({ error: filter.error })
     }
 
-    const { sql, params } = appendLabFilter('SELECT * FROM vlans', [], filter.labIds)
-    return db.prepare(`${sql} ORDER BY vlanId`).all(...params)
+    const { sql, params } = appendLabFilter(VLAN_WITH_SEGMENT_SQL, [], filter.labIds, 'vlans.labId')
+    return db.prepare(`${sql} ORDER BY vlans.vlanId, segmentName, vlans.id`).all(...params)
   })
 
   app.get('/ranges', async (req, reply) => {
@@ -99,7 +100,7 @@ export const vlansRoutes: FastifyPluginAsync = async (app) => {
   }))
 
   app.get<{ Params: { id: string } }>('/:id', async (req, reply) => {
-    const row = db.prepare('SELECT * FROM vlans WHERE id = ?').get(req.params.id) as Record<string, unknown> | undefined
+    const row = getVlanWithSegment(req.params.id)
     if (!assertLabReadFromRow(req, reply, row)) return
     return row
   })
@@ -113,10 +114,11 @@ export const vlansRoutes: FastifyPluginAsync = async (app) => {
     const name = requiredString(body, 'name', { maxLength: 120 })
     const description = optionalString(body, 'description', { maxLength: 500 })
     const color = optionalString(body, 'color', { maxLength: 30 })
+    const segmentId = readVlanSegment(body, labId) ?? null
     db.prepare(
-      'INSERT INTO vlans (id, labId, vlanId, name, description, color) VALUES (?,?,?,?,?,?)',
-    ).run(id, labId, vlanId, name, description ?? null, color ?? null)
-    return reply.status(201).send(db.prepare('SELECT * FROM vlans WHERE id = ?').get(id))
+      'INSERT INTO vlans (id, labId, vlanId, name, description, color, segmentId) VALUES (?,?,?,?,?,?,?)',
+    ).run(id, labId, vlanId, name, description ?? null, color ?? null, segmentId)
+    return reply.status(201).send(getVlanWithSegment(id))
   })
 
   app.patch<{ Params: { id: string } }>('/:id', async (req, reply) => {
@@ -132,6 +134,8 @@ export const vlansRoutes: FastifyPluginAsync = async (app) => {
     const description = optionalString(body, 'description', { maxLength: 500 })
     const color = optionalString(body, 'color', { maxLength: 30 })
 
+    const segmentId = readVlanSegment(body, String(existing!.labId))
+    if (segmentId !== undefined) { updates.push('segmentId = ?'); values.push(segmentId) }
     if (vlanId !== undefined) { updates.push('vlanId = ?'); values.push(vlanId) }
     if (name !== undefined) { updates.push('name = ?'); values.push(name) }
     if (description !== undefined) { updates.push('description = ?'); values.push(description) }
@@ -141,7 +145,7 @@ export const vlansRoutes: FastifyPluginAsync = async (app) => {
 
     values.push(req.params.id)
     db.prepare(`UPDATE vlans SET ${updates.join(', ')} WHERE id = ?`).run(...values)
-    return db.prepare('SELECT * FROM vlans WHERE id = ?').get(req.params.id)
+    return getVlanWithSegment(req.params.id)
   })
 
   app.delete<{ Params: { id: string } }>('/:id', (req, reply) => withAuditedDeletion(req, reply, { entityType: "Vlan", entityId: req.params.id, action: "vlan.delete" }, () => {

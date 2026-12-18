@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const ar = {
+  "Network segments": "مقاطع الشبكة",
+  "Network segment": "مقطع الشبكة",
+  "All segments": "كل المقاطع",
+  "Default segment": "المقطع الافتراضي",
+  "Add segment": "إضافة مقطع",
+  "Delete segment {name}?": "حذف المقطع {name}؟",
+  "Network segment change failed.": "تعذر تعديل مقطع الشبكة.",
   "Skip Discovery": "تخطّي الاكتشاف",
   "MTU (bytes)": "وحدة الإرسال القصوى (بايت)",
   "Guest agent": "وكيل النظام الضيف",

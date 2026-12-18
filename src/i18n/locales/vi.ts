@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const vi = {
+  "Network segments": "Các phân đoạn mạng",
+  "Network segment": "Phân đoạn mạng",
+  "All segments": "Tất cả phân đoạn",
+  "Default segment": "Phân đoạn mặc định",
+  "Add segment": "Thêm phân đoạn",
+  "Delete segment {name}?": "Xóa phân đoạn {name}?",
+  "Network segment change failed.": "Không thể thay đổi phân đoạn mạng.",
   "Skip Discovery": "Bỏ qua khi khám phá",
   "MTU (bytes)": "MTU (byte)",
   "Guest agent": "Tác nhân máy khách",

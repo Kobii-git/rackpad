@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const fr = {
+  "Network segments": "Segments réseau",
+  "Network segment": "Segment réseau",
+  "All segments": "Tous les segments",
+  "Default segment": "Segment par défaut",
+  "Add segment": "Ajouter un segment",
+  "Delete segment {name}?": "Supprimer le segment {name} ?",
+  "Network segment change failed.": "Impossible de modifier le segment réseau.",
   "Skip Discovery": "Ignorer la découverte",
   "MTU (bytes)": "MTU (octets)",
   "Guest agent": "Agent invité",

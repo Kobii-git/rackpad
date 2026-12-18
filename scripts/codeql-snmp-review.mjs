@@ -12,7 +12,7 @@ export const SNMP_REVIEW = Object.freeze({
   sourceSha256: "7b52a7ae151be8f069d189bd18156e80868f4489dee1f6b8d0d43eaf70a63185",
   // Independent review verified the exact server tree and both raw findings
   // from a fresh CodeQL scan with the hosted query and path configuration.
-  serverTree: "5349f884cdc9eb42068265cb336b626c711383c6",
+  serverTree: "c6070f441f3c0f4ea3b3ea31928ca55aea920453",
   owner: "@Kobii-git",
   expiresAt: "2027-01-15T00:00:00.000Z",
   rationale: "RFC 3414 A.2 requires MD5/SHA1 for configured SNMP interoperability; credential storage is separately encrypted.",

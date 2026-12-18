@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const zh = {
+  "Network segments": "网络分段",
+  "Network segment": "网络分段",
+  "All segments": "所有分段",
+  "Default segment": "默认分段",
+  "Add segment": "添加分段",
+  "Delete segment {name}?": "要删除分段 {name} 吗？",
+  "Network segment change failed.": "无法更改网络分段。",
   "Skip Discovery": "跳过发现",
   "MTU (bytes)": "MTU（字节）",
   "Guest agent": "客户机代理",

@@ -1,6 +1,13 @@
 import type { TranslationMap } from "../base";
 
 export const id = {
+  "Network segments": "Segmen jaringan",
+  "Network segment": "Segmen pada jaringan",
+  "All segments": "Semua segmen",
+  "Default segment": "Segmen bawaan",
+  "Add segment": "Tambah segmen",
+  "Delete segment {name}?": "Hapus segmen {name}?",
+  "Network segment change failed.": "Segmen jaringan gagal diubah.",
   "Skip Discovery": "Lewati penemuan",
   "MTU (bytes)": "MTU (bita)",
   "Guest agent": "Agen tamu",
