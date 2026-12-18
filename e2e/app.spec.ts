@@ -5054,6 +5054,57 @@ test("documentation images open safely with mouse and keyboard", async ({
   await mousePopup.close();
 });
 
+test("documentation PDF uploads and downloads from a linked device", async ({ page, request }) => {
+  await authenticate(page);
+  const headers = { authorization: `Bearer ${token}` };
+  const title = "PDF test device manual";
+  const pdfName = "Hardware manual.pdf";
+  const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
+  const docResponse = await request.post("/api/documentation", {
+    headers, data: { labId: "lab_home", title },
+  });
+  expect(docResponse.status()).toBe(201);
+  const { id: pageId } = (await docResponse.json()) as { id: string };
+  let deviceId: string | undefined;
+  try {
+    const deviceResponse = await request.post("/api/devices", {
+      headers, data: { labId: "lab_home", hostname: "pdf-test-device", deviceType: "server" },
+    });
+    expect(deviceResponse.status()).toBe(201);
+    deviceId = ((await deviceResponse.json()) as { id: string }).id;
+    const linked = await request.post(`/api/documentation/${pageId}/device-links`, {
+      headers, data: { deviceId },
+    });
+    expect(linked.status()).toBe(201);
+    await page.goto(`/devices/${deviceId}`);
+    const linkedManual = page.getByRole("link", { name: title });
+    await expect(linkedManual).toBeVisible();
+    await linkedManual.click();
+    const section = page.getByRole("region", { name: "PDF attachments" });
+    await expect(section.getByText("No PDF attachments.")).toBeVisible();
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      section.getByRole("button", { name: "Attach PDF" }).click(),
+    ]);
+    await chooser.setFiles({ name: pdfName, mimeType: "application/pdf", buffer: pdf });
+    await expect(section.getByText(pdfName, { exact: true })).toBeVisible();
+
+    await page.reload();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      section.getByRole("button", { name: `Download ${pdfName}` }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(pdfName);
+    expect(await readFile(await download.path() as string)).toEqual(pdf);
+    page.once("dialog", (dialog) => dialog.accept());
+    await section.getByRole("button", { name: `Delete ${pdfName}?` }).click();
+    await expect(section.getByText("No PDF attachments.")).toBeVisible();
+  } finally {
+    await request.delete(`/api/documentation/${pageId}`, { headers });
+    if (deviceId) await request.delete(`/api/devices/${deviceId}`, { headers });
+  }
+});
+
 test("device overview storage follows topology precedence without rewriting manual storage", async ({
   page,
   request,

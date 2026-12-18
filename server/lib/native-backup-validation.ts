@@ -1,4 +1,5 @@
 import { validateStoredExternalHealth } from "./integrations/external-health-validation.js";
+import { validateDocumentationPdf } from "./documentation-pdf.js";
 import { validateStoredFloorplans } from "./floorplans.js";
 import { validatePublicReferenceRows } from "./public-references.js";
 import { parsePendingAlertState, PENDING_ALERT_FIELDS } from './notification-state.js';
@@ -249,6 +250,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "createdAt",
     "updatedAt",
   ],
+  documentationAttachments: ["id", "documentationPageId", "fileName", "dataBase64", "byteLength", "createdAt"],
   documentationDeviceLinks: [
     "id",
     "documentationPageId",
@@ -650,10 +652,14 @@ export function validateRackpadSqliteDatabase(
     }
   }
   if(schema.version < 62 && (database.prepare("PRAGMA table_info(integrationConnections)").all() as Array<{name:string}>).some(column=>column.name==="options")) throw new RackpadSqliteValidationError(`${label} has inconsistent legacy integration options.`);
+  if (schema.version < 64 && database.prepare("SELECT name FROM sqlite_master WHERE name = 'documentationAttachments' COLLATE NOCASE").get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy documentation attachment schema.`);
+  }
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
   )) {
+    if (schema.version < 64 && table === "documentationAttachments") continue;
     if (schema.version < 61 && ["integrationRecordBindings","integrationLatestReadings","externalMonitorMappings"].includes(table)) continue;
     if (schema.version < 60 && (table === "roomFloorplans" || table === "roomFloorplanMarkers")) continue;
     if (schema.version === 50 && (table === "deviceStackMembers" || table === "deviceStackMemberMacs")) continue;
@@ -693,6 +699,18 @@ export function validateRackpadSqliteDatabase(
     );
   }
 
+  if (schema.version >= 64) {
+    try {
+      const attachments = database.prepare("SELECT fileName, dataBase64, byteLength FROM documentationAttachments");
+      for (const row of attachments.iterate() as Iterable<Record<string, unknown>>) {
+        if (validateDocumentationPdf(row).byteLength !== row.byteLength) {
+          throw new Error("PDF size mismatch.");
+        }
+      }
+    } catch {
+      throw new RackpadSqliteValidationError(`${label} contains invalid documentation attachments.`);
+    }
+  }
   if (schema.version >= 61) {
     try { validateStoredExternalHealth(database); } catch { throw new RackpadSqliteValidationError(`${label} contains invalid external health data.`); }
   }

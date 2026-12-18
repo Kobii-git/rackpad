@@ -19,6 +19,7 @@ import type {
   DriveBayTemplate,
   DriveSlot,
   DiscoveredSnmpInterface,
+  DocumentationAttachment,
   DocumentationPage,
   DockerImportSource,
   DiscoveredDevice,
@@ -825,6 +826,32 @@ export const api = {
 
   getDocumentationPages(params?: { labId?: string }) {
     return request<DocumentationPage[]>("/documentation", undefined, params);
+  },
+
+  getDocumentationAttachments(pageId: string, signal?: AbortSignal) {
+    return request<DocumentationAttachment[]>(
+      `/documentation/${encodeURIComponent(pageId)}/attachments`, { signal },
+    );
+  },
+
+  createDocumentationAttachment(pageId: string, fileName: string, dataBase64: string) {
+    return request<DocumentationAttachment>(
+      `/documentation/${encodeURIComponent(pageId)}/attachments`,
+      { method: "POST", body: JSON.stringify({ fileName, dataBase64 }) },
+    );
+  },
+
+  downloadDocumentationAttachment(pageId: string, attachmentId: string) {
+    return requestBlob(
+      `/documentation/${encodeURIComponent(pageId)}/attachments/${encodeURIComponent(attachmentId)}/download`,
+    );
+  },
+
+  deleteDocumentationAttachment(pageId: string, attachmentId: string) {
+    return request<void>(
+      `/documentation/${encodeURIComponent(pageId)}/attachments/${encodeURIComponent(attachmentId)}`,
+      { method: "DELETE" },
+    );
   },
 
   createDocumentationPage(

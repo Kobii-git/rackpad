@@ -869,6 +869,14 @@ export interface ReferenceImage {
   updatedAt: string;
 }
 
+export interface DocumentationAttachment {
+  id: ID;
+  documentationPageId: ID;
+  fileName: string;
+  byteLength: number;
+  createdAt: string;
+}
+
 export interface DocumentationPage {
   id: ID;
   labId: ID;

@@ -1,3 +1,4 @@
+import { validateDocumentationPdf } from "../lib/documentation-pdf.js";
 import { parseIntegrationOptions } from "../lib/integrations/options.js";
 import { validateExternalHealthRows } from "../lib/integrations/external-health-validation.js";
 import { requireFreshExternalReadings } from "../lib/integrations/external-health.js";
@@ -46,6 +47,7 @@ import {
   optionalBoolean,
   optionalInteger,
   optionalString,
+  requiredString,
   ValidationError,
 } from "../lib/validation.js";
 import { cidrContainsHostIp, cidrOverlaps, ipToInt } from "../lib/ip-cidr.js";
@@ -292,6 +294,9 @@ const exportBackupSnapshot = db.transaction(
           .prepare(
             "SELECT * FROM documentationPages ORDER BY labId, updatedAt DESC, title, id",
           )
+          .all(),
+        documentationAttachments: db
+          .prepare("SELECT * FROM documentationAttachments ORDER BY documentationPageId, createdAt, id")
           .all(),
         documentationDeviceLinks: db
           .prepare(
@@ -1364,6 +1369,15 @@ const restoreBackupSnapshot = db.transaction(
       data.documentationPages ?? [],
       "data.documentationPages",
     );
+    const documentationAttachments = normalizeArrayRecordArray(
+      data.documentationAttachments ?? [],
+      "data.documentationAttachments",
+    ).map((row) => ({
+      id: requiredString(row, "id", { maxLength: 80 }),
+      documentationPageId: requiredString(row, "documentationPageId", { maxLength: 80 }),
+      createdAt: optionalString(row, "createdAt", { maxLength: 50 }),
+      ...validateDocumentationPdf(row),
+    }));
     const documentationDeviceLinks = normalizeArrayRecordArray(
       data.documentationDeviceLinks ?? [],
       "data.documentationDeviceLinks",
@@ -1699,6 +1713,7 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM roomFloorplanMarkers;
     DELETE FROM referenceImages;
     DELETE FROM deviceImages;
+    DELETE FROM documentationAttachments;
     DELETE FROM documentationDeviceLinks;
     DELETE FROM documentationPages;
     DELETE FROM ipAssignments;
@@ -2807,6 +2822,16 @@ const restoreBackupSnapshot = db.transaction(
         row.updatedAt ?? row.createdAt ?? now,
       );
     }
+    const insertDocumentationAttachment = db.prepare(`
+      INSERT INTO documentationAttachments (id, documentationPageId, fileName, dataBase64, byteLength, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    for (const row of documentationAttachments) {
+      insertDocumentationAttachment.run(
+        row.id, row.documentationPageId, row.fileName, row.dataBase64,
+        row.byteLength, row.createdAt ?? new Date().toISOString(),
+      );
+    }
     for (const row of documentationDeviceLinks) {
       const now = new Date().toISOString();
       insertDocumentationDeviceLink.run(
@@ -3046,6 +3071,7 @@ const restoreBackupSnapshot = db.transaction(
         snmpSyncSchedules: snmpSyncSchedules.length,
         documentationPages: documentationPages.length,
         documentationDeviceLinks: documentationDeviceLinks.length,
+        documentationAttachments: documentationAttachments.length,
         deviceImages: deviceImages.length,
         referenceImages: referenceImages.length,
         roomFloorplans: roomFloorplans.length,

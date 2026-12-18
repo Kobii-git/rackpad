@@ -30,7 +30,7 @@ devices, ports, cables, Networks/IPAM, storage, Wi-Fi, compute, discovery,
 monitoring, documentation, images, integrations, reports, labs, and
 administration into one clean app.
 
-This branch prepares **v1.9.1**. Read the [upgrade and rollback notes](docs/releases/v1.9.1.md)
+For **v1.9.1**, read the [upgrade and rollback notes](docs/releases/v1.9.1.md)
 before moving to schema 63. Confirm the published tag and artifacts in
 [GitHub Releases](https://github.com/Kobii-git/rackpad/releases).
 

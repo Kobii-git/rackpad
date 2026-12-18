@@ -234,6 +234,10 @@ Schema 62 appends `integrationConnections.options`, a JSON object defaulting to
 are rejected in routes and recovery. Option changes invalidate outstanding health
 and preview completions. Genuine schema-61 snapshots remain valid for migration.
 
+Schema 64 adds `documentationAttachments` as a page-owned PDF table with
+cascading deletion. Backups preserve attachment metadata and the bounded
+base64 content. Downloads resolve permissions through the parent page's lab.
+
 Schema 63 appends nullable `ports.mtu` (68–65535) and
 `ipAssignments.skipDiscovery` (0 by default, enabled only for reserved
 addresses). A partial index supports per-lab exclusions. Native restore accepts
