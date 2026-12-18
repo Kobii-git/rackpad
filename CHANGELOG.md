@@ -6,6 +6,12 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+### Security
+
+- Update the scoped minimatch overrides and refresh the dependency lockfile for
+  dev. Re-enable the CodeQL rate-limit query and renew the independent SNMP
+  review for the exact dev server tree (#280).
+
 ### Added
 
 - Independent physical layouts for stack members, with scoped preview/apply,
