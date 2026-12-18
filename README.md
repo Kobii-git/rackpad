@@ -30,9 +30,10 @@ devices, ports, cables, Networks/IPAM, storage, Wi-Fi, compute, discovery,
 monitoring, documentation, images, integrations, reports, labs, and
 administration into one clean app.
 
-For **v1.9.1**, read the [upgrade and rollback notes](docs/releases/v1.9.1.md)
-before moving to schema 63. Confirm the published tag and artifacts in
-[GitHub Releases](https://github.com/Kobii-git/rackpad/releases).
+Stable is **v1.9.1** and testing is **v1.10.0-beta.0**. The rolling `dev`
+image uses the **1.10.0-dev** line from the same codebase as the current beta,
+with development dependency updates. See the [stable notes](docs/releases/v1.9.1.md)
+and the [beta notes](docs/releases/v1.10.0-beta.0.md).
 
 Docker is the supported deployment; native Proxmox LXC remains experimental.
 See the [changelog](./CHANGELOG.md); the latest-tag badge may show a prerelease.

@@ -6,6 +6,24 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## 1.10.0-dev.0
+
+### Changed
+
+- Bring development onto the v1.10.0-beta.0 codebase, including PDF manuals and
+  Layer 2 network segments. Carry forward the compatible development dependency
+  updates and preserve beta's lab access and inventory behavior.
+
+### Security
+
+- Update Fastify to 5.12.10 and Nodemailer to 10.6.7.
+
+### Upgrade
+
+The rolling dev image moves from schema 54 to schema 65. Keep the previous
+image, database snapshot, configuration, and encryption key together for
+rollback.
+
 ## 1.10.0-beta.0
 
 ### Added

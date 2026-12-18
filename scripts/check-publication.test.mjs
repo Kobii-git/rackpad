@@ -518,6 +518,7 @@ test("image checks retain the current stable and beta recovery baselines in both
     "1.9.1-beta.1": "62",
     "1.9.1": "63",
     "1.10.0-beta.0": "63",
+    "1.10.0-dev.0": "63",
   }[version];
   assert.ok(expectedSchema, "review the published beta predecessor when preparing a new version");
   const { jobs } = workflow("docker-publish");
@@ -551,17 +552,33 @@ test("image checks retain the current stable and beta recovery baselines in both
       assert.equal(step.env.PREVIOUS_BETA_SCHEMA, "63");
       assert.ok(step.run.includes('--previous-image "$PREVIOUS_BETA_IMAGE" --previous-schema "$PREVIOUS_BETA_SCHEMA"'));
     }
+    if (version === "1.10.0-dev.0") {
+      assert.equal(step.env.PRECEDING_RELEASE_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:626add77346754c143e3109d0b8878dbfb0084eba824e7d604705b6e2353be71");
+      assert.equal(step.env.PREVIOUS_BETA_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:6ab43a18a6ce9bdfb5afddc735999101a9213c5e21ef5c124266fbdd0fe7ba2f");
+      assert.equal(step.env.PREVIOUS_BETA_SCHEMA, "65");
+      assert.ok(step.run.includes('--previous-image "$PREVIOUS_BETA_IMAGE" --previous-schema "$PREVIOUS_BETA_SCHEMA"'));
+    }
     assert.ok(step.run.includes('--previous-image "$PRECEDING_RELEASE_IMAGE" --previous-schema "$PRECEDING_RELEASE_SCHEMA"'));
     if (precedingImage) assert.equal(step.env.PRECEDING_RELEASE_IMAGE, precedingImage);
     precedingImage = step.env.PRECEDING_RELEASE_IMAGE;
   }
 });
 
+test("dev publication smoke upgrades the last published development image", () => {
+  const job = workflow("docker-publish").jobs.smoke;
+  const step = job.steps.find(item => item.env?.PREVIOUS_DEV_IMAGE);
+  assert.ok(step);
+  assert.equal(step.if, "github.ref == 'refs/heads/dev'");
+  assert.equal(step.env.PREVIOUS_DEV_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:ff8d789bb1045fb1db1b82a33ada1487e77de933ea2e2ab463da0afb2c3a3d59");
+  assert.equal(step.env.PREVIOUS_DEV_SCHEMA, "54");
+  assert.ok(step.run.includes('--previous-image "$PREVIOUS_DEV_IMAGE" --previous-schema "$PREVIOUS_DEV_SCHEMA"'));
+});
+
 test("candidate smoke follows current schema across migrations while retaining pinned recovery baselines", () => {
   const source = readFileSync(new URL("./check-release-image.mjs", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "")
     .replaceAll("import.meta.url", JSON.stringify("file:///rackpad-fixture/scripts/check-release-image.mjs"));
-  for (const currentSchema of [55, 56, 58, 59, 60, 61, 62, 63]) for (const previousSchema of [51, 53, 55, 57, 58, 59, 60, 61, 62, 63].filter(value => value <= currentSchema)) for (const platform of ["linux/amd64", "linux/arm64"]) {
+  for (const currentSchema of [55, 56, 58, 59, 60, 61, 62, 63, 65]) for (const previousSchema of [51, 53, 54, 55, 57, 58, 59, 60, 61, 62, 63, 65].filter(value => value <= currentSchema)) for (const platform of ["linux/amd64", "linux/arm64"]) {
     const exercises = [];
     const selectedImages = new Map();
     let nonce = 0;

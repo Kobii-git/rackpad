@@ -5,7 +5,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { assertPatchedImageRuntime } from "./image-runtime.mjs";
 
-const usage = "node scripts/check-release-image.mjs --image ghcr.io/kobii-git/rackpad@sha256:DIGEST|sha256:LOCAL_IMAGE_ID --previous-image ghcr.io/kobii-git/rackpad@sha256:DIGEST [--previous-schema 51|53|55|57|58|59|60|61|62|63] --platform linux/amd64|linux/arm64 --revision COMMIT_SHA";
+const usage = "node scripts/check-release-image.mjs --image ghcr.io/kobii-git/rackpad@sha256:DIGEST|sha256:LOCAL_IMAGE_ID --previous-image ghcr.io/kobii-git/rackpad@sha256:DIGEST [--previous-schema 51|53|54|55|57|58|59|60|61|62|63|65] --platform linux/amd64|linux/arm64 --revision COMMIT_SHA";
 const options = {};
 const args = process.argv.slice(2);
 if (args.length === 1 && args[0] === "--help") {
@@ -31,7 +31,7 @@ const schemaMatch = schemaSource.match(/^export const CURRENT_SCHEMA_VERSION = (
 assert.ok(schemaMatch, "Current schema declaration is invalid.");
 const currentSchema = Number(schemaMatch[1]);
 assert.ok(Number.isSafeInteger(currentSchema), "Current schema version is invalid.");
-assert.ok([51, 53, 55, 57, 58, 59, 60, 61, 62, 63].includes(previousSchema), "Previous schema must be a supported published baseline or standalone schema 58–63.");
+assert.ok([51, 53, 54, 55, 57, 58, 59, 60, 61, 62, 63, 65].includes(previousSchema), "Previous schema must be a supported image smoke baseline.");
 assert.ok(previousSchema <= currentSchema, "Previous schema cannot be newer than the candidate.");
 const immutableImage = /^ghcr\.io\/kobii-git\/rackpad@sha256:[a-f0-9]{64}$/;
 const localImage = /^sha256:[a-f0-9]{64}$/;
