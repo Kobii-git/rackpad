@@ -6,6 +6,62 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## 1.10.0-beta.2
+
+### Added
+
+- Link an existing Rackpad VM to a QEMU guest on Proxmox VE 9.3 or later.
+  Manual refresh records the reported name and node separately from Rackpad
+  inventory and preserves the last successful observation when identity or
+  collection checks fail (#274).
+
+### Changed
+
+- Promote the dependency set validated on 1.10.0-dev.1, including
+  better-sqlite3 13.2.0 and the MCP server SDK 2.5.0.
+
+### Security
+
+- Carry forward the Nodemailer 10.6.7 update from the development build.
+
+### Upgrade
+
+Schema 66 adds Proxmox observations and includes them in logical and native
+backups. See the [upgrade and rollback notes](docs/releases/v1.10.0-beta.2.md).
+
+## 1.10.0-dev.1
+
+### Added
+
+- Link an existing Rackpad VM to a QEMU guest from Proxmox VE 9.3 or later.
+  Manual observation records the provider name and node separately from
+  Rackpad inventory, and preserves the last good data if the source changes
+  or the guest cannot be verified (#274).
+
+### Upgrade
+
+Schema 66 stores Proxmox observations with their connections and devices.
+Keep the pre-upgrade database or volume snapshot with the previous image for
+rollback.
+
+## 1.10.0-dev.0
+
+### Changed
+
+- Bring development onto the v1.10.0-beta.0 codebase, including PDF manuals and
+  Layer 2 network segments. Carry forward the compatible development dependency
+  updates and preserve beta's lab access and inventory behavior.
+
+### Security
+
+- Update Fastify to 5.12.10 and Nodemailer to 10.6.7.
+
+### Upgrade
+
+The rolling dev image moves from schema 54 to schema 65. Keep the previous
+image, database snapshot, configuration, and encryption key together for
+rollback.
+
 ## 1.10.0-beta.1
 
 ### Security

@@ -158,13 +158,13 @@ jobs:
         env:
           CANDIDATE_IMAGE: ${{ steps.candidate.outputs.imageid }}
           PLATFORM: ${{ matrix.platform }}
-          # Stable v1.9.1, revision ff94e718336498bc196b7d86412703d46b332fc2.
-          PRECEDING_RELEASE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:626add77346754c143e3109d0b8878dbfb0084eba824e7d604705b6e2353be71
+          # Stable v1.9.2, revision 2a99f3394f225cdd38a93a2073b4c474845f248c.
+          PRECEDING_RELEASE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:ec35d469a5bdc8952f5534ea9ab8843dd6761dbbe44a22e826282e40bcc3d9c4
           PRECEDING_RELEASE_SCHEMA: "63"
           # Keep v1.9.0 as a schema-62 upgrade and paired recovery fixture.
           STABLE_190_IMAGE: ghcr.io/kobii-git/rackpad@sha256:16abdf6e147a80e5b4abc882f9653562c73503cef9bc6a8a29fe61f002df0e49
-          # v1.10.0-beta.0, revision 41a9a072478ac7ca9c85502fc2861c98b19d06c0.
-          PREVIOUS_BETA_IMAGE: ghcr.io/kobii-git/rackpad@sha256:6ab43a18a6ce9bdfb5afddc735999101a9213c5e21ef5c124266fbdd0fe7ba2f
+          # v1.10.0-beta.1, revision 2bec09dfcbd54000e9dc252ce04a2c79d5c79a09.
+          PREVIOUS_BETA_IMAGE: ghcr.io/kobii-git/rackpad@sha256:6f4e8dc8866c95673cb15807b01e37f77d8856aa70daffb66f9b4ea463babbcb
           PREVIOUS_BETA_SCHEMA: "65"
           # Immutable v1.8.3/schema-51 and beta/schema-53 baselines.
           STABLE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:6a4fce729eef6bf380cfcc5a9e2be3daad914686ff04c2f9b85904528a6cf94e
@@ -247,13 +247,13 @@ jobs:
         env:
           IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
           PLATFORM: ${{ matrix.platform }}
-          # Stable v1.9.1, revision ff94e718336498bc196b7d86412703d46b332fc2.
-          PRECEDING_RELEASE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:626add77346754c143e3109d0b8878dbfb0084eba824e7d604705b6e2353be71
+          # Stable v1.9.2, revision 2a99f3394f225cdd38a93a2073b4c474845f248c.
+          PRECEDING_RELEASE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:ec35d469a5bdc8952f5534ea9ab8843dd6761dbbe44a22e826282e40bcc3d9c4
           PRECEDING_RELEASE_SCHEMA: "63"
           # Keep v1.9.0 as a schema-62 upgrade and paired recovery fixture.
           STABLE_190_IMAGE: ghcr.io/kobii-git/rackpad@sha256:16abdf6e147a80e5b4abc882f9653562c73503cef9bc6a8a29fe61f002df0e49
-          # v1.10.0-beta.0, revision 41a9a072478ac7ca9c85502fc2861c98b19d06c0.
-          PREVIOUS_BETA_IMAGE: ghcr.io/kobii-git/rackpad@sha256:6ab43a18a6ce9bdfb5afddc735999101a9213c5e21ef5c124266fbdd0fe7ba2f
+          # v1.10.0-beta.1, revision 2bec09dfcbd54000e9dc252ce04a2c79d5c79a09.
+          PREVIOUS_BETA_IMAGE: ghcr.io/kobii-git/rackpad@sha256:6f4e8dc8866c95673cb15807b01e37f77d8856aa70daffb66f9b4ea463babbcb
           PREVIOUS_BETA_SCHEMA: "65"
           # Immutable schema-53 beta baseline; never resolve a moving tag here.
           # v1.8.7-beta.0, revision 7bf2eaf484daa5c878154a5d1f828528daff7bff.
@@ -274,6 +274,18 @@ jobs:
           node scripts/check-release-image.mjs --image "${REGISTRY}/${image_name}@${IMAGE_DIGEST}" --previous-image "$STABLE_190_IMAGE" --previous-schema 62 --platform "$PLATFORM" --revision "$GITHUB_SHA"
           node scripts/check-release-image.mjs --image "${REGISTRY}/${image_name}@${IMAGE_DIGEST}" --previous-image "$PRECEDING_RELEASE_IMAGE" --previous-schema "$PRECEDING_RELEASE_SCHEMA" --platform "$PLATFORM" --revision "$GITHUB_SHA"
           node scripts/check-release-image.mjs --image "${REGISTRY}/${image_name}@${IMAGE_DIGEST}" --previous-image "$PREVIOUS_BETA_IMAGE" --previous-schema "$PREVIOUS_BETA_SCHEMA" --platform "$PLATFORM" --revision "$GITHUB_SHA"
+
+      - name: Verify upgrade and rollback from the previous dev image
+        if: github.ref == 'refs/heads/dev'
+        env:
+          IMAGE_DIGEST: ${{ needs.build.outputs.digest }}
+          PLATFORM: ${{ matrix.platform }}
+          # 1.10.0-dev.0, revision f03be4e779c5a9949bbc9960926af36ea48dede0.
+          PREVIOUS_DEV_IMAGE: ghcr.io/kobii-git/rackpad@sha256:2dcc1d56b0ea479e1c71f69d1f9ab5d65fad06bd44c3eaa4b136037814a4dc0a
+          PREVIOUS_DEV_SCHEMA: "65"
+        run: |
+          image_name="${IMAGE_NAME,,}"
+          node scripts/check-release-image.mjs --image "${REGISTRY}/${image_name}@${IMAGE_DIGEST}" --previous-image "$PREVIOUS_DEV_IMAGE" --previous-schema "$PREVIOUS_DEV_SCHEMA" --platform "$PLATFORM" --revision "$GITHUB_SHA"
 
   release:
     needs: [build, smoke]

@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -19,6 +20,7 @@ import {
   validateNativeRestoreDatabase,
 } from "../cli/restore-native-backup.js";
 import { CURRENT_SCHEMA_VERSION } from "../schema-version.js";
+import { prepareProxmoxObservationInsert } from "../lib/integrations/proxmox-observation-model.js";
 
 const schemaTemplateDirectory = temporaryRestoreDirectory();
 const schemaTemplateFile = path.join(schemaTemplateDirectory, "template.db");
@@ -82,6 +84,68 @@ test("offline native restore validates, preserves mode, and creates a safety sna
       readdirSync(directory).some((name) => name.startsWith(".rackpad-")),
       false,
     );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("native recovery preserves Proxmox observations and accepts a schema 65 snapshot for migration", async () => {
+  const directory = temporaryRestoreDirectory();
+  const active = path.join(directory, "active.db");
+  const source = path.join(directory, "source.db");
+  const legacy = path.join(directory, "legacy.db");
+  try {
+    fixture(active, "before");
+    fixture(source, "with Proxmox observations");
+    const writer = new Database(source);
+    try {
+      writer.exec(`
+        INSERT INTO labs (id, name) VALUES ('pve-lab', 'Fixture lab');
+        INSERT INTO devices (id, labId, hostname, deviceType) VALUES ('vm-one', 'pve-lab', 'manual', 'vm');
+        INSERT INTO integrationConnections (id, labId, provider, name, baseUrl, authKind, createdAt, updatedAt)
+        VALUES ('pve-one', 'pve-lab', 'proxmox', 'Fixture connection', 'https://pve.example.test',
+          'api-token', '2026-12-01T10:00:00.000Z', '2026-12-01T10:00:00.000Z');
+      `);
+      prepareProxmoxObservationInsert(writer).run({
+        id: "obs-one", connectionId: "pve-one", labId: "pve-lab", deviceId: "vm-one",
+        sourceId: "aaaaaaaaaaaaaaaaaaaa", guestUid: "bbbbbbbbbbbbbbbbbbbb", registrationTime: 1_794_320_571_482,
+        vmid: 101, guestName: "provider-name", node: "pve1", collectedAt: "2026-12-01T10:00:00.000Z",
+        reviewReason: "guest-missing",
+      });
+    } finally {
+      writer.close();
+    }
+
+    await restoreNativeBackup({ source, active });
+    const restored = new Database(active, { readonly: true });
+    try {
+      assert.deepEqual(restored.prepare("SELECT guestName, node, reviewReason FROM proxmoxObservations").get(), {
+        guestName: "provider-name", node: "pve1", reviewReason: "guest-missing",
+      });
+    } finally {
+      restored.close();
+    }
+
+    fixture(legacy, "schema 65", 65);
+    const legacyWriter = new Database(legacy);
+    try {
+      legacyWriter.exec("DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations;");
+    } finally {
+      legacyWriter.close();
+    }
+    await restoreNativeBackup({ source: legacy, active });
+    const upgraded = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", "await import('./server/db.ts')"], {
+      encoding: "utf8",
+      env: { ...process.env, DATABASE_PATH: active },
+    });
+    assert.equal(upgraded.status, 0, upgraded.stderr);
+    const migrated = new Database(active, { readonly: true });
+    try {
+      assert.deepEqual(migrated.prepare("SELECT version FROM schemaVersion").get(), { version: CURRENT_SCHEMA_VERSION });
+      assert.deepEqual(migrated.prepare("SELECT * FROM proxmoxObservations").all(), []);
+    } finally {
+      migrated.close();
+    }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

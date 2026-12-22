@@ -1,7 +1,7 @@
 # Rackpad Installation Guide
 
-Current stable release: `v1.9.1` ([upgrade notes](docs/releases/v1.9.1.md)).
-Read the [v1.10.0-beta.1 upgrade and rollback notes](docs/releases/v1.10.0-beta.1.md)
+Current stable release: `v1.9.2` ([upgrade notes](https://github.com/Kobii-git/rackpad/releases/tag/v1.9.2)).
+Read the [v1.10.0-beta.2 upgrade and rollback notes](docs/releases/v1.10.0-beta.2.md)
 before installing the testing image. Stable installs use the
 [stable release channel](https://github.com/Kobii-git/rackpad/releases/latest).
 Use [GitHub Releases](https://github.com/Kobii-git/rackpad/releases) to confirm

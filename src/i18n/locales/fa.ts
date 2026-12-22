@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const fa = {
+  "Proxmox observations": "مشاهدات Proxmox",
+  "Proxmox VMID": "شناسه VMID مهمان Proxmox",
+  "No linked Proxmox guests.": "هیچ مهمان Proxmox پیوند داده نشده است.",
+  "Last successful collection": "آخرین گردآوری موفق",
+  "The Proxmox source changed.": "منبع Proxmox تغییر کرده است.",
+  "The Proxmox guest identity changed or is ambiguous.": "هویت مهمان Proxmox تغییر کرده یا مبهم است.",
+  "The guest is missing from the Proxmox inventory.": "مهمان در موجودی Proxmox یافت نشد.",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox مشاهده کاملی برای این مهمان برنگرداند.",
+  "Proxmox inventory is unavailable.": "موجودی Proxmox در دسترس نیست.",
   "Network segments": "بخش‌های شبکه",
   "Network segment": "بخش شبکه",
   "All segments": "همهٔ بخش‌ها",

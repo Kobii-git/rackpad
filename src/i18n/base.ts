@@ -1,4 +1,13 @@
 export const en = {
+  "Proxmox observations": "Proxmox observations",
+  "Proxmox VMID": "Proxmox VMID",
+  "No linked Proxmox guests.": "No linked Proxmox guests.",
+  "Last successful collection": "Last successful collection",
+  "The Proxmox source changed.": "The Proxmox source changed.",
+  "The Proxmox guest identity changed or is ambiguous.": "The Proxmox guest identity changed or is ambiguous.",
+  "The guest is missing from the Proxmox inventory.": "The guest is missing from the Proxmox inventory.",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox did not return a complete observation for this guest.",
+  "Proxmox inventory is unavailable.": "Proxmox inventory is unavailable.",
   "Network segments": "Network segments",
   "Network segment": "Network segment",
   "All segments": "All segments",

@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const hi = {
+  "Proxmox observations": "Proxmox अवलोकन",
+  "Proxmox VMID": "Proxmox गेस्ट का VMID",
+  "No linked Proxmox guests.": "कोई Proxmox गेस्ट लिंक नहीं है।",
+  "Last successful collection": "पिछला सफल संग्रह",
+  "The Proxmox source changed.": "Proxmox स्रोत बदल गया है।",
+  "The Proxmox guest identity changed or is ambiguous.": "Proxmox गेस्ट की पहचान बदल गई है या अस्पष्ट है।",
+  "The guest is missing from the Proxmox inventory.": "गेस्ट Proxmox इन्वेंट्री में नहीं है।",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox ने इस गेस्ट के लिए पूरा अवलोकन नहीं लौटाया।",
+  "Proxmox inventory is unavailable.": "Proxmox इन्वेंट्री उपलब्ध नहीं है।",
   "Network segments": "नेटवर्क सेगमेंट",
   "Network segment": "नेटवर्क का सेगमेंट",
   "All segments": "सभी सेगमेंट",

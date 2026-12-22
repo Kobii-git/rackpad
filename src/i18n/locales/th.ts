@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const th = {
+  "Proxmox observations": "ข้อมูลที่สังเกตจาก Proxmox",
+  "Proxmox VMID": "VMID ของเกสต์ Proxmox",
+  "No linked Proxmox guests.": "ไม่มีเกสต์ Proxmox ที่เชื่อมโยง",
+  "Last successful collection": "การเก็บข้อมูลสำเร็จครั้งล่าสุด",
+  "The Proxmox source changed.": "แหล่งข้อมูล Proxmox เปลี่ยนไป",
+  "The Proxmox guest identity changed or is ambiguous.": "ข้อมูลระบุตัวตนของเกสต์ Proxmox เปลี่ยนไปหรือไม่ชัดเจน",
+  "The guest is missing from the Proxmox inventory.": "ไม่พบเกสต์ในรายการอุปกรณ์ของ Proxmox",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox ส่งข้อมูลของเกสต์นี้มาไม่ครบ",
+  "Proxmox inventory is unavailable.": "ไม่สามารถเข้าถึงรายการอุปกรณ์ของ Proxmox ได้",
   "Network segments": "เซกเมนต์เครือข่ายทั้งหมด",
   "Network segment": "เซกเมนต์เครือข่าย",
   "All segments": "ทุกเซกเมนต์",

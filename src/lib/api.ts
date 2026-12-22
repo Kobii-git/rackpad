@@ -27,6 +27,8 @@ import type {
   DiscoveryScanSchedule,
   DhcpScope,
   IntegrationConnection,
+  ProxmoxGuestObservation,
+  ProxmoxObservation,
   IntegrationAutoSyncMode,
   IntegrationDeviceSyncResult,
   IntegrationInventoryResponse,
@@ -2141,6 +2143,28 @@ export const api = {
       connection: IntegrationConnection | null;
       result: IntegrationTestResult;
     }>(`/integrations/connections/${id}/test`, { method: "POST" });
+  },
+
+  getProxmoxObservations(id: ID, signal?: AbortSignal) {
+    return request<ProxmoxObservation[]>(`/integrations/connections/${id}/proxmox-observations`, { signal });
+  },
+  previewProxmoxObservation(id: ID, vmid: number, signal?: AbortSignal) {
+    return request<ProxmoxGuestObservation>(`/integrations/connections/${id}/proxmox-observations/preview`, {
+      method: "POST", body: JSON.stringify({ vmid }), signal,
+    });
+  },
+  linkProxmoxObservation(id: ID, guest: ProxmoxGuestObservation, deviceId: ID, signal?: AbortSignal) {
+    return request<ProxmoxObservation>(`/integrations/connections/${id}/proxmox-observations`, {
+      method: "POST", body: JSON.stringify({ ...guest, deviceId }), signal,
+    });
+  },
+  refreshProxmoxObservation(id: ID, observationId: ID, signal?: AbortSignal) {
+    return request<ProxmoxObservation>(
+      `/integrations/connections/${id}/proxmox-observations/${observationId}/refresh`, { method: "POST", signal },
+    );
+  },
+  unlinkProxmoxObservation(id: ID, observationId: ID, signal?: AbortSignal) {
+    return request<void>(`/integrations/connections/${id}/proxmox-observations/${observationId}`, { method: "DELETE", signal });
   },
 
   getExternalHealth(id: ID) { return request<ExternalHealthView>(`/integrations/connections/${id}/readings`); },
