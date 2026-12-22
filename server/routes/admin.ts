@@ -1,3 +1,4 @@
+import { parseStoredProxmoxObservation } from "../lib/integrations/proxmox-observation-model.js";
 import { validateDocumentationPdf } from "../lib/documentation-pdf.js";
 import { parseIntegrationOptions } from "../lib/integrations/options.js";
 import { validateExternalHealthRows } from "../lib/integrations/external-health-validation.js";
@@ -296,6 +297,7 @@ const exportBackupSnapshot = db.transaction(
             "SELECT * FROM documentationPages ORDER BY labId, updatedAt DESC, title, id",
           )
           .all(),
+        proxmoxObservations: db.prepare("SELECT * FROM proxmoxObservations ORDER BY labId, connectionId, vmid").all(),
         documentationAttachments: db
           .prepare("SELECT * FROM documentationAttachments ORDER BY documentationPageId, createdAt, id")
           .all(),
@@ -1286,6 +1288,7 @@ const restoreBackupSnapshot = db.transaction(
 
     const legacySecurity = Number(snapshot.schemaVersion ?? 0) < 50;
     const data = asObject(snapshot.data);
+    const proxmoxObservations = normalizeArrayRecordArray(data.proxmoxObservations ?? [], "data.proxmoxObservations");
     const integrationRecordBindings = normalizeArrayRecordArray(data.integrationRecordBindings ?? [], "data.integrationRecordBindings");
     const integrationLatestReadings = normalizeArrayRecordArray(data.integrationLatestReadings ?? [], "data.integrationLatestReadings");
     const externalMonitorMappings = normalizeArrayRecordArray(data.externalMonitorMappings ?? [], "data.externalMonitorMappings");
@@ -1735,6 +1738,7 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM documentationPages;
     DELETE FROM ipAssignments;
     DELETE FROM integrationSyncSchedules;
+    DELETE FROM proxmoxObservations;
     DELETE FROM integrationConnections;
     DELETE FROM snmpSyncSchedules;
     DELETE FROM discoveryScanSchedules;
@@ -3063,6 +3067,24 @@ const restoreBackupSnapshot = db.transaction(
     for (const row of integrationRecordBindings) db.prepare("INSERT INTO integrationRecordBindings(id,connectionId,providerRecordId,deviceId,sourceIdentity,updatedAt) VALUES(?,?,?,?,?,?)").run(row.id,row.connectionId,row.providerRecordId,row.deviceId,row.sourceIdentity,row.updatedAt);
     for (const row of integrationLatestReadings) db.prepare("INSERT INTO integrationLatestReadings(connectionId,providerRecordId,recordName,readingKey,label,value,unit,health,observedAt,collectedAt,collectionError) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(row.connectionId,row.providerRecordId,row.recordName,row.readingKey,row.label,typeof row.value === "string" ? row.value : JSON.stringify(row.value),row.unit ?? null,row.health,row.observedAt,row.collectedAt,row.collectionError ?? null);
     for (const row of externalMonitorMappings) db.prepare("INSERT INTO externalMonitorMappings(monitorId,bindingId,readingKey,alertOnDegraded) VALUES(?,?,?,?)").run(row.monitorId,row.bindingId ?? null,row.readingKey,Number(Boolean(row.alertOnDegraded)));
+    const insertProxmoxObservation = db.prepare(`
+      INSERT INTO proxmoxObservations (
+        id, connectionId, labId, deviceId, sourceId, guestUid, registrationTime,
+        vmid, guestName, node, collectedAt, reviewReason
+      ) VALUES (@id, @connectionId, @labId, @deviceId, @sourceId, @guestUid, @registrationTime,
+        @vmid, @guestName, @node, @collectedAt, @reviewReason)
+    `);
+    for (const row of proxmoxObservations) {
+      try {
+        insertProxmoxObservation.run(parseStoredProxmoxObservation(row));
+      } catch (error) {
+        if (!(error instanceof ValidationError) &&
+            !(error instanceof Error && "code" in error && String(error.code).startsWith("SQLITE_CONSTRAINT"))) {
+          throw error;
+        }
+        throw new ValidationError("Backup contains an invalid or duplicate Proxmox observation.", 422, "BACKUP_INTEGRITY_INVALID");
+      }
+    }
     validateStackIntegrity(db);
     const restoredAt = new Date().toISOString();
     const restoreAuditId = createId("a");
@@ -3094,6 +3116,7 @@ const restoreBackupSnapshot = db.transaction(
         snmpSyncSchedules: snmpSyncSchedules.length,
         documentationPages: documentationPages.length,
         documentationDeviceLinks: documentationDeviceLinks.length,
+        proxmoxObservations: proxmoxObservations.length,
         documentationAttachments: documentationAttachments.length,
         deviceImages: deviceImages.length,
         referenceImages: referenceImages.length,

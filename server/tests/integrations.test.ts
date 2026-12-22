@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { after, afterEach, beforeEach, test } from "node:test";
+import { after, afterEach, beforeEach, test, type TestContext } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -20,7 +20,7 @@ const { loadIntegrationConnectionSecrets, normalizeIntegrationBaseUrl } =
 const { setIntegrationClientOverrideForTests } = await import(
   "../lib/integrations/inventory.js"
 );
-const { buildIntegrationUrl } = await import("../lib/integrations/http.js");
+const { buildIntegrationUrl, setIntegrationHttpTransportForTests } = await import("../lib/integrations/http.js");
 const { buildIntegrationNetworkPreview, applyIntegrationNetworkPreview } =
   await import("../lib/integrations/network-sync.js");
 const { syncIntegrationConnectionStatuses } = await import(
@@ -1385,6 +1385,266 @@ test("integration base URLs are normalized and reject embedded credentials", () 
     normalizeIntegrationBaseUrl("https://user:pass@fw.lab.internal"),
   );
   assert.throws(() => normalizeIntegrationBaseUrl("not-a-url"));
+});
+
+const SOURCE_ID = "aaaaaaaaaaaaaaaaaaaa";
+const GUEST_UID = "bbbbbbbbbbbbbbbbbbbb";
+const REGISTRATION_TIME = 1_794_320_571_482;
+
+function proxmoxObservationFixture(t: TestContext, standalone = false) {
+  const fixture = {
+    status: [
+      ...(standalone ? [] : [{ type: "cluster", quorate: 1, "cluster-id": SOURCE_ID }]),
+      { type: "node", name: "pve1", online: 1, ...(standalone ? { "cluster-id": SOURCE_ID } : {}) },
+      ...(standalone ? [] : [{ type: "node", name: "pve2", online: 1 }]),
+    ] as Record<string, unknown>[],
+    guest: {
+      type: "qemu", vmid: 101, uid: GUEST_UID, rtime: REGISTRATION_TIME,
+      name: "provider-original", node: "pve1", template: 0,
+    },
+    inventory: undefined as undefined | (() => unknown),
+    beforeInventory: undefined as undefined | (() => Promise<void>),
+    calls: [] as string[],
+  };
+  setIntegrationHttpTransportForTests(async ({ url, method }) => {
+    assert.equal(method, "GET");
+    fixture.calls.push(url.pathname);
+    if (url.pathname === "/api2/json/cluster/status") {
+      return { status: 200, headers: {}, bodyText: JSON.stringify({ data: fixture.status }) };
+    }
+    assert.equal(url.pathname, "/api2/json/cluster/resources");
+    assert.equal(url.searchParams.get("type"), "vm");
+    await fixture.beforeInventory?.();
+    const data = fixture.inventory ? fixture.inventory() : [fixture.guest];
+    return { status: 200, headers: {}, bodyText: JSON.stringify({ data }) };
+  });
+  t.after(() => setIntegrationHttpTransportForTests(null));
+  return fixture;
+}
+
+async function observationSetup() {
+  const token = await bootstrapAdmin();
+  const labId = await firstLabId(token);
+  const headers = authHeaders(token);
+  const connection = await createConnection(token, {
+    labId, provider: "proxmox", name: "Proxmox observations",
+    baseUrl: "https://pve.example.test:8006", authKind: "api-token",
+    authId: "fixture@pve!reader", authSecret: "fixture-proxmox-token",
+  });
+  const url = `/api/integrations/connections/${connection.id}/proxmox-observations`;
+  const addVm = async (hostname: string, targetLabId = labId) => {
+    const created = await app.inject({
+      method: "POST", url: "/api/devices", headers,
+      payload: { hostname, labId: targetLabId, deviceType: "vm", notes: "Manual notes" },
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    return (json(created) as { id: string }).id;
+  };
+  const deviceId = await addVm("rackpad-manual");
+  const preview = async () => {
+    const response = await app.inject({ method: "POST", url: `${url}/preview`, headers, payload: { vmid: 101 } });
+    assert.equal(response.statusCode, 200, response.body);
+    return json(response) as Record<string, unknown>;
+  };
+  const link = async (expected: Record<string, unknown>, target = deviceId, targetUrl = url) =>
+    app.inject({ method: "POST", url: targetUrl, headers, payload: { ...expected, deviceId: target } });
+  const refresh = (id: string) => app.inject({ method: "POST", url: `${url}/${id}/refresh`, headers });
+  return { token, labId, headers, connection, url, addVm, preview, link, refresh, deviceId };
+}
+
+test("manual Proxmox observations are idempotent and follow a rename and in-cluster move", async (t) => {
+  const fixture = proxmoxObservationFixture(t);
+  const { addVm, deviceId, url, headers, preview, link, refresh, token, labId } = await observationSetup();
+  const candidate = await preview();
+  assert.equal(candidate.sourceId, SOURCE_ID);
+  assert.equal(candidate.guestUid, GUEST_UID);
+
+  const created = await link(candidate);
+  assert.equal(created.statusCode, 201, created.body);
+  const observation = json(created);
+  const replay = await link(candidate);
+  assert.equal(replay.statusCode, 200, replay.body);
+  assert.deepEqual(json(replay), observation);
+
+  const duplicateVm = await addVm("duplicate-candidate");
+  const duplicateConnection = await createConnection(token, {
+    labId, provider: "proxmox", name: "Second endpoint",
+    baseUrl: "https://other-pve.example.test:8006", authKind: "api-token",
+    authId: "fixture@pve!reader", authSecret: "fixture-second-proxmox-token",
+  });
+  const duplicate = await link(candidate, duplicateVm,
+    `/api/integrations/connections/${duplicateConnection.id}/proxmox-observations`);
+  assert.equal(duplicate.statusCode, 409, duplicate.body);
+  const canonical = await app.inject({ url: `/api/devices/${deviceId}`, headers });
+
+  fixture.guest.node = "pve2";
+  fixture.guest.name = "provider-renamed";
+  const collected = await refresh(observation.id);
+  assert.equal(collected.statusCode, 200, collected.body);
+  assert.equal(json(collected).guestName, "provider-renamed");
+  assert.equal(json(collected).node, "pve2");
+  assert.equal(json(collected).reviewReason, null);
+  const after = await app.inject({ url: `/api/devices/${deviceId}`, headers });
+  assert.deepEqual(json(after), json(canonical));
+  assert.equal(json(await app.inject({ url, headers })).length, 1);
+
+  db.prepare("UPDATE devices SET deviceType = 'server' WHERE id = ?").run(deviceId);
+  assert.deepEqual(json(await app.inject({ url, headers })), []);
+});
+
+test("ambiguous and incomplete Proxmox responses retain the last successful standalone observation", async (t) => {
+  const fixture = proxmoxObservationFixture(t, true);
+  const { preview, link, refresh, connection, headers, url } = await observationSetup();
+  const candidate = await preview();
+
+  fixture.guest.rtime += 1;
+  const changedBeforeLink = await link(candidate);
+  assert.equal(changedBeforeLink.statusCode, 409, changedBeforeLink.body);
+  assert.deepEqual(json(await app.inject({ url, headers })), []);
+  fixture.guest.rtime = REGISTRATION_TIME;
+
+  const created = await link(candidate);
+  assert.equal(created.statusCode, 201, created.body);
+  const observation = json(created);
+  const initialGuest = { ...fixture.guest };
+  const scenarios: [string, () => unknown][] = [
+    ["guest-changed", () => [{ ...initialGuest, uid: "cccccccccccccccccccc" }]],
+    ["guest-changed", () => [{ ...initialGuest, rtime: REGISTRATION_TIME + 1 }]],
+    ["guest-changed", () => [initialGuest, { ...initialGuest, vmid: 102 }]],
+    ["guest-changed", () => [initialGuest, { ...initialGuest, uid: "cccccccccccccccccccc" }]],
+    ["guest-changed", () => [{ ...initialGuest, type: "lxc" }]],
+    ["guest-changed", () => [{ ...initialGuest, template: 1 }]],
+    ["incomplete", () => [{ ...initialGuest, rtime: undefined }]],
+    ["incomplete", () => [{ ...initialGuest, name: undefined }]],
+    ["incomplete", () => null],
+    ["guest-missing", () => []],
+  ];
+  for (const [reviewReason, inventory] of scenarios) {
+    fixture.inventory = inventory;
+    const response = await refresh(observation.id);
+    assert.equal(response.statusCode, 200, response.body);
+    assert.deepEqual(json(response), { ...observation, reviewReason });
+  }
+  fixture.inventory = undefined;
+
+  fixture.status[0]["cluster-id"] = "dddddddddddddddddddd";
+  const callCount = fixture.calls.length;
+  assert.deepEqual(json(await refresh(observation.id)), { ...observation, reviewReason: "source-changed" });
+  assert.deepEqual(fixture.calls.slice(callCount), ["/api2/json/cluster/status"]);
+
+  delete fixture.status[0]["cluster-id"];
+  assert.deepEqual(json(await refresh(observation.id)), { ...observation, reviewReason: "incomplete" });
+  fixture.status[0]["cluster-id"] = SOURCE_ID;
+  await app.inject({
+    method: "PATCH", url: `/api/integrations/connections/${connection.id}`,
+    headers, payload: { scopeRefs: ["pve2"] },
+  });
+  assert.deepEqual(json(await refresh(observation.id)), { ...observation, reviewReason: "incomplete" });
+  await app.inject({
+    method: "PATCH", url: `/api/integrations/connections/${connection.id}`,
+    headers, payload: { scopeRefs: ["pve1"] },
+  });
+  const recovered = json(await refresh(observation.id));
+  assert.equal(recovered.reviewReason, null);
+  assert.equal(recovered.id, observation.id);
+  assert.equal(recovered.guestUid, observation.guestUid);
+});
+
+test("Proxmox observations enforce lab access, recheck grants after collection, and preserve an in-flight unlink", async (t) => {
+  const fixture = proxmoxObservationFixture(t);
+  const { token, headers, labId, preview, link, url, addVm, refresh } = await observationSetup();
+  const otherLab = await app.inject({ method: "POST", url: "/api/labs", headers, payload: { name: "Independent lab" } });
+  const otherLabId = json(otherLab).id;
+  const outsideDevice = await addVm("outside-vm", otherLabId);
+  const candidate = await preview();
+  const otherLink = await link(candidate, outsideDevice);
+  assert.equal(otherLink.statusCode, 422, otherLink.body);
+  const observation = json(await link(candidate));
+
+  const viewer = await createUserAndLogin(token, {
+    username: "observation-viewer", displayName: "Observation viewer", password: "observation-viewer-1",
+    role: "viewer", labAccess: [{ labId, role: "viewer" }],
+  });
+  const otherLabEditor = await createUserAndLogin(token, {
+    username: "other-observation-editor", displayName: "Other editor", password: "other-editor-1",
+    role: "editor", labAccess: [{ labId: otherLabId, role: "editor" }],
+  });
+  const editor = await createUserAndLogin(token, {
+    username: "observation-editor", displayName: "Observation editor", password: "observation-editor-1",
+    role: "editor", labAccess: [{ labId, role: "editor" }],
+  });
+  const refreshUrl = `${url}/${observation.id}/refresh`;
+  const unlinkUrl = `${url}/${observation.id}`;
+  assert.equal((await app.inject({ url })).statusCode, 401);
+  assert.equal((await app.inject({ url, headers: authHeaders(viewer) })).statusCode, 200);
+  assert.equal((await app.inject({ url, headers: authHeaders(otherLabEditor) })).statusCode, 403);
+  const callsBefore = fixture.calls.length;
+  for (const actor of [viewer, otherLabEditor]) {
+    const deniedHeaders = authHeaders(actor);
+    assert.equal((await app.inject({ url: `${url}/preview`, method: "POST", headers: deniedHeaders, payload: { vmid: 101 } })).statusCode, 403);
+    assert.equal((await app.inject({ url, method: "POST", headers: deniedHeaders, payload: candidate })).statusCode, 403);
+    assert.equal((await app.inject({ url: refreshUrl, method: "POST", headers: deniedHeaders })).statusCode, 403);
+    assert.equal((await app.inject({ url: unlinkUrl, method: "DELETE", headers: deniedHeaders })).statusCode, 403);
+  }
+  assert.equal(fixture.calls.length, callsBefore);
+
+  let arrived!: () => void;
+  let resume!: () => void;
+  const entered = new Promise<void>((resolve) => { arrived = resolve; });
+  const release = new Promise<void>((resolve) => { resume = resolve; });
+  fixture.beforeInventory = async () => { arrived(); await release; };
+  fixture.guest.name = "must not be written";
+  const pending = app.inject({ url: refreshUrl, method: "POST", headers: authHeaders(editor) });
+  await entered;
+  try {
+    const concurrent = await refresh(observation.id);
+    assert.equal(concurrent.statusCode, 409);
+    db.prepare("DELETE FROM userLabAccess WHERE userId IN (SELECT id FROM users WHERE username = ?)").run("observation-editor");
+  } finally {
+    resume();
+  }
+  assert.equal((await pending).statusCode, 403);
+  assert.deepEqual(json(await app.inject({ url, headers })), [observation]);
+
+  let reachedInventory!: () => void;
+  let resumeRefresh!: () => void;
+  const refreshEntered = new Promise<void>((resolve) => { reachedInventory = resolve; });
+  const refreshRelease = new Promise<void>((resolve) => { resumeRefresh = resolve; });
+  fixture.beforeInventory = async () => { reachedInventory(); await refreshRelease; };
+  const withUnlink = refresh(observation.id);
+  await refreshEntered;
+  try {
+    assert.equal((await app.inject({ url: unlinkUrl, method: "DELETE", headers })).statusCode, 204);
+  } finally {
+    resumeRefresh();
+  }
+  assert.equal((await withUnlink).statusCode, 404);
+  assert.deepEqual(json(await app.inject({ url, headers })), []);
+});
+
+test("logical recovery preserves Proxmox observations and rejects a cross-lab binding atomically", async (t) => {
+  proxmoxObservationFixture(t);
+  const { preview, link, headers, url } = await observationSetup();
+  const observation = json(await link(await preview()));
+  const exported = await app.inject({ url: "/api/admin/export", headers });
+  const snapshot = json(exported);
+  assert.deepEqual(snapshot.data.proxmoxObservations, [observation]);
+
+  const invalid = structuredClone(snapshot);
+  invalid.data.proxmoxObservations[0].labId = "other-lab";
+  const rejected = await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: invalid });
+  assert.equal(rejected.statusCode, 422, rejected.body);
+  assert.deepEqual(json(await app.inject({ url, headers })), [observation]);
+
+  const removed = await app.inject({ method: "DELETE", url: `${url}/${observation.id}`, headers });
+  assert.equal(removed.statusCode, 204);
+  const restored = await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: snapshot });
+  assert.equal(restored.statusCode, 200, restored.body);
+  const login = await app.inject({
+    method: "POST", url: "/api/auth/login", payload: { username: "admin", password: "super-secret-1" },
+  });
+  assert.equal(login.statusCode, 200, login.body);
+  assert.deepEqual(json(await app.inject({ url, headers: authHeaders(json(login).token) })), [observation]);
 });
 
 function resetDatabase() {

@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const ko = {
+  "Proxmox observations": "Proxmox 관측",
+  "Proxmox VMID": "Proxmox 게스트 VMID",
+  "No linked Proxmox guests.": "연결된 Proxmox 게스트가 없습니다.",
+  "Last successful collection": "마지막 수집 성공 시각",
+  "The Proxmox source changed.": "Proxmox 소스가 변경되었습니다.",
+  "The Proxmox guest identity changed or is ambiguous.": "Proxmox 게스트 식별 정보가 변경되었거나 명확하지 않습니다.",
+  "The guest is missing from the Proxmox inventory.": "Proxmox 인벤토리에 게스트가 없습니다.",
+  "Proxmox did not return a complete observation for this guest.": "이 게스트의 전체 관측 데이터를 Proxmox에서 받지 못했습니다.",
+  "Proxmox inventory is unavailable.": "Proxmox 인벤토리를 사용할 수 없습니다.",
   "Network segments": "네트워크 세그먼트 목록",
   "Network segment": "네트워크 세그먼트",
   "All segments": "모든 세그먼트",

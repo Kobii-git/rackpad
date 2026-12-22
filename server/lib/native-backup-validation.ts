@@ -1,3 +1,4 @@
+import { validateStoredProxmoxObservations } from "./integrations/proxmox-observation-model.js";
 import { validateStoredExternalHealth } from "./integrations/external-health-validation.js";
 import { validateDocumentationPdf } from "./documentation-pdf.js";
 import { validateStoredFloorplans } from "./floorplans.js";
@@ -519,6 +520,10 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "color",
   ],
   networkSegments: ["id", "labId", "name"],
+  proxmoxObservations: [
+    "id", "connectionId", "labId", "deviceId", "sourceId", "guestUid", "registrationTime",
+    "vmid", "guestName", "node", "collectedAt", "reviewReason",
+  ],
   vlans: ["id", "labId", "vlanId", "name", "description", "color", "segmentId"],
   wifiAccessPoints: [
     "deviceId",
@@ -662,12 +667,18 @@ export function validateRackpadSqliteDatabase(
   )) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy network segment schema.`);
   }
+  if (schema.version < 66 && database.prepare(
+    "SELECT name FROM sqlite_master WHERE name = 'proxmoxObservations' COLLATE NOCASE",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Proxmox observation schema.`);
+  }
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
   )) {
     if (schema.version < 64 && table === "documentationAttachments") continue;
     if (schema.version < 65 && table === "networkSegments") continue;
+    if (schema.version < 66 && table === "proxmoxObservations") continue;
     if (schema.version < 61 && ["integrationRecordBindings","integrationLatestReadings","externalMonitorMappings"].includes(table)) continue;
     if (schema.version < 60 && (table === "roomFloorplans" || table === "roomFloorplanMarkers")) continue;
     if (schema.version === 50 && (table === "deviceStackMembers" || table === "deviceStackMemberMacs")) continue;
@@ -706,6 +717,14 @@ export function validateRackpadSqliteDatabase(
     throw new RackpadSqliteValidationError(
       `${label} is missing required Rackpad schema: ${missingSchema.join(", ")}.`,
     );
+  }
+
+  if (schema.version >= 66) {
+    try {
+      validateStoredProxmoxObservations(database);
+    } catch {
+      throw new RackpadSqliteValidationError(`${label} contains invalid Proxmox observations.`);
+    }
   }
 
   if (schema.version >= 65 && database.prepare(`

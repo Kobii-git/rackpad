@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const id = {
+  "Proxmox observations": "Pengamatan Proxmox",
+  "Proxmox VMID": "VMID mesin tamu Proxmox",
+  "No linked Proxmox guests.": "Tidak ada mesin tamu Proxmox yang tertaut.",
+  "Last successful collection": "Pengumpulan terakhir yang berhasil",
+  "The Proxmox source changed.": "Sumber Proxmox berubah.",
+  "The Proxmox guest identity changed or is ambiguous.": "Identitas mesin tamu Proxmox berubah atau ambigu.",
+  "The guest is missing from the Proxmox inventory.": "Mesin tamu tidak ada di inventaris Proxmox.",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox tidak mengembalikan data pengamatan lengkap untuk mesin tamu ini.",
+  "Proxmox inventory is unavailable.": "Inventaris Proxmox tidak tersedia.",
   "Network segments": "Segmen jaringan",
   "Network segment": "Segmen pada jaringan",
   "All segments": "Semua segmen",

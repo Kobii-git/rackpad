@@ -624,6 +624,24 @@ export interface IntegrationScope {
 
 export type IntegrationAutoSyncMode = "merge" | "skip";
 
+export interface ProxmoxGuestObservation {
+  vmid: number;
+  sourceId: string;
+  guestUid: string;
+  registrationTime: number;
+  guestName: string;
+  node: string;
+}
+
+export interface ProxmoxObservation extends ProxmoxGuestObservation {
+  id: ID;
+  connectionId: ID;
+  labId: ID;
+  deviceId: ID;
+  collectedAt: string;
+  reviewReason: "source-changed" | "guest-changed" | "guest-missing" | "incomplete" | "unavailable" | null;
+}
+
 export interface IntegrationConnection {
   options?: {allowUnencrypted?:boolean};
   id: string;

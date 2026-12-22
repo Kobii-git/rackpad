@@ -7181,3 +7181,75 @@ test.describe("address utilization", () => {
     }
   });
 });
+
+test("Proxmox observations preview, bind, surface a review reason, and unbind", async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${token}` };
+  const connectionName = "Observation fixture connection";
+  const connectionResponse = await request.post("/api/integrations/connections", {
+    headers,
+    data: {
+      labId: "lab_home", provider: "proxmox", name: connectionName,
+      baseUrl: "https://pve.example.test:8006", authKind: "api-token",
+      authId: "fixture@pve!reader", authSecret: "fixture-browser-token",
+    },
+  });
+  expect(connectionResponse.status()).toBe(201);
+  const { id: connectionId } = await connectionResponse.json() as { id: string };
+  let deviceId: string | undefined;
+  try {
+    const vm = await request.post("/api/devices", {
+      headers,
+      data: { labId: "lab_home", hostname: "Manual VM for observation", deviceType: "vm" },
+    });
+    expect(vm.status()).toBe(201);
+    deviceId = (await vm.json() as { id: string }).id;
+    const candidate = {
+      sourceId: "aaaaaaaaaaaaaaaaaaaa", guestUid: "bbbbbbbbbbbbbbbbbbbb", registrationTime: 1_794_320_571_482,
+      vmid: 101, node: "pve1", guestName: "Provider VM",
+    };
+    const observation = {
+      ...candidate, id: "observation-fixture", connectionId, deviceId, labId: "lab_home",
+      collectedAt: "2026-12-01T10:00:00.000Z", reviewReason: null,
+    };
+    const route = `**/api/integrations/connections/${connectionId}/proxmox-observations`;
+    await page.route(route, async (r) => {
+      if (r.request().method() === "GET") {
+        await r.fulfill({ json: [] });
+        return;
+      }
+      expect(r.request().postDataJSON()).toMatchObject({ ...candidate, deviceId });
+      await r.fulfill({ status: 201, json: observation });
+    });
+    await page.route(`${route}/preview`, async (r) => {
+      expect(r.request().postDataJSON()).toEqual({ vmid: 101 });
+      await r.fulfill({ json: candidate });
+    });
+    await page.route(`${route}/${observation.id}/refresh`, (r) =>
+      r.fulfill({ json: { ...observation, reviewReason: "guest-missing" } }),
+    );
+    await page.route(`${route}/${observation.id}`, (r) => r.fulfill({ status: 204 }));
+
+    await authenticate(page);
+    await page.goto("/imports");
+    await page.getByRole("tab", { name: "Integrations", exact: true }).click();
+    const connectionPanel = page.getByText(connectionName, { exact: true })
+      .locator("xpath=ancestor::div[.//summary[normalize-space()='Proxmox observations']][1]");
+    await connectionPanel.getByText("Proxmox observations", { exact: true }).click();
+    await expect(connectionPanel.getByText("No linked Proxmox guests.")).toBeVisible();
+    await connectionPanel.getByRole("textbox", { name: "Proxmox VMID" }).fill("101");
+    await connectionPanel.getByRole("button", { name: "Preview", exact: true }).click();
+    await expect(connectionPanel.getByRole("status").filter({ hasText: "Provider VM" })).toBeVisible();
+    await connectionPanel.getByRole("combobox", { name: "Select device" }).selectOption(deviceId);
+    await connectionPanel.getByRole("button", { name: "Bind device" }).click();
+    await expect(connectionPanel.getByRole("link", { name: "Manual VM for observation" }))
+      .toHaveAttribute("href", `/devices/${deviceId}`);
+    await connectionPanel.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(connectionPanel.getByText("The guest is missing from the Proxmox inventory.")).toBeVisible();
+    await expect(connectionPanel.getByText("Provider VM · pve1")).toBeVisible();
+    await connectionPanel.getByRole("button", { name: "Unbind" }).click();
+    await expect(connectionPanel.getByText("No linked Proxmox guests.")).toBeVisible();
+  } finally {
+    await request.delete(`/api/integrations/connections/${connectionId}`, { headers });
+    if (deviceId) await request.delete(`/api/devices/${deviceId}`, { headers });
+  }
+});

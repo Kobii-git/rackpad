@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const ja = {
+  "Proxmox observations": "Proxmox の観測結果",
+  "Proxmox VMID": "Proxmox ゲストの VMID",
+  "No linked Proxmox guests.": "リンク済みの Proxmox ゲストはありません。",
+  "Last successful collection": "前回の収集成功日時",
+  "The Proxmox source changed.": "Proxmox の接続先が変わりました。",
+  "The Proxmox guest identity changed or is ambiguous.": "Proxmox ゲストの識別情報が変更されたか、特定できません。",
+  "The guest is missing from the Proxmox inventory.": "Proxmox のインベントリにゲストが見つかりません。",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox からこのゲストの完全な観測データを取得できませんでした。",
+  "Proxmox inventory is unavailable.": "Proxmox のインベントリを利用できません。",
   "Network segments": "ネットワークセグメント一覧",
   "Network segment": "ネットワークセグメント",
   "All segments": "すべてのセグメント",

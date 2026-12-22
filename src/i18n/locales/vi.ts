@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const vi = {
+  "Proxmox observations": "Quan sát Proxmox",
+  "Proxmox VMID": "VMID của máy khách Proxmox",
+  "No linked Proxmox guests.": "Chưa liên kết máy khách Proxmox nào.",
+  "Last successful collection": "Lần thu thập thành công gần nhất",
+  "The Proxmox source changed.": "Nguồn Proxmox đã thay đổi.",
+  "The Proxmox guest identity changed or is ambiguous.": "Danh tính của máy khách Proxmox đã thay đổi hoặc không rõ ràng.",
+  "The guest is missing from the Proxmox inventory.": "Không tìm thấy máy khách trong kho tài sản Proxmox.",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox không trả về dữ liệu quan sát đầy đủ cho máy khách này.",
+  "Proxmox inventory is unavailable.": "Kho tài sản Proxmox không khả dụng.",
   "Network segments": "Các phân đoạn mạng",
   "Network segment": "Phân đoạn mạng",
   "All segments": "Tất cả phân đoạn",

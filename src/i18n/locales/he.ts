@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const he = {
+  "Proxmox observations": "תצפיות Proxmox",
+  "Proxmox VMID": "VMID של המכונה האורחת ב־Proxmox",
+  "No linked Proxmox guests.": "אין מכונות אורחות מקושרות ב־Proxmox.",
+  "Last successful collection": "האיסוף המוצלח האחרון",
+  "The Proxmox source changed.": "מקור Proxmox השתנה.",
+  "The Proxmox guest identity changed or is ambiguous.": "זהות המכונה האורחת ב־Proxmox השתנתה או אינה חד־משמעית.",
+  "The guest is missing from the Proxmox inventory.": "המכונה האורחת חסרה במלאי של Proxmox.",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox לא החזיר תצפית מלאה עבור המכונה האורחת הזאת.",
+  "Proxmox inventory is unavailable.": "מלאי Proxmox אינו זמין.",
   "Network segments": "מקטעי רשת",
   "Network segment": "מקטע רשת",
   "All segments": "כל המקטעים",
