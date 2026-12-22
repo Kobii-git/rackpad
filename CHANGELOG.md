@@ -6,6 +6,8 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## 1.10.0-dev.1
+
 ### Added
 
 - Link an existing Rackpad VM to a QEMU guest from Proxmox VE 9.3 or later.
