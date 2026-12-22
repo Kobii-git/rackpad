@@ -31,6 +31,7 @@ import type { LucideIcon } from "lucide-react";
 import {
   formatDeviceAddress,
   matchesMacAwareSearch,
+  formatSegmentedName,
 } from "@/lib/network-labels";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -264,7 +265,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
     }
 
     for (const vlan of vlans) {
-      const haystack = [String(vlan.vlanId), vlan.name, vlan.description]
+      const haystack = [String(vlan.vlanId), vlan.name, vlan.segmentName, vlan.description]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
@@ -272,7 +273,7 @@ export function CommandPalette({ open, onClose }: CommandPaletteProps) {
         out.push({
           id: vlan.id,
           group: "Networks",
-          title: `VLAN ${vlan.vlanId} · ${vlan.name}`,
+          title: formatSegmentedName(`VLAN ${vlan.vlanId} · ${vlan.name}`, vlan.segmentName),
           subtitle: vlan.description,
           href: `/networks?vlanId=${vlan.id}`,
           Icon: Hash,

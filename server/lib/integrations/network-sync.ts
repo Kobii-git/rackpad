@@ -113,7 +113,7 @@ export function buildIntegrationNetworkPreview(input: {
         previewVlanNumbers.has(diff.vlanNumber) ||
         Boolean(
           db
-            .prepare("SELECT id FROM vlans WHERE labId = ? AND vlanId = ?")
+            .prepare("SELECT id FROM vlans WHERE labId = ? AND vlanId = ? AND segmentId IS NULL")
             .get(input.connection.labId, diff.vlanNumber),
         );
       if (!vlanKnown) continue;
@@ -139,7 +139,7 @@ function applyLinkOnlySubnetUpdates(
   for (const diff of preview.subnets) {
     if (!diff.linkOnly || !diff.existingId || diff.vlanNumber == null) continue;
     const vlan = db
-      .prepare("SELECT id FROM vlans WHERE labId = ? AND vlanId = ?")
+      .prepare("SELECT id FROM vlans WHERE labId = ? AND vlanId = ? AND segmentId IS NULL")
       .get(preview.labId, diff.vlanNumber) as { id: string } | undefined;
     if (!vlan) continue;
     const result = db

@@ -11,6 +11,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
+import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
@@ -19,6 +20,7 @@ import {
   validateNativeRestoreDatabase,
 } from "../cli/restore-native-backup.js";
 import { CURRENT_SCHEMA_VERSION } from "../schema-version.js";
+import { prepareProxmoxObservationInsert } from "../lib/integrations/proxmox-observation-model.js";
 
 const schemaTemplateDirectory = temporaryRestoreDirectory();
 const schemaTemplateFile = path.join(schemaTemplateDirectory, "template.db");
@@ -82,6 +84,144 @@ test("offline native restore validates, preserves mode, and creates a safety sna
       readdirSync(directory).some((name) => name.startsWith(".rackpad-")),
       false,
     );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("native recovery preserves Proxmox observations and accepts a schema 65 snapshot for migration", async () => {
+  const directory = temporaryRestoreDirectory();
+  const active = path.join(directory, "active.db");
+  const source = path.join(directory, "source.db");
+  const legacy = path.join(directory, "legacy.db");
+  try {
+    fixture(active, "before");
+    fixture(source, "with Proxmox observations");
+    const writer = new Database(source);
+    try {
+      writer.exec(`
+        INSERT INTO labs (id, name) VALUES ('pve-lab', 'Fixture lab');
+        INSERT INTO devices (id, labId, hostname, deviceType) VALUES ('vm-one', 'pve-lab', 'manual', 'vm');
+        INSERT INTO integrationConnections (id, labId, provider, name, baseUrl, authKind, createdAt, updatedAt)
+        VALUES ('pve-one', 'pve-lab', 'proxmox', 'Fixture connection', 'https://pve.example.test',
+          'api-token', '2026-12-01T10:00:00.000Z', '2026-12-01T10:00:00.000Z');
+      `);
+      prepareProxmoxObservationInsert(writer).run({
+        id: "obs-one", connectionId: "pve-one", labId: "pve-lab", deviceId: "vm-one",
+        sourceId: "aaaaaaaaaaaaaaaaaaaa", guestUid: "bbbbbbbbbbbbbbbbbbbb", registrationTime: 1_794_320_571_482,
+        vmid: 101, guestName: "provider-name", node: "pve1", collectedAt: "2026-12-01T10:00:00.000Z",
+        reviewReason: "guest-missing",
+      });
+    } finally {
+      writer.close();
+    }
+
+    await restoreNativeBackup({ source, active });
+    const restored = new Database(active, { readonly: true });
+    try {
+      assert.deepEqual(restored.prepare("SELECT guestName, node, reviewReason FROM proxmoxObservations").get(), {
+        guestName: "provider-name", node: "pve1", reviewReason: "guest-missing",
+      });
+    } finally {
+      restored.close();
+    }
+
+    fixture(legacy, "schema 65", 65);
+    const legacyWriter = new Database(legacy);
+    try {
+      legacyWriter.exec("DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations;");
+    } finally {
+      legacyWriter.close();
+    }
+    await restoreNativeBackup({ source: legacy, active });
+    const upgraded = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", "await import('./server/db.ts')"], {
+      encoding: "utf8",
+      env: { ...process.env, DATABASE_PATH: active },
+    });
+    assert.equal(upgraded.status, 0, upgraded.stderr);
+    const migrated = new Database(active, { readonly: true });
+    try {
+      assert.deepEqual(migrated.prepare("SELECT version FROM schemaVersion").get(), { version: CURRENT_SCHEMA_VERSION });
+      assert.deepEqual(migrated.prepare("SELECT * FROM proxmoxObservations").all(), []);
+    } finally {
+      migrated.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("offline native recovery preserves PDF attachments larger than the logical restore limit", async () => {
+  const directory = temporaryRestoreDirectory();
+  const active = path.join(directory, "active.db");
+  const source = path.join(directory, "source.db");
+  const backup = path.join(directory, "native-backup.db");
+  try {
+    fixture(active, "before");
+    fixture(source, "with attachments");
+    const writer = new Database(source);
+    const limit = 6 * 1024 * 1024;
+    const bytes = Buffer.alloc(limit, 32);
+    bytes.write("%PDF-1.4\n");
+    bytes.write("%%EOF\n", limit - 6);
+    const dataBase64 = bytes.toString("base64");
+    try {
+      writer.exec(`INSERT INTO labs(id, name) VALUES ('lab-pdf','Manuals');
+        INSERT INTO documentationPages(id,labId,title,content,createdAt,updatedAt)
+        VALUES ('doc-pdf','lab-pdf','Device manuals','','2026-12-18','2026-12-18');`);
+      const insert = writer.prepare(`INSERT INTO documentationAttachments
+        (id, documentationPageId, fileName, dataBase64, byteLength, createdAt)
+        VALUES (?, 'doc-pdf', ?, ?, ?, '2026-12-18')`);
+      for (const index of [1, 2, 3]) insert.run(`pdf-${index}`, `manual-${index}.pdf`, dataBase64, limit);
+      assert.ok(dataBase64.length * 3 > 20 * 1024 * 1024);
+      await writer.backup(backup);
+    } finally {
+      writer.close();
+    }
+    await restoreNativeBackup({ source: backup, active });
+    assert.equal(marker(active), "with attachments");
+    const restored = new Database(active, { readonly: true });
+    try {
+      const rows = restored.prepare(`SELECT id, documentationPageId, dataBase64, byteLength
+        FROM documentationAttachments ORDER BY id`).iterate() as Iterable<{
+          id: string; documentationPageId: string; dataBase64: string; byteLength: number;
+        }>;
+      let count = 0;
+      for (const row of rows) {
+        count += 1;
+        assert.equal(row.id, `pdf-${count}`);
+        assert.equal(row.documentationPageId, "doc-pdf");
+        assert.equal(row.byteLength, limit);
+        assert.equal(row.dataBase64 === dataBase64, true);
+      }
+      assert.equal(count, 3);
+    } finally {
+      restored.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("offline native restore rejects an attachment table marked as schema 63", async () => {
+  const directory = temporaryRestoreDirectory();
+  const active = path.join(directory, "active.db");
+  const source = path.join(directory, "source.db");
+  try {
+    fixture(active, "before");
+    fixture(source, "forged", 63);
+    const assertRejected = async () => {
+      await assert.rejects(restoreNativeBackup({ source, active }), /inconsistent legacy documentation attachment schema/);
+      assert.equal(marker(active), "before");
+    };
+    await assertRejected();
+    const database = new Database(source);
+    try {
+      database.exec("ALTER TABLE documentationAttachments RENAME TO temporaryAttachments; ALTER TABLE temporaryAttachments RENAME TO DOCUMENTATIONATTACHMENTS;");
+    } finally {
+      database.close();
+    }
+    await assertRejected();
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

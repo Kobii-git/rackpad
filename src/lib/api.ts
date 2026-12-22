@@ -19,6 +19,7 @@ import type {
   DriveBayTemplate,
   DriveSlot,
   DiscoveredSnmpInterface,
+  DocumentationAttachment,
   DocumentationPage,
   DockerImportSource,
   DiscoveredDevice,
@@ -26,6 +27,8 @@ import type {
   DiscoveryScanSchedule,
   DhcpScope,
   IntegrationConnection,
+  ProxmoxGuestObservation,
+  ProxmoxObservation,
   IntegrationAutoSyncMode,
   IntegrationDeviceSyncResult,
   IntegrationInventoryResponse,
@@ -72,6 +75,7 @@ import type {
   UiSettings,
   UserRole,
   Vlan,
+  NetworkSegment,
   VlanRange,
   VirtualSwitch,
   WifiAccessPoint,
@@ -227,7 +231,8 @@ export type SubnetPatch = Nullable<Omit<Subnet, "id" | "labId" | "integrity">>;
 export type DhcpScopePatch = Nullable<Omit<DhcpScope, "id" | "subnetId">>;
 export type IpZonePatch = Nullable<Omit<IpZone, "id" | "subnetId">>;
 export type IpAssignmentPatch = Nullable<Omit<IpAssignment, "id">>;
-export type VlanPatch = Nullable<Omit<Vlan, "id" | "labId">>;
+type VlanFields = Omit<Vlan, "id" | "segmentName">;
+export type VlanPatch = Nullable<Omit<VlanFields, "labId">>;
 export type VlanRangePatch = Nullable<Omit<VlanRange, "id" | "labId">>;
 export type PortPatch = Nullable<Omit<Port, "id" | "deviceId" | "position">>;
 export interface PortAggregatePayload {
@@ -398,7 +403,7 @@ export type MonitorPatch = Nullable<
 
 export interface NetworkCreateInput {
   labId: ID;
-  vlan?: (Omit<Vlan, "id" | "labId"> & { id?: string }) | null;
+  vlan?: (Omit<VlanFields, "labId"> & { id?: string }) | null;
   subnet: Omit<Subnet, "id" | "labId" | "vlanId" | "integrity"> & {
     id?: string;
   };
@@ -825,6 +830,32 @@ export const api = {
 
   getDocumentationPages(params?: { labId?: string }) {
     return request<DocumentationPage[]>("/documentation", undefined, params);
+  },
+
+  getDocumentationAttachments(pageId: string, signal?: AbortSignal) {
+    return request<DocumentationAttachment[]>(
+      `/documentation/${encodeURIComponent(pageId)}/attachments`, { signal },
+    );
+  },
+
+  createDocumentationAttachment(pageId: string, fileName: string, dataBase64: string) {
+    return request<DocumentationAttachment>(
+      `/documentation/${encodeURIComponent(pageId)}/attachments`,
+      { method: "POST", body: JSON.stringify({ fileName, dataBase64 }) },
+    );
+  },
+
+  downloadDocumentationAttachment(pageId: string, attachmentId: string) {
+    return requestBlob(
+      `/documentation/${encodeURIComponent(pageId)}/attachments/${encodeURIComponent(attachmentId)}/download`,
+    );
+  },
+
+  deleteDocumentationAttachment(pageId: string, attachmentId: string) {
+    return request<void>(
+      `/documentation/${encodeURIComponent(pageId)}/attachments/${encodeURIComponent(attachmentId)}`,
+      { method: "DELETE" },
+    );
   },
 
   createDocumentationPage(
@@ -1575,11 +1606,29 @@ export const api = {
     });
   },
 
+  getNetworkSegments(params?: { labId?: string }) {
+    return request<NetworkSegment[]>("/network-segments", undefined, params);
+  },
+
+  createNetworkSegment(body: Omit<NetworkSegment, "id">) {
+    return request<NetworkSegment>("/network-segments", { method: "POST", body: JSON.stringify(body) });
+  },
+
+  renameNetworkSegment(id: string, name: string) {
+    return request<NetworkSegment>(`/network-segments/${encodeURIComponent(id)}`, {
+      method: "PATCH", body: JSON.stringify({ name }),
+    });
+  },
+
+  deleteNetworkSegment(id: string) {
+    return request<void>(`/network-segments/${encodeURIComponent(id)}`, { method: "DELETE" });
+  },
+
   getVlans(params?: { labId?: string }) {
     return request<Vlan[]>("/vlans", undefined, params);
   },
 
-  createVlan(body: Omit<Vlan, "id"> & { id?: string }) {
+  createVlan(body: VlanFields & { id?: string }) {
     return request<Vlan>("/vlans", {
       method: "POST",
       body: JSON.stringify(body),
@@ -2094,6 +2143,28 @@ export const api = {
       connection: IntegrationConnection | null;
       result: IntegrationTestResult;
     }>(`/integrations/connections/${id}/test`, { method: "POST" });
+  },
+
+  getProxmoxObservations(id: ID, signal?: AbortSignal) {
+    return request<ProxmoxObservation[]>(`/integrations/connections/${id}/proxmox-observations`, { signal });
+  },
+  previewProxmoxObservation(id: ID, vmid: number, signal?: AbortSignal) {
+    return request<ProxmoxGuestObservation>(`/integrations/connections/${id}/proxmox-observations/preview`, {
+      method: "POST", body: JSON.stringify({ vmid }), signal,
+    });
+  },
+  linkProxmoxObservation(id: ID, guest: ProxmoxGuestObservation, deviceId: ID, signal?: AbortSignal) {
+    return request<ProxmoxObservation>(`/integrations/connections/${id}/proxmox-observations`, {
+      method: "POST", body: JSON.stringify({ ...guest, deviceId }), signal,
+    });
+  },
+  refreshProxmoxObservation(id: ID, observationId: ID, signal?: AbortSignal) {
+    return request<ProxmoxObservation>(
+      `/integrations/connections/${id}/proxmox-observations/${observationId}/refresh`, { method: "POST", signal },
+    );
+  },
+  unlinkProxmoxObservation(id: ID, observationId: ID, signal?: AbortSignal) {
+    return request<void>(`/integrations/connections/${id}/proxmox-observations/${observationId}`, { method: "DELETE", signal });
   },
 
   getExternalHealth(id: ID) { return request<ExternalHealthView>(`/integrations/connections/${id}/readings`); },

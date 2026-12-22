@@ -5054,6 +5054,196 @@ test("documentation images open safely with mouse and keyboard", async ({
   await mousePopup.close();
 });
 
+test("networks can reuse VLAN numbers across named Layer 2 segments", async ({ page, request }) => {
+  await authenticate(page);
+  await page.goto("/networks");
+  const headerActions = page.getByRole("button", { name: "Actions", exact: true });
+  const manager = page.getByRole("button", { name: "Network segments", exact: true });
+  const segmentIds: string[] = [];
+  const networks: Array<{ vlan: { id: string }; subnet: { id: string } }> = [];
+  const headers = { authorization: `Bearer ${token}` };
+  try {
+    await headerActions.click();
+    await manager.click();
+    await page.keyboard.press("Escape");
+    for (const name of ["Browser segment west", "Browser segment east"]) {
+      const created = page.waitForResponse((response) =>
+        response.url().endsWith("/api/network-segments") && response.request().method() === "POST",
+      );
+      await page.getByLabel("Name", { exact: true }).first().fill(name);
+      await page.getByRole("button", { name: "Add segment" }).click();
+      const response = await created;
+      expect(response.status()).toBe(201);
+      segmentIds.push(((await response.json()) as { id: string }).id);
+      await expect(page.getByRole("listitem").getByText(name, { exact: true })).toBeVisible();
+    }
+    await headerActions.click();
+    await manager.click();
+    await page.keyboard.press("Escape");
+
+    for (const [index, name] of ["Browser segment west", "Browser segment east"].entries()) {
+      await headerActions.click();
+      await page.getByRole("button", { name: "Add network", exact: true }).click();
+      await page.keyboard.press("Escape");
+      await page.getByLabel("VLAN ID", { exact: true }).first().fill("3977");
+      await page.getByLabel("Name", { exact: true }).first().fill("Segmented access");
+      await page.getByLabel("Subnet CIDR", { exact: true }).fill(`198.18.${index + 10}.0/24`);
+      await page.getByRole("combobox", { name: "Network segment", exact: true }).nth(1).selectOption({ label: name });
+      const created = page.waitForResponse((response) =>
+        response.url().endsWith("/api/networks") && response.request().method() === "POST",
+      );
+      await page.getByRole("button", { name: "Create network", exact: true }).click();
+      const response = await created;
+      expect(response.status()).toBe(201);
+      networks.push(await response.json());
+      await expect(page.getByRole("row", { name: new RegExp(`3977.*${name}`) })).toBeVisible();
+    }
+
+    await page.reload();
+    const filter = page.getByRole("combobox", { name: "Network segment", exact: true }).first();
+    await filter.selectOption({ label: "Browser segment east" });
+    await expect(page.getByRole("row", { name: /3977.*Browser segment east/ })).toBeVisible();
+    await expect(page.getByRole("row", { name: /3977.*Browser segment west/ })).toHaveCount(0);
+    await page.getByRole("button", { name: /^Search/ }).click();
+    await page.getByPlaceholder("Search commands").fill("Browser segment west");
+    await page.getByRole("button", { name: /VLAN 3977.*Browser segment west/ }).click();
+    await expect(page).toHaveURL(new RegExp(`vlanId=${networks[0].vlan.id}`));
+    await expect(filter).toHaveValue("all");
+    await expect(page.getByRole("heading", { name: /198\.18\.10\.0\/24/ })).toBeVisible();
+  } finally {
+    for (const network of networks) {
+      await request.delete(`/api/subnets/${network.subnet.id}`, { headers });
+      await request.delete(`/api/vlans/${network.vlan.id}`, { headers });
+    }
+    for (const id of segmentIds) await request.delete(`/api/network-segments/${id}`, { headers });
+  }
+});
+
+test("virtualization file import uses default VLANs and preserves named-segment links on reimport", async ({ page, request }) => {
+  await authenticate(page);
+  const labId = "lab_home";
+  const headers = { authorization: `Bearer ${token}` };
+  const hostname = "segments-import-guest";
+  const host = "segments-import-host";
+  const created = { vlans: [] as string[], segment: "" };
+  type ImportedPort = { id: string; deviceId: string; vlanId: string; mode: string; allowedVlanIds?: string[]; mtu: number };
+  async function findDevice(name: string) {
+    const response = await request.get("/api/devices", { headers, params: { labId } });
+    return ((await response.json()) as Array<{ id: string; hostname: string }>).find((device) => device.hostname === name);
+  }
+  async function importInventory(mtu: number) {
+    await page.goto("/imports");
+    await page.getByLabel("Choose import JSON").setInputFiles({
+      name: "segments-hyperv-inventory.json",
+      mimeType: "application/json",
+      buffer: Buffer.from(JSON.stringify({
+        schema: "rackpad.hyperv.inventory.v1",
+        provider: "hyperv",
+        host: { computerName: host },
+        vms: [{
+          name: hostname, state: "Running",
+          networkAdapters: [{ name: "Fixture NIC", mtu, vlan: { mode: "access", accessVlanId: 3978 } }],
+        }],
+      })),
+    });
+    await page.getByRole("button", { name: "Actions", exact: true }).click();
+    await page.getByRole("button", { name: "Import selected", exact: true }).click();
+    await page.keyboard.press("Escape");
+  }
+  try {
+    const segment = await request.post("/api/network-segments", { headers, data: { labId, name: "File import segment" } });
+    expect(segment.status()).toBe(201);
+    created.segment = ((await segment.json()) as { id: string }).id;
+    for (const segmentId of [null, created.segment]) {
+      const vlan = await request.post("/api/vlans", { headers, data: { labId, vlanId: 3978, name: "Access", segmentId } });
+      expect(vlan.status()).toBe(201);
+      created.vlans.push(((await vlan.json()) as { id: string }).id);
+    }
+
+    const firstPort = page.waitForResponse((response) =>
+      response.url().endsWith("/api/ports") && response.request().method() === "POST",
+    );
+    await importInventory(1500);
+    const response = await firstPort;
+    expect(response.status()).toBe(201);
+    const port = await response.json() as ImportedPort;
+    expect(port.vlanId).toBe(created.vlans[0]);
+    const pin = await request.patch(`/api/ports/${port.id}`, {
+      headers,
+      data: { mode: "trunk", vlanId: created.vlans[1], allowedVlanIds: created.vlans },
+    });
+    expect(pin.status()).toBe(200);
+
+    const updatedPort = page.waitForResponse((entry) =>
+      entry.url().endsWith(`/api/ports/${port.id}`) && entry.request().method() === "PATCH",
+    );
+    await importInventory(9000);
+    const updated = await updatedPort;
+    expect(updated.status()).toBe(200);
+    expect(await updated.json()).toMatchObject({
+      id: port.id, mode: "trunk", vlanId: created.vlans[1], allowedVlanIds: created.vlans, mtu: 9000,
+    });
+  } finally {
+    for (const name of [hostname, host]) {
+      const device = await findDevice(name);
+      if (device) await request.delete(`/api/devices/${device.id}`, { headers });
+    }
+    for (const id of created.vlans) await request.delete(`/api/vlans/${id}`, { headers });
+    if (created.segment) await request.delete(`/api/network-segments/${created.segment}`, { headers });
+  }
+});
+
+test("documentation PDF uploads and downloads from a linked device", async ({ page, request }) => {
+  await authenticate(page);
+  const headers = { authorization: `Bearer ${token}` };
+  const title = "PDF test device manual";
+  const pdfName = "Hardware manual.pdf";
+  const pdf = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
+  const docResponse = await request.post("/api/documentation", {
+    headers, data: { labId: "lab_home", title },
+  });
+  expect(docResponse.status()).toBe(201);
+  const { id: pageId } = (await docResponse.json()) as { id: string };
+  let deviceId: string | undefined;
+  try {
+    const deviceResponse = await request.post("/api/devices", {
+      headers, data: { labId: "lab_home", hostname: "pdf-test-device", deviceType: "server" },
+    });
+    expect(deviceResponse.status()).toBe(201);
+    deviceId = ((await deviceResponse.json()) as { id: string }).id;
+    const linked = await request.post(`/api/documentation/${pageId}/device-links`, {
+      headers, data: { deviceId },
+    });
+    expect(linked.status()).toBe(201);
+    await page.goto(`/devices/${deviceId}`);
+    const linkedManual = page.getByRole("link", { name: title });
+    await expect(linkedManual).toBeVisible();
+    await linkedManual.click();
+    const section = page.getByRole("region", { name: "PDF attachments" });
+    await expect(section.getByText("No PDF attachments.")).toBeVisible();
+    const [chooser] = await Promise.all([
+      page.waitForEvent("filechooser"),
+      section.getByRole("button", { name: "Attach PDF" }).click(),
+    ]);
+    await chooser.setFiles({ name: pdfName, mimeType: "application/pdf", buffer: pdf });
+    await expect(section.getByText(pdfName, { exact: true })).toBeVisible();
+
+    await page.reload();
+    const [download] = await Promise.all([
+      page.waitForEvent("download"),
+      section.getByRole("button", { name: `Download ${pdfName}` }).click(),
+    ]);
+    expect(download.suggestedFilename()).toBe(pdfName);
+    expect(await readFile(await download.path() as string)).toEqual(pdf);
+    page.once("dialog", (dialog) => dialog.accept());
+    await section.getByRole("button", { name: `Delete ${pdfName}?` }).click();
+    await expect(section.getByText("No PDF attachments.")).toBeVisible();
+  } finally {
+    await request.delete(`/api/documentation/${pageId}`, { headers });
+    if (deviceId) await request.delete(`/api/devices/${deviceId}`, { headers });
+  }
+});
+
 test("device overview storage follows topology precedence without rewriting manual storage", async ({
   page,
   request,
@@ -6990,4 +7180,76 @@ test.describe("address utilization", () => {
       }
     }
   });
+});
+
+test("Proxmox observations preview, bind, surface a review reason, and unbind", async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${token}` };
+  const connectionName = "Observation fixture connection";
+  const connectionResponse = await request.post("/api/integrations/connections", {
+    headers,
+    data: {
+      labId: "lab_home", provider: "proxmox", name: connectionName,
+      baseUrl: "https://pve.example.test:8006", authKind: "api-token",
+      authId: "fixture@pve!reader", authSecret: "fixture-browser-token",
+    },
+  });
+  expect(connectionResponse.status()).toBe(201);
+  const { id: connectionId } = await connectionResponse.json() as { id: string };
+  let deviceId: string | undefined;
+  try {
+    const vm = await request.post("/api/devices", {
+      headers,
+      data: { labId: "lab_home", hostname: "Manual VM for observation", deviceType: "vm" },
+    });
+    expect(vm.status()).toBe(201);
+    deviceId = (await vm.json() as { id: string }).id;
+    const candidate = {
+      sourceId: "aaaaaaaaaaaaaaaaaaaa", guestUid: "bbbbbbbbbbbbbbbbbbbb", registrationTime: 1_794_320_571_482,
+      vmid: 101, node: "pve1", guestName: "Provider VM",
+    };
+    const observation = {
+      ...candidate, id: "observation-fixture", connectionId, deviceId, labId: "lab_home",
+      collectedAt: "2026-12-01T10:00:00.000Z", reviewReason: null,
+    };
+    const route = `**/api/integrations/connections/${connectionId}/proxmox-observations`;
+    await page.route(route, async (r) => {
+      if (r.request().method() === "GET") {
+        await r.fulfill({ json: [] });
+        return;
+      }
+      expect(r.request().postDataJSON()).toMatchObject({ ...candidate, deviceId });
+      await r.fulfill({ status: 201, json: observation });
+    });
+    await page.route(`${route}/preview`, async (r) => {
+      expect(r.request().postDataJSON()).toEqual({ vmid: 101 });
+      await r.fulfill({ json: candidate });
+    });
+    await page.route(`${route}/${observation.id}/refresh`, (r) =>
+      r.fulfill({ json: { ...observation, reviewReason: "guest-missing" } }),
+    );
+    await page.route(`${route}/${observation.id}`, (r) => r.fulfill({ status: 204 }));
+
+    await authenticate(page);
+    await page.goto("/imports");
+    await page.getByRole("tab", { name: "Integrations", exact: true }).click();
+    const connectionPanel = page.getByText(connectionName, { exact: true })
+      .locator("xpath=ancestor::div[.//summary[normalize-space()='Proxmox observations']][1]");
+    await connectionPanel.getByText("Proxmox observations", { exact: true }).click();
+    await expect(connectionPanel.getByText("No linked Proxmox guests.")).toBeVisible();
+    await connectionPanel.getByRole("textbox", { name: "Proxmox VMID" }).fill("101");
+    await connectionPanel.getByRole("button", { name: "Preview", exact: true }).click();
+    await expect(connectionPanel.getByRole("status").filter({ hasText: "Provider VM" })).toBeVisible();
+    await connectionPanel.getByRole("combobox", { name: "Select device" }).selectOption(deviceId);
+    await connectionPanel.getByRole("button", { name: "Bind device" }).click();
+    await expect(connectionPanel.getByRole("link", { name: "Manual VM for observation" }))
+      .toHaveAttribute("href", `/devices/${deviceId}`);
+    await connectionPanel.getByRole("button", { name: "Refresh", exact: true }).click();
+    await expect(connectionPanel.getByText("The guest is missing from the Proxmox inventory.")).toBeVisible();
+    await expect(connectionPanel.getByText("Provider VM · pve1")).toBeVisible();
+    await connectionPanel.getByRole("button", { name: "Unbind" }).click();
+    await expect(connectionPanel.getByText("No linked Proxmox guests.")).toBeVisible();
+  } finally {
+    await request.delete(`/api/integrations/connections/${connectionId}`, { headers });
+    if (deviceId) await request.delete(`/api/devices/${deviceId}`, { headers });
+  }
 });

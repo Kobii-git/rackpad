@@ -29,6 +29,8 @@ import {
   createNetworkRecord,
   createSubnetRecord,
   createVlanRangeRecord,
+  deleteNetworkSegment,
+  saveNetworkSegment,
   deleteDhcpScopeRecord,
   deleteIpZoneRecord,
   deleteSubnetRecord,
@@ -49,6 +51,7 @@ import type {
   IpZone,
   IpZoneKind,
   Port,
+  NetworkSegment,
   Subnet,
   Vlan,
   VlanRange,
@@ -64,7 +67,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { cidrSize } from "@/lib/utils";
-import { formatDeviceMac } from "@/lib/network-labels";
+import { formatDeviceMac, formatSegmentedName, formatVlanLabel } from "@/lib/network-labels";
 import { localizedDeviceTypeIdLabel } from "@/lib/device-types";
 
 const ASSIGNMENT_HEADING_KEYS: Record<
@@ -137,6 +140,7 @@ type ZoneForm = {
 
 type VlanForm = {
   vlanId: string;
+  segmentId: string;
   name: string;
   description: string;
   color: string;
@@ -153,6 +157,7 @@ type RangeForm = {
 type NetworkForm = {
   mode: "tagged" | "untagged";
   vlanId: string;
+  segmentId: string;
   name: string;
   description: string;
   color: string;
@@ -228,6 +233,7 @@ const EMPTY_ZONE_FORM: ZoneForm = {
 
 const EMPTY_VLAN_FORM: VlanForm = {
   vlanId: "",
+  segmentId: "",
   name: "",
   description: "",
   color: "",
@@ -244,6 +250,7 @@ const EMPTY_RANGE_FORM: RangeForm = {
 const EMPTY_NETWORK_FORM: NetworkForm = {
   mode: "tagged",
   vlanId: "",
+  segmentId: "",
   name: "",
   description: "",
   color: "",
@@ -277,6 +284,12 @@ export default function NetworksView() {
   const allScopes = useStore((s) => s.scopes);
   const allZones = useStore((s) => s.ipZones);
   const canEdit = canEditInventory(currentUser);
+  const segments = useStore((s) => s.networkSegments);
+  const [showSegments, setShowSegments] = useState(false);
+  const [segmentFilter, setSegmentFilter] = useState({ labId: "", value: "all" });
+  const selectedSegment = segmentFilter.labId === activeLab.id &&
+    (segmentFilter.value === "" || segments.some((segment) => segment.id === segmentFilter.value))
+    ? segmentFilter.value : "all";
 
   const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [query, setQuery] = useState("");
@@ -394,20 +407,28 @@ export default function NetworksView() {
 
   const vlanOverviewRows = useMemo(
     () =>
-      buildVlanOverviewRows(vlans, subnets, allScopes, allAssignments, ports),
-    [allAssignments, allScopes, ports, subnets, vlans],
+      buildVlanOverviewRows(
+        vlans.filter((vlan) => selectedSegment === "all" || (vlan.segmentId ?? "") === selectedSegment),
+        subnets,
+        allScopes,
+        allAssignments,
+        ports,
+      ),
+    [allAssignments, allScopes, ports, selectedSegment, subnets, vlans],
   );
 
   const filteredNetworks = useMemo(() => {
     const normalized = query.trim().toLowerCase();
-    if (!normalized) return networks;
     return networks.filter((network) =>
+      (selectedSegment === "all" || (network.vlan?.segmentId ?? "") === selectedSegment) &&
       networkSearchText(network).includes(normalized),
     );
-  }, [networks, query]);
+  }, [networks, query, selectedSegment]);
 
+  const segmentNetworks = selectedSegment === "all"
+    ? networks : networks.filter((network) => (network.vlan?.segmentId ?? "") === selectedSegment);
   const selectedNetwork =
-    networks.find((network) => network.id === selectedNetworkId) ?? networks[0];
+    segmentNetworks.find((network) => network.id === selectedNetworkId) ?? segmentNetworks[0];
   const subnet =
     selectedNetwork?.kind === "subnet" ? selectedNetwork.subnet : undefined;
   const vlan =
@@ -448,24 +469,16 @@ export default function NetworksView() {
       return;
     }
 
-    let nextId = "";
-    if (requestedSubnetId) {
-      nextId =
-        networks.find(
-          (network) =>
-            network.kind === "subnet" &&
-            network.subnet.id === requestedSubnetId,
-        )?.id ?? "";
+    const linkedSubnet = requestedSubnetId
+      ? networks.find((network) => network.kind === "subnet" && network.subnet.id === requestedSubnetId)
+      : undefined;
+    const linkedNetwork = linkedSubnet ?? (
+      requestedVlanId ? networks.find((network) => network.vlan?.id === requestedVlanId) : undefined
+    );
+    if (linkedNetwork && selectedSegment !== "all" && (linkedNetwork.vlan?.segmentId ?? "") !== selectedSegment) {
+      setSegmentFilter({ labId: activeLab.id, value: "all" });
     }
-    if (!nextId && requestedVlanId) {
-      nextId =
-        networks.find((network) => {
-          if (network.kind === "subnet") {
-            return network.subnet.vlanId === requestedVlanId;
-          }
-          return network.vlan.id === requestedVlanId;
-        })?.id ?? "";
-    }
+    let nextId = linkedNetwork?.id ?? "";
     if (
       !nextId &&
       selectedNetworkId &&
@@ -478,7 +491,7 @@ export default function NetworksView() {
     if (nextId !== selectedNetworkId) {
       setSelectedNetworkId(nextId);
     }
-  }, [networks, requestedSubnetId, requestedVlanId, selectedNetworkId]);
+  }, [activeLab.id, networks, requestedSubnetId, requestedVlanId, selectedNetworkId, selectedSegment]);
 
   const deviceById = useMemo(() => {
     return devices.reduce<Record<string, Device>>((acc, device) => {
@@ -576,6 +589,7 @@ export default function NetworksView() {
     }
     setVlanForm({
       vlanId: String(vlan.vlanId),
+      segmentId: vlan.segmentId ?? "",
       name: vlan.name,
       description: vlan.description ?? "",
       color: vlan.color ?? "",
@@ -688,6 +702,7 @@ export default function NetworksView() {
 
       let vlanDraft: {
         vlanId: number;
+        segmentId: string | null;
         name: string;
         description?: string;
         color?: string;
@@ -700,6 +715,7 @@ export default function NetworksView() {
         }
         vlanDraft = {
           vlanId: parsedVlanId,
+          segmentId: networkForm.segmentId || null,
           name,
           description: networkForm.description.trim() || undefined,
           color: networkForm.color.trim() || undefined,
@@ -819,6 +835,7 @@ export default function NetworksView() {
     try {
       await updateVlanRecord(vlan.id, {
         vlanId: Number.parseInt(vlanForm.vlanId, 10),
+        segmentId: vlanForm.segmentId || null,
         name: vlanForm.name.trim(),
         description: vlanForm.description.trim() || null,
         color: vlanForm.color.trim() || null,
@@ -1139,11 +1156,21 @@ export default function NetworksView() {
           <>
             {canEdit && (
               <Button
+                variant="outline"
+                size="sm"
+                aria-expanded={showSegments}
+                onClick={() => setShowSegments((current) => !current)}
+              >
+                {t("Network segments")}
+              </Button>
+            )}
+            {canEdit && (
+              <Button
                 variant="default"
                 size="sm"
                 onClick={() => {
                   setCreatingNetwork(true);
-                  setNetworkForm(EMPTY_NETWORK_FORM);
+                  setNetworkForm({ ...EMPTY_NETWORK_FORM, segmentId: selectedSegment === "all" ? "" : selectedSegment });
                   setNetworkError("");
                 }}
               >
@@ -1182,6 +1209,23 @@ export default function NetworksView() {
                 className="pl-8"
               />
             </div>
+            {segments.length > 0 && (
+              <Field label={t("Network segment")}>
+                <Select value={selectedSegment} onChange={(value) => {
+                  setSegmentFilter({ labId: activeLab.id, value });
+                  if (requestedSubnetId || requestedVlanId) {
+                    const next = new URLSearchParams(searchParams);
+                    next.delete("subnetId");
+                    next.delete("vlanId");
+                    setSearchParams(next, { replace: true });
+                  }
+                }}>
+                  <option value="all">{t("All segments")}</option>
+                  <option value="">{t("Default segment")}</option>
+                  {segments.map((segment) => <option key={segment.id} value={segment.id}>{segment.name}</option>)}
+                </Select>
+              </Field>
+            )}
           </div>
           <div className="flex-1 overflow-y-auto py-1">
             <NetworkListSection
@@ -1223,9 +1267,11 @@ export default function NetworksView() {
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto px-6 py-5">
+          {canEdit && showSegments && <SegmentManager key={activeLab.id} labId={activeLab.id} segments={segments} />}
           {canEdit && creatingNetwork && (
             <NetworkSetupPanel
               form={networkForm}
+              segments={segments}
               error={networkError}
               saving={networkSaving}
               onChange={setNetworkForm}
@@ -1318,7 +1364,7 @@ export default function NetworksView() {
                       >
                         {t("VLAN {vlanId} - {name}", {
                           vlanId: vlan.vlanId,
-                          name: vlan.name,
+                          name: formatSegmentedName(vlan.name, vlan.segmentName),
                         })}
                       </span>
                     ) : (
@@ -1355,6 +1401,7 @@ export default function NetworksView() {
               {vlan && canEdit && (
                 <VlanEditor
                   form={vlanForm}
+                  segments={segments}
                   error={vlanError}
                   saving={vlanSaving}
                   deleting={vlanDeleting}
@@ -1672,7 +1719,9 @@ function VlanOverviewTable({
                         className="size-2.5 shrink-0 rounded-sm"
                         style={{ backgroundColor: row.vlan.color }}
                       />
-                      <span className="truncate">{row.vlan.name}</span>
+                      <span className="truncate">
+                        {formatSegmentedName(row.vlan.name, row.vlan.segmentName)}
+                      </span>
                     </span>
                   </td>
                   <td>
@@ -1761,7 +1810,7 @@ function NetworkListRow({
       </div>
       <div className="flex items-center justify-between gap-2">
         <span className="truncate text-[11px] text-[var(--color-fg-subtle)]">
-          {rowSubnet?.name ?? rowVlan?.name ?? t("No VLAN tag")}
+          {formatSegmentedName(rowSubnet?.name ?? rowVlan?.name ?? t("No VLAN tag"), rowVlan?.segmentName)}
         </span>
         {rowVlan ? (
           <span
@@ -1813,6 +1862,7 @@ function NetworkListRow({
 
 function NetworkSetupPanel({
   form,
+  segments,
   error,
   saving,
   onChange,
@@ -1820,6 +1870,7 @@ function NetworkSetupPanel({
   onSave,
 }: {
   form: NetworkForm;
+  segments: NetworkSegment[];
   error: string;
   saving: boolean;
   onChange: React.Dispatch<React.SetStateAction<NetworkForm>>;
@@ -1889,6 +1940,9 @@ function NetworkSetupPanel({
                 />
               </Field>
             </div>
+            {form.mode === "tagged" && segments.length > 0 && (
+              <SegmentField segments={segments} value={form.segmentId} onChange={(segmentId) => onChange((previous) => ({ ...previous, segmentId }))} />
+            )}
             <div
               className={`grid gap-4 ${
                 form.mode === "tagged" ? "md:grid-cols-2" : ""
@@ -2129,6 +2183,7 @@ function NetworkSetupPanel({
 
 function VlanEditor({
   form,
+  segments,
   error,
   saving,
   deleting,
@@ -2139,6 +2194,7 @@ function VlanEditor({
   onDelete,
 }: {
   form: VlanForm;
+  segments: NetworkSegment[];
   error: string;
   saving: boolean;
   deleting: boolean;
@@ -2204,6 +2260,9 @@ function VlanEditor({
             />
           </Field>
         </div>
+        {segments.length > 0 && (
+          <SegmentField segments={segments} value={form.segmentId} onChange={(segmentId) => onChange((previous) => ({ ...previous, segmentId }))} />
+        )}
         {error && <ErrorBanner>{error}</ErrorBanner>}
         {canEdit && (
           <div className="flex items-center justify-end gap-2">
@@ -2224,6 +2283,95 @@ function VlanEditor({
             </Button>
           </div>
         )}
+      </CardBody>
+    </Card>
+  );
+}
+
+function SegmentField({ segments, value, onChange }: {
+  segments: NetworkSegment[];
+  value: string;
+  onChange: (value: string) => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <Field label={t("Network segment")}>
+      <Select value={value} onChange={onChange}>
+        <option value="">{t("Default segment")}</option>
+        {segments.map((segment) => <option key={segment.id} value={segment.id}>{segment.name}</option>)}
+      </Select>
+    </Field>
+  );
+}
+
+function SegmentManager({ labId, segments }: { labId: string; segments: NetworkSegment[] }) {
+  const { t } = useI18n();
+  const [editing, setEditing] = useState<string | null>(null);
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const selected = segments.find((segment) => segment.id === editing);
+
+  async function mutate(operation: () => Promise<unknown>) {
+    setBusy(true);
+    setError("");
+    try {
+      await operation();
+      setEditing(null);
+      setName("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t("Network segment change failed."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle><CardHeading>{t("Network segments")}</CardHeading></CardTitle>
+      </CardHeader>
+      <CardBody className="space-y-3">
+        {segments.length > 0 && (
+          <ul className="space-y-2">
+            {segments.map((segment) => (
+              <li key={segment.id} className="flex items-center justify-between gap-3">
+                <span>{segment.name}</span>
+                <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => {
+                  setEditing(segment.id);
+                  setName(segment.name);
+                  setError("");
+                }}>
+                  {t("Edit")}
+                </Button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => {
+          event.preventDefault();
+          if (!busy && name.trim()) void mutate(() => saveNetworkSegment(labId, name.trim(), selected?.id));
+        }}>
+          <Field label={t("Name")}>
+            <Input value={name} maxLength={120} disabled={busy} onChange={(event) => setName(event.target.value)} />
+          </Field>
+          <Button type="submit" size="sm" disabled={!name.trim() || busy}>{t(selected ? "Save" : "Add segment")}</Button>
+          {selected && (
+            <>
+              <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => {
+                setEditing(null);
+                setName("");
+                setError("");
+              }}>{t("Cancel")}</Button>
+              <Button type="button" size="sm" variant="destructive" disabled={busy} onClick={() => {
+                if (window.confirm(t("Delete segment {name}?", { name: selected.name }))) {
+                  void mutate(() => deleteNetworkSegment(selected.id));
+                }
+              }}>{t("Delete")}</Button>
+            </>
+          )}
+        </form>
+        {error && <ErrorBanner>{error}</ErrorBanner>}
       </CardBody>
     </Card>
   );
@@ -2378,7 +2526,7 @@ function VlanRangesPanel({
               {ranges.map((range) => {
                 const used = vlans.filter(
                   (vlan) =>
-                    vlan.vlanId >= range.startVlan &&
+                    !vlan.segmentId && vlan.vlanId >= range.startVlan &&
                     vlan.vlanId <= range.endVlan,
                 ).length;
                 const active = range.id === selectedRangeId && !creating;
@@ -2768,7 +2916,7 @@ function SubnetEditor({
               <option value="">{t("Unassigned")}</option>
               {vlans.map((vlan) => (
                 <option key={vlan.id} value={vlan.id}>
-                  {vlan.vlanId} - {vlan.name}
+                  {formatVlanLabel(vlan)}
                 </option>
               ))}
             </Select>
@@ -3237,6 +3385,7 @@ function networkSearchText(network: NetworkRow) {
     ...(subnet?.dnsServers ?? []),
     vlan?.vlanId,
     vlan?.name,
+    vlan?.segmentName,
     vlan?.description,
   ]
     .filter(Boolean)

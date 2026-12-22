@@ -1,3 +1,4 @@
+import { formatSegmentedName } from "@/lib/network-labels";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Network } from "lucide-react";
@@ -236,7 +237,7 @@ export default function VlansView() {
       if (range) {
         next = vlans.filter(
           (vlan) =>
-            vlan.vlanId >= range.startVlan && vlan.vlanId <= range.endVlan,
+            !vlan.segmentId && vlan.vlanId >= range.startVlan && vlan.vlanId <= range.endVlan,
         );
       }
     }
@@ -250,6 +251,7 @@ export default function VlansView() {
         const haystack = [
           vlan.vlanId,
           vlan.name,
+          vlan.segmentName,
           vlan.description,
           vlan.color,
           ...linkedSubnets.flatMap((subnet) => [
@@ -1020,7 +1022,7 @@ export default function VlansView() {
                 {filteredRanges.map((range) => {
                   const used = vlans.filter(
                     (vlan) =>
-                      vlan.vlanId >= range.startVlan &&
+                      !vlan.segmentId && vlan.vlanId >= range.startVlan &&
                       vlan.vlanId <= range.endVlan,
                   ).length;
                   const total = range.endVlan - range.startVlan + 1;
@@ -1396,7 +1398,7 @@ export default function VlansView() {
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
                           <h3 className="text-sm font-semibold text-[var(--color-fg)]">
-                            {vlan.name}
+                            {formatSegmentedName(vlan.name, vlan.segmentName)}
                           </h3>
                           <Hash className="size-3 text-[var(--color-fg-faint)]" />
                           <Mono className="text-[10px] text-[var(--color-fg-subtle)]">
@@ -1807,6 +1809,6 @@ function compareVlans(
 
 function countVlansInRange(range: VlanRange, vlans: Vlan[]) {
   return vlans.filter(
-    (vlan) => vlan.vlanId >= range.startVlan && vlan.vlanId <= range.endVlan,
+    (vlan) => !vlan.segmentId && vlan.vlanId >= range.startVlan && vlan.vlanId <= range.endVlan,
   ).length;
 }

@@ -6,6 +6,110 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## [1.10.0]
+
+### Added
+
+- Attach PDF manuals up to 6 MiB to Docs pages and download them from linked
+  devices.
+- Reuse VLAN numbers across named Layer 2 segments in the same lab. IPv4
+  subnet ranges remain unique within each lab.
+- Link an existing Rackpad VM to a QEMU guest on Proxmox VE 9.3 or later and
+  refresh its reported name and node. Rackpad keeps the last observation when
+  it can no longer verify the guest and leaves inventory names and placement intact.
+
+### Changed
+
+- Carry forward the tested dependency updates, including better-sqlite3 13.2.0
+  and the MCP server SDK 2.5.0.
+
+### Security
+
+- Update Nodemailer to 10.6.7 and retain Fastify 5.12.10 from v1.9.2.
+
+### Upgrade
+
+Stable upgrades from v1.9.2 move from schema 63 to 66. The v1.10.0-beta.2
+image already uses schema 66. See the [upgrade and rollback notes](docs/releases/v1.10.0.md).
+
+## 1.10.0-beta.2
+
+### Added
+
+- Link an existing Rackpad VM to a QEMU guest on Proxmox VE 9.3 or later.
+  Manual refresh records the reported name and node separately from Rackpad
+  inventory and preserves the last successful observation when identity or
+  collection checks fail (#274).
+
+### Changed
+
+- Promote the dependency set validated on 1.10.0-dev.1, including
+  better-sqlite3 13.2.0 and the MCP server SDK 2.5.0.
+
+### Security
+
+- Carry forward the Nodemailer 10.6.7 update from the development build.
+
+### Upgrade
+
+Schema 66 adds Proxmox observations and includes them in logical and native
+backups. See the [upgrade and rollback notes](docs/releases/v1.10.0-beta.2.md).
+
+## 1.10.0-dev.1
+
+### Added
+
+- Link an existing Rackpad VM to a QEMU guest from Proxmox VE 9.3 or later.
+  Manual observation records the provider name and node separately from
+  Rackpad inventory, and preserves the last good data if the source changes
+  or the guest cannot be verified (#274).
+
+### Upgrade
+
+Schema 66 stores Proxmox observations with their connections and devices.
+Keep the pre-upgrade database or volume snapshot with the previous image for
+rollback.
+
+## 1.10.0-dev.0
+
+### Changed
+
+- Bring development onto the v1.10.0-beta.0 codebase, including PDF manuals and
+  Layer 2 network segments. Carry forward the compatible development dependency
+  updates and preserve beta's lab access and inventory behavior.
+
+### Security
+
+- Update Fastify to 5.12.10 and Nodemailer to 10.6.7.
+
+### Upgrade
+
+The rolling dev image moves from schema 54 to schema 65. Keep the previous
+image, database snapshot, configuration, and encryption key together for
+rollback.
+
+## 1.10.0-beta.1
+
+### Security
+
+- Update Fastify from 5.12.7 to 5.12.10 for the upstream security fixes.
+  See the [release and rollback notes](docs/releases/v1.10.0-beta.1.md).
+
+## 1.10.0-beta.0
+
+### Added
+
+- Attach PDF manuals up to 6 MiB to Docs pages and download them from the
+  page, including when opened from a linked device (#270).
+- Reuse VLAN numbers across named Layer 2 segments in the same lab. IPv4
+  subnet ranges remain unique within each lab (#268).
+
+### Upgrade
+
+Schema 64 stores PDF attachments with their Docs pages, and schema 65 adds
+named network segments. Logical backups include attachments. Use native backup
+and restore if a snapshot exceeds the JSON restore limit. See the [beta upgrade and rollback notes](docs/releases/v1.10.0-beta.0.md).
+
 ## [1.9.2]
 
 ### Security

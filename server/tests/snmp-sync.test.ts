@@ -94,6 +94,33 @@ test('buildSnmpSyncPreview mirror marks missing inventory as delete with blocker
   assert.equal(subnetDelete?.blockedReason, 'Subnet has IP assignments.')
 })
 
+test('unscoped mirror preserves VLANs and subnets in named segments when VLAN numbers repeat', () => {
+  db.prepare("INSERT INTO networkSegments (id, labId, name) VALUES ('seg_west', 'lab_home', 'West')").run()
+  db.prepare("INSERT INTO vlans (id, labId, vlanId, name, segmentId) VALUES ('v_segmented', 'lab_home', 42, 'Manual', 'seg_west')").run()
+  db.prepare("INSERT INTO subnets (id, labId, cidr, name, vlanId) VALUES ('s_segmented', 'lab_home', '10.42.0.0/24', 'Manual subnet', 'v_segmented')").run()
+  const input = {
+    profileId: 'standard-l2-l3', deviceId: 'dev_test', labId: 'lab_home', target: '10.42.0.1', policy: 'mirror' as const,
+    collection: {
+      vlans: [{ vlanNumber: 42, name: 'Collected' }],
+      subnets: [{ cidr: '10.42.0.0/24', vlanNumber: 42, name: 'Collected subnet' }],
+      dhcpScopes: [{ name: 'Collected pool', startIp: '10.42.0.16', endIp: '10.42.0.64', subnetCidr: '10.42.0.0/24' }],
+    },
+  }
+  const preview = buildSnmpSyncPreview(input)
+  assert.equal(preview.summary.vlanCreates, 1)
+  assert.deepEqual(preview.subnets, [])
+  assert.equal(preview.dhcp.conflicts.length, 1)
+  const applied = applySnmpSyncPreview({ preview, actor: 'admin', allowDeletes: true })
+  assert.equal(applied.createdVlanIds.length, 1)
+  assert.equal(applied.createdDhcpScopeIds.length, 0)
+  assert.equal(db.prepare("SELECT segmentId FROM vlans WHERE id = ?").pluck().get(applied.createdVlanIds[0]), null)
+  assert.equal(db.prepare("SELECT vlanId FROM subnets WHERE id = 's_segmented'").pluck().get(), 'v_segmented')
+  const missing = buildSnmpSyncPreview({ ...input, collection: { vlans: [], subnets: [], dhcpScopes: [] } })
+  assert.deepEqual(missing.subnets, [])
+  assert.equal(missing.vlans.length, 1)
+  assert.equal(missing.vlans[0].existingId, applied.createdVlanIds[0])
+})
+
 test('applySnmpSyncPreview merge creates inventory and skips deletes', () => {
   const preview = buildSnmpSyncPreview({
     profileId: 'standard-l2-l3',

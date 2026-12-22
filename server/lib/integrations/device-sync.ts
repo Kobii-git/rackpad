@@ -1029,7 +1029,7 @@ export function applyIntegrationDeviceSync(input: {
     const vlanIdByNumber = new Map<number, string>(
       (
         db
-          .prepare("SELECT id, vlanId FROM vlans WHERE labId = ?")
+          .prepare("SELECT id, vlanId FROM vlans WHERE labId = ? AND segmentId IS NULL")
           .all(input.labId) as Array<{ id: string; vlanId: number }>
       ).map((row) => [Number(row.vlanId), row.id]),
     );
