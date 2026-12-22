@@ -127,6 +127,7 @@ define({ kind: "admin", denialMessage: "Administrator access is required." }, [
 
 define({ kind: "lab-read" }, [
   "GET /api/integrations/connections/:id/readings",
+  "GET /api/integrations/connections/:id/proxmox-observations",
   "GET /api/floorplans/:roomId",
   "GET /api/references/:reference",
   "GET /api/device-images",
@@ -192,6 +193,10 @@ define({ kind: "lab-read" }, [
 
 define({ kind: "lab-write" }, [
   "POST /api/integrations/connections/:id/refresh",
+  "POST /api/integrations/connections/:id/proxmox-observations",
+  "POST /api/integrations/connections/:id/proxmox-observations/preview",
+  "POST /api/integrations/connections/:id/proxmox-observations/:observationId/refresh",
+  "DELETE /api/integrations/connections/:id/proxmox-observations/:observationId",
   "PUT /api/integrations/connections/:id/health-polling",
   "POST /api/integrations/connections/:id/bindings",
   "DELETE /api/integrations/connections/:id/bindings/:bindingId",

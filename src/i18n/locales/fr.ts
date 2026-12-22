@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const fr = {
+  "Proxmox observations": "Observations Proxmox",
+  "Proxmox VMID": "VMID de la machine invitée Proxmox",
+  "No linked Proxmox guests.": "Aucune machine invitée Proxmox liée.",
+  "Last successful collection": "Dernière collecte réussie",
+  "The Proxmox source changed.": "La source Proxmox a changé.",
+  "The Proxmox guest identity changed or is ambiguous.": "L’identité de la machine invitée Proxmox a changé ou est ambiguë.",
+  "The guest is missing from the Proxmox inventory.": "La machine invitée est absente de l’inventaire Proxmox.",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox a renvoyé une observation incomplète pour cette machine invitée.",
+  "Proxmox inventory is unavailable.": "L’inventaire Proxmox est indisponible.",
   "Network segments": "Segments réseau",
   "Network segment": "Segment réseau",
   "All segments": "Tous les segments",

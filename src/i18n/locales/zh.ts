@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const zh = {
+  "Proxmox observations": "Proxmox 观测数据",
+  "Proxmox VMID": "Proxmox 客户机的 VMID",
+  "No linked Proxmox guests.": "尚未关联任何 Proxmox 客户机。",
+  "Last successful collection": "上次成功采集",
+  "The Proxmox source changed.": "Proxmox 来源已更改。",
+  "The Proxmox guest identity changed or is ambiguous.": "Proxmox 客户机身份已更改或无法确定。",
+  "The guest is missing from the Proxmox inventory.": "在 Proxmox 资产清单中找不到该客户机。",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox 未返回该客户机的完整观测数据。",
+  "Proxmox inventory is unavailable.": "Proxmox 资产清单不可用。",
   "Network segments": "网络分段",
   "Network segment": "网络分段",
   "All segments": "所有分段",

@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const uk = {
+  "Proxmox observations": "Спостереження Proxmox",
+  "Proxmox VMID": "VMID гостьової системи Proxmox",
+  "No linked Proxmox guests.": "Немає прив’язаних гостьових систем Proxmox.",
+  "Last successful collection": "Останній успішний збір",
+  "The Proxmox source changed.": "Джерело Proxmox змінилося.",
+  "The Proxmox guest identity changed or is ambiguous.": "Ідентичність гостьової системи Proxmox змінилася або є неоднозначною.",
+  "The guest is missing from the Proxmox inventory.": "Гостьової системи немає в інвентарі Proxmox.",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox повернув неповні дані про цю гостьову систему.",
+  "Proxmox inventory is unavailable.": "Інвентар Proxmox недоступний.",
   "Network segments": "Сегменти мережі",
   "Network segment": "Сегмент мережі",
   "All segments": "Усі сегменти",

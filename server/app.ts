@@ -1,4 +1,5 @@
 import { externalHealthRoutes } from "./routes/external-health.js";
+import { proxmoxObservationRoutes } from "./routes/proxmox-observations.js";
 import { floorplanRoutes } from "./routes/floorplans.js";
 import Fastify from "fastify";
 import { publicReferenceRoutes } from "./routes/public-references.js";
@@ -443,6 +444,7 @@ export async function createApp() {
   await app.register(portsRoutes, { prefix: "/api/ports" });
   await app.register(portAggregatesRoutes, { prefix: "/api/port-aggregates" });
   await app.register(externalHealthRoutes, { prefix: "/api/integrations/connections" });
+  await app.register(proxmoxObservationRoutes, { prefix: "/api/integrations/connections" });
   await app.register(floorplanRoutes, { prefix: "/api/floorplans" });
   await app.register(publicReferenceRoutes, { prefix: "/api/references" });
   await app.register(cablesRoutes, { prefix: "/api/port-links" });

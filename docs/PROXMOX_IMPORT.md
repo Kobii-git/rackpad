@@ -55,6 +55,32 @@ distribution, or to review fields unavailable to the token. For a comparison,
 import the same node into separate empty labs and compare each device after
 applying the preview.
 
+## Observe a linked QEMU guest
+
+In **Imports → Integrations**, expand **Proxmox observations** on a saved
+connection. Enter the VMID, choose **Preview**, review the reported name and node,
+then select an existing Rackpad VM in that lab and choose **Bind device**. Lab
+readers can see the observations. Lab editors can link, refresh, and unlink them.
+
+This workflow requires Proxmox VE 9.3 or later with a visible cluster or
+standalone node ID and a guest UID and registration time. Use a read-only token
+with `Sys.Audit` on `/` and `VM.Audit` on the relevant guests, such as a
+propagated `PVEAuditor` grant. See the Proxmox documentation for
+[cluster IDs](https://pve.proxmox.com/pve-docs/chapter-pvecm.html#guest_identity_cluster_id)
+and [guest identities](https://pve.proxmox.com/pve-docs/chapter-vzdump.html#guest_identity).
+
+**Refresh** fetches the guest's current provider name and node. A rename or
+move between in-scope nodes can update that observation if the source ID,
+VMID, guest UID, and registration time all match. If the source changed, the
+VMID points to a different guest, or Proxmox returns incomplete data, Rackpad
+keeps the last successful observation and shows the issue. To link a different
+guest, unlink the old observation and review a new preview.
+
+Observations leave the canonical Rackpad VM and its host, status, and
+configuration under manual control. Logical and native backups preserve the
+link and last observation. **Pull inventory** continues to work independently,
+including against older Proxmox installations.
+
 ## 1. Collect Inventory On The Proxmox Node
 
 Download the collector from Rackpad -> `Imports` -> `Download` in the Proxmox

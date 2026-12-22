@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const bn = {
+  "Proxmox observations": "Proxmox পর্যবেক্ষণ",
+  "Proxmox VMID": "Proxmox গেস্টের VMID",
+  "No linked Proxmox guests.": "কোনো Proxmox গেস্ট লিঙ্ক করা নেই।",
+  "Last successful collection": "সর্বশেষ সফল সংগ্রহ",
+  "The Proxmox source changed.": "Proxmox উৎস পরিবর্তিত হয়েছে।",
+  "The Proxmox guest identity changed or is ambiguous.": "Proxmox গেস্টের পরিচয় বদলেছে বা অস্পষ্ট।",
+  "The guest is missing from the Proxmox inventory.": "গেস্টটি Proxmox ইনভেন্টরিতে নেই।",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox এই গেস্টের সম্পূর্ণ পর্যবেক্ষণ ফেরত দেয়নি।",
+  "Proxmox inventory is unavailable.": "Proxmox ইনভেন্টরি উপলভ্য নয়।",
   "Network segments": "নেটওয়ার্ক সেগমেন্টসমূহ",
   "Network segment": "নেটওয়ার্ক সেগমেন্ট",
   "All segments": "সব সেগমেন্ট",

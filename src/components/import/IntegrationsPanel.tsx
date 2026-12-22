@@ -35,6 +35,7 @@ import {
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Mono } from "@/components/shared/Mono";
 import { IntegrationIcon } from "@/components/import/IntegrationIcons";
+import { ProxmoxObservationsPanel } from "@/components/import/ProxmoxObservationsPanel";
 import { api } from "@/lib/api";
 import {
   initialIntegrationSelection,
@@ -1691,6 +1692,9 @@ export function IntegrationsPanel() {
                         {connection.lastError}
                       </div>
                     )}
+                  {connection.provider === "proxmox" && (
+                    <ProxmoxObservationsPanel connection={connection} canEdit={canEdit} />
+                  )}
                   {syncOpen && (
                     <div className="space-y-3 border-t border-[var(--color-line)] pt-2">
                       <div className="space-y-1">

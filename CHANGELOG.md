@@ -6,6 +6,19 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+### Added
+
+- Link an existing Rackpad VM to a QEMU guest from Proxmox VE 9.3 or later.
+  Manual observation records the provider name and node separately from
+  Rackpad inventory, and preserves the last good data if the source changes
+  or the guest cannot be verified (#274).
+
+### Upgrade
+
+Schema 66 stores Proxmox observations with their connections and devices.
+Keep the pre-upgrade database or volume snapshot with the previous image for
+rollback.
+
 ## 1.10.0-dev.0
 
 ### Changed

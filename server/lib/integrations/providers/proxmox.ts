@@ -17,6 +17,13 @@ import {
   type IntegrationVirtualSwitchSpec,
 } from "../inventory.js";
 import type { IntegrationConnectionSecrets } from "../types.js";
+import {
+  isProxmoxIdentity,
+  isProxmoxRegistrationTime,
+  type ProxmoxGuestIdentity,
+  type ProxmoxGuestObservation,
+  type ProxmoxReviewReason,
+} from "../proxmox-observation-model.js";
 import type {
   SnmpCollectedDhcpScope,
   SnmpCollectedSubnet,
@@ -245,6 +252,72 @@ async function proxmoxGet(
   }
   const body = asRecord(parseIntegrationJson(response, TARGET_LABEL));
   return body.data ?? null;
+}
+
+type ObservationResult =
+  | { ok: true; guest: ProxmoxGuestObservation }
+  | { ok: false; reason: ProxmoxReviewReason };
+
+async function readObservationSource(connection: IntegrationConnectionSecrets) {
+  const rows = asArray(await proxmoxGet(connection, "/cluster/status")).map(asRecord);
+  const clusters = rows.filter((row) => row.type === "cluster");
+  const nodes = rows.filter((row) => row.type === "node");
+  const source = clusters.length === 1 && (clusters[0].quorate === 1 || clusters[0].quorate === true)
+    ? clusters[0]
+    : clusters.length === 0 && nodes.length === 1 ? nodes[0] : undefined;
+  const sourceId = source?.["cluster-id"];
+  if (!isProxmoxIdentity(sourceId)) return null;
+  return {
+    sourceId,
+    onlineNodes: new Set(nodes.filter((node) => node.online === 1 || node.online === true)
+      .map((node) => node.name)),
+  };
+}
+
+export async function collectProxmoxGuestObservation(
+  connection: IntegrationConnectionSecrets,
+  vmid: number,
+  expected?: ProxmoxGuestIdentity,
+): Promise<ObservationResult> {
+  try {
+    const source = await readObservationSource(connection);
+    if (!source) return { ok: false, reason: "incomplete" };
+    if (expected && expected.sourceId !== source.sourceId) return { ok: false, reason: "source-changed" };
+
+    const inventory = await proxmoxGet(connection, "/cluster/resources", { type: "vm" });
+    if (!Array.isArray(inventory)) return { ok: false, reason: "incomplete" };
+    const finalSource = await readObservationSource(connection);
+    if (!finalSource) return { ok: false, reason: "incomplete" };
+    if (finalSource.sourceId !== source.sourceId) return { ok: false, reason: "source-changed" };
+
+    const rows = inventory.map(asRecord);
+    const matches = rows.filter((row) => row.vmid === vmid);
+    if (matches.length === 0) return { ok: false, reason: "guest-missing" };
+    if (matches.length !== 1) return { ok: false, reason: "guest-changed" };
+    const [guest] = matches;
+    if (guest.type !== "qemu" || guest.template === 1 || guest.template === true) {
+      return { ok: false, reason: "guest-changed" };
+    }
+    const guestName = typeof guest.name === "string" ? guest.name.trim() : "";
+    const node = typeof guest.node === "string" ? guest.node.trim() : "";
+    const guestUid = guest.uid;
+    const registrationTime = guest.rtime;
+    const nodeScope = connectionScopeRefs(connection).map((ref) => ref.trim().toLowerCase());
+    if (!isProxmoxIdentity(guestUid) || !isProxmoxRegistrationTime(registrationTime) ||
+        !guestName || guestName.length > 160 || !node || node.length > 120 ||
+        !source.onlineNodes.has(node) || !finalSource.onlineNodes.has(node) ||
+        (nodeScope.length > 0 && !nodeScope.includes(node.toLowerCase()))) {
+      return { ok: false, reason: "incomplete" };
+    }
+    if (rows.some((row) => row !== guest && row.uid === guestUid) ||
+        (expected && (expected.guestUid !== guestUid || expected.registrationTime !== registrationTime))) {
+      return { ok: false, reason: "guest-changed" };
+    }
+    return { ok: true, guest: { vmid, sourceId: source.sourceId, guestUid, registrationTime, guestName, node } };
+  } catch (error) {
+    if (error instanceof ValidationError) return { ok: false, reason: "unavailable" };
+    throw error;
+  }
 }
 
 async function tryProxmoxGet(

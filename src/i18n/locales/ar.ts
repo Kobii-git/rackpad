@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const ar = {
+  "Proxmox observations": "عمليات رصد Proxmox",
+  "Proxmox VMID": "VMID للجهاز الافتراضي في Proxmox",
+  "No linked Proxmox guests.": "لا توجد أجهزة افتراضية مرتبطة في Proxmox.",
+  "Last successful collection": "آخر جمع ناجح",
+  "The Proxmox source changed.": "تغيّر مصدر Proxmox.",
+  "The Proxmox guest identity changed or is ambiguous.": "تغيّرت هوية الجهاز الافتراضي في Proxmox أو تعذر تحديدها.",
+  "The guest is missing from the Proxmox inventory.": "الجهاز الافتراضي غير موجود في مخزون Proxmox.",
+  "Proxmox did not return a complete observation for this guest.": "لم يُرجع Proxmox بيانات رصد كاملة لهذا الجهاز الافتراضي.",
+  "Proxmox inventory is unavailable.": "مخزون Proxmox غير متاح.",
   "Network segments": "مقاطع الشبكة",
   "Network segment": "مقطع الشبكة",
   "All segments": "كل المقاطع",

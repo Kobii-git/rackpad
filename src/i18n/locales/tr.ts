@@ -1,6 +1,15 @@
 import type { TranslationMap } from "../base";
 
 export const tr = {
+  "Proxmox observations": "Proxmox gözlemleri",
+  "Proxmox VMID": "Proxmox konuğunun VMID değeri",
+  "No linked Proxmox guests.": "Bağlı Proxmox konuğu yok.",
+  "Last successful collection": "Son başarılı veri toplama",
+  "The Proxmox source changed.": "Proxmox kaynağı değişti.",
+  "The Proxmox guest identity changed or is ambiguous.": "Proxmox konuk kimliği değişti veya belirsiz.",
+  "The guest is missing from the Proxmox inventory.": "Konuk Proxmox envanterinde bulunamadı.",
+  "Proxmox did not return a complete observation for this guest.": "Proxmox bu konuk için eksiksiz gözlem verisi döndürmedi.",
+  "Proxmox inventory is unavailable.": "Proxmox envanteri kullanılamıyor.",
   "Network segments": "Ağ segmentleri",
   "Network segment": "Ağ segmenti",
   "All segments": "Tüm segmentler",
