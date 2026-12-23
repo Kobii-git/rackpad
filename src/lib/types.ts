@@ -624,6 +624,24 @@ export interface IntegrationScope {
 
 export type IntegrationAutoSyncMode = "merge" | "skip";
 
+export interface ProxmoxGuestObservation {
+  vmid: number;
+  sourceId: string;
+  guestUid: string;
+  registrationTime: number;
+  guestName: string;
+  node: string;
+}
+
+export interface ProxmoxObservation extends ProxmoxGuestObservation {
+  id: ID;
+  connectionId: ID;
+  labId: ID;
+  deviceId: ID;
+  collectedAt: string;
+  reviewReason: "source-changed" | "guest-changed" | "guest-missing" | "incomplete" | "unavailable" | null;
+}
+
 export interface IntegrationConnection {
   options?: {allowUnencrypted?:boolean};
   id: string;
@@ -869,6 +887,14 @@ export interface ReferenceImage {
   updatedAt: string;
 }
 
+export interface DocumentationAttachment {
+  id: ID;
+  documentationPageId: ID;
+  fileName: string;
+  byteLength: number;
+  createdAt: string;
+}
+
 export interface DocumentationPage {
   id: ID;
   labId: ID;
@@ -1056,10 +1082,18 @@ export interface DockerImportSource {
   updatedAt: string;
 }
 
+export interface NetworkSegment {
+  id: ID;
+  labId: ID;
+  name: string;
+}
+
 export interface Vlan {
   id: ID;
   labId: ID;
   vlanId: number;
+  segmentId?: ID | null;
+  segmentName?: string | null;
   name: string;
   description?: string;
   color?: string;

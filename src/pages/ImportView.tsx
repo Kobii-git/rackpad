@@ -630,7 +630,7 @@ export default function ImportView() {
 
   const vlanByNumber = useMemo(() => {
     return vlans.reduce<Record<number, Vlan>>((acc, vlan) => {
-      acc[vlan.vlanId] = vlan;
+      if (!vlan.segmentId) acc[vlan.vlanId] = vlan;
       return acc;
     }, {});
   }, [vlans]);
@@ -801,6 +801,7 @@ export default function ImportView() {
         }
       }
 
+      const namedVlanIds = new Set(vlans.filter((vlan) => vlan.segmentId).map((vlan) => vlan.id));
       const vlanMap = await ensureVlans({
         enabled: options.vlans,
         drafts: vmDrafts.filter((draft) => draft.include),
@@ -839,6 +840,7 @@ export default function ImportView() {
                 device,
                 currentPorts: localPortsByDeviceId[device.id] ?? [],
                 vlanMap,
+                namedVlanIds,
                 switchMap,
                 log,
               }).then((nextPorts) => {
@@ -2297,6 +2299,7 @@ async function upsertVmPorts({
   device,
   currentPorts,
   vlanMap,
+  namedVlanIds,
   switchMap,
   log,
 }: {
@@ -2304,6 +2307,7 @@ async function upsertVmPorts({
   device: Device;
   currentPorts: Port[];
   vlanMap: Record<number, Vlan>;
+  namedVlanIds: ReadonlySet<string>;
   switchMap: Record<string, VirtualSwitch>;
   log: string[];
 }) {
@@ -2316,6 +2320,10 @@ async function upsertVmPorts({
       (port) => port.name.trim().toLowerCase() === name.toLowerCase(),
     );
     const vlan = portVlanConfig(adapter, vlanMap);
+    const preserveVlan = existing && [
+      existing.vlanId, ...(existing.allowedVlanIds ?? []),
+    ].some((id) => id != null && namedVlanIds.has(id));
+    const vlanChanges = { mode: vlan.mode, vlanId: vlan.nativeVlanId, allowedVlanIds: vlan.allowedVlanIds };
     const virtualSwitch = adapter.switchName
       ? switchMap[adapter.switchName.toLowerCase()]
       : undefined;
@@ -2327,9 +2335,6 @@ async function upsertVmPorts({
       ...(adapter.macAddress?.trim() ? { macAddress: adapter.macAddress.trim() } : {}),
       linkState:
         adapter.connected === false ? ("down" as const) : ("up" as const),
-      mode: vlan.mode,
-      vlanId: vlan.nativeVlanId,
-      allowedVlanIds: vlan.allowedVlanIds,
       virtualSwitchId: virtualSwitch?.id ?? null,
       description: [
         adapter.switchName ? `Switch: ${adapter.switchName}` : "",
@@ -2342,7 +2347,7 @@ async function upsertVmPorts({
     };
 
     if (existing) {
-      const updated = await updatePort(existing.id, changes);
+      const updated = await updatePort(existing.id, preserveVlan ? changes : { ...changes, ...vlanChanges });
       if (updated) {
         nextPorts.splice(nextPorts.indexOf(existing), 1, updated);
         log.push(`Updated virtual port ${device.hostname}:${updated.name}.`);
@@ -2352,6 +2357,7 @@ async function upsertVmPorts({
         deviceId: device.id,
         position: nextPortPosition(nextPorts),
         ...changes,
+        ...vlanChanges,
       });
       nextPorts.push(created);
       log.push(`Created virtual port ${device.hostname}:${created.name}.`);

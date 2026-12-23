@@ -1662,6 +1662,76 @@ const SCHEMA_MIGRATIONS = [
       CREATE INDEX idx_ip_discovery_exclusions ON ipAssignments(subnetId) WHERE skipDiscovery = 1;
     `,
   },
+  {
+    version: 64,
+    sql: `
+      CREATE TABLE documentationAttachments (
+        id TEXT PRIMARY KEY,
+        documentationPageId TEXT NOT NULL REFERENCES documentationPages(id) ON DELETE CASCADE,
+        fileName TEXT NOT NULL CHECK(length(fileName) BETWEEN 1 AND 180),
+        dataBase64 TEXT NOT NULL CHECK(length(dataBase64) BETWEEN 1 AND 8388608),
+        byteLength INTEGER NOT NULL CHECK(typeof(byteLength) = 'integer' AND byteLength BETWEEN 1 AND 6291456),
+        createdAt TEXT NOT NULL
+      );
+      CREATE INDEX idx_documentationAttachments_page ON documentationAttachments(documentationPageId);
+    `,
+  },
+  {
+    version: 65,
+    sql: `
+      CREATE TABLE networkSegments (
+        id TEXT PRIMARY KEY,
+        labId TEXT NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
+        name TEXT NOT NULL COLLATE NOCASE CHECK(length(trim(name)) BETWEEN 1 AND 120),
+        UNIQUE(labId, name)
+      );
+      ALTER TABLE vlans ADD COLUMN segmentId TEXT REFERENCES networkSegments(id);
+      DROP INDEX idx_vlans_lab_vlanId;
+      CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId) WHERE segmentId IS NULL;
+      CREATE UNIQUE INDEX idx_vlans_segment_vlanId ON vlans(segmentId, vlanId) WHERE segmentId IS NOT NULL;
+      CREATE TRIGGER vlan_segment_insert BEFORE INSERT ON vlans
+        WHEN NEW.segmentId IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM networkSegments WHERE id = NEW.segmentId AND labId = NEW.labId
+        ) BEGIN SELECT RAISE(ABORT, 'VLAN segment must belong to its lab.'); END;
+      CREATE TRIGGER vlan_segment_update BEFORE UPDATE OF segmentId, labId ON vlans
+        WHEN NEW.segmentId IS NOT NULL AND NOT EXISTS (
+          SELECT 1 FROM networkSegments WHERE id = NEW.segmentId AND labId = NEW.labId
+        ) BEGIN SELECT RAISE(ABORT, 'VLAN segment must belong to its lab.'); END;
+    `,
+  },
+  {
+    version: 66,
+    sql: `
+      CREATE TABLE proxmoxObservations (
+        id TEXT PRIMARY KEY,
+        connectionId TEXT NOT NULL REFERENCES integrationConnections(id) ON DELETE CASCADE,
+        labId TEXT NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
+        deviceId TEXT NOT NULL UNIQUE REFERENCES devices(id) ON DELETE CASCADE,
+        sourceId TEXT NOT NULL CHECK(length(sourceId) = 20 AND sourceId NOT GLOB '*[^a-z0-9]*'),
+        guestUid TEXT NOT NULL CHECK(length(guestUid) = 20 AND guestUid NOT GLOB '*[^a-z0-9]*'),
+        registrationTime INTEGER NOT NULL
+          CHECK(typeof(registrationTime) = 'integer' AND registrationTime BETWEEN 1 AND 9007199254740991),
+        vmid INTEGER NOT NULL CHECK(typeof(vmid) = 'integer' AND vmid BETWEEN 100 AND 999999999),
+        guestName TEXT NOT NULL CHECK(length(trim(guestName)) BETWEEN 1 AND 160),
+        node TEXT NOT NULL CHECK(length(trim(node)) BETWEEN 1 AND 120),
+        collectedAt TEXT NOT NULL,
+        reviewReason TEXT CHECK(reviewReason IN ('source-changed','guest-changed','guest-missing','incomplete','unavailable')),
+        UNIQUE(labId, sourceId, guestUid),
+        UNIQUE(labId, sourceId, vmid)
+      );
+      CREATE INDEX idx_proxmoxObservations_connection ON proxmoxObservations(connectionId);
+      CREATE TRIGGER proxmox_observation_scope BEFORE INSERT ON proxmoxObservations
+        WHEN NOT EXISTS (
+          SELECT 1 FROM integrationConnections WHERE id = NEW.connectionId
+            AND labId = NEW.labId AND provider = 'proxmox'
+        ) OR NOT EXISTS (
+          SELECT 1 FROM devices WHERE id = NEW.deviceId AND labId = NEW.labId AND deviceType = 'vm'
+        ) BEGIN SELECT RAISE(ABORT, 'Proxmox observation must reference a VM and Proxmox connection in its lab.'); END;
+      CREATE TRIGGER proxmox_observation_device_change AFTER UPDATE OF labId, deviceType ON devices
+        WHEN NEW.labId != OLD.labId OR NEW.deviceType != 'vm'
+        BEGIN DELETE FROM proxmoxObservations WHERE deviceId = NEW.id; END;
+    `,
+  },
 ] as const;
 
 const applySchema = db.transaction(() => {

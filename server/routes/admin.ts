@@ -1,3 +1,5 @@
+import { parseStoredProxmoxObservation } from "../lib/integrations/proxmox-observation-model.js";
+import { validateDocumentationPdf } from "../lib/documentation-pdf.js";
 import { parseIntegrationOptions } from "../lib/integrations/options.js";
 import { validateExternalHealthRows } from "../lib/integrations/external-health-validation.js";
 import { requireFreshExternalReadings } from "../lib/integrations/external-health.js";
@@ -46,6 +48,7 @@ import {
   optionalBoolean,
   optionalInteger,
   optionalString,
+  requiredString,
   ValidationError,
 } from "../lib/validation.js";
 import { cidrContainsHostIp, cidrOverlaps, ipToInt } from "../lib/ip-cidr.js";
@@ -240,6 +243,7 @@ const exportBackupSnapshot = db.transaction(
             "SELECT * FROM storagePoolDrives ORDER BY poolId, createdAt, driveId",
           )
           .all(),
+        networkSegments: db.prepare("SELECT * FROM networkSegments ORDER BY labId, name, id").all(),
         vlans: db.prepare("SELECT * FROM vlans ORDER BY vlanId, id").all(),
         vlanRanges: db
           .prepare("SELECT * FROM vlanRanges ORDER BY startVlan, id")
@@ -292,6 +296,10 @@ const exportBackupSnapshot = db.transaction(
           .prepare(
             "SELECT * FROM documentationPages ORDER BY labId, updatedAt DESC, title, id",
           )
+          .all(),
+        proxmoxObservations: db.prepare("SELECT * FROM proxmoxObservations ORDER BY labId, connectionId, vmid").all(),
+        documentationAttachments: db
+          .prepare("SELECT * FROM documentationAttachments ORDER BY documentationPageId, createdAt, id")
           .all(),
         documentationDeviceLinks: db
           .prepare(
@@ -505,6 +513,7 @@ function validateBackupNetworkIntegrity(input: {
   labs: Record<string, unknown>[];
   rooms: Record<string, unknown>[];
   racks: Record<string, unknown>[];
+  networkSegments: Record<string, unknown>[];
   vlans: Record<string, unknown>[];
   vlanRanges: Record<string, unknown>[];
   subnets: Record<string, unknown>[];
@@ -571,12 +580,25 @@ function validateBackupNetworkIntegrity(input: {
   }
 
   const labIds = new Set(input.labs.map((row) => String(row.id ?? "")));
+  const segmentLabs = new Map<string, string>();
+  for (const row of input.networkSegments) {
+    const id = requiredString(row, "id", { maxLength: 80 });
+    const labId = requiredString(row, "labId", { maxLength: 80 });
+    requiredString(row, "name", { maxLength: 120 });
+    if (!labIds.has(labId) || segmentLabs.has(id)) {
+      invalid("Backup network segment has a missing lab or duplicate ID.", "networkSegment", id);
+    }
+    segmentLabs.set(id, labId);
+  }
   const vlansById = new Map<string, { id: string; labId: string }>();
   for (const row of input.vlans) {
     const id = entityId(row);
     const labId = String(row.labId ?? "");
     if (!labIds.has(labId)) {
       invalid("Backup VLAN references a missing lab.", "vlan", id);
+    }
+    if (row.segmentId != null && (typeof row.segmentId !== "string" || segmentLabs.get(row.segmentId) !== labId)) {
+      invalid("Backup VLAN references a missing network segment or one in a different lab.", "vlan", id);
     }
     vlansById.set(id, { id, labId });
   }
@@ -1266,6 +1288,7 @@ const restoreBackupSnapshot = db.transaction(
 
     const legacySecurity = Number(snapshot.schemaVersion ?? 0) < 50;
     const data = asObject(snapshot.data);
+    const proxmoxObservations = normalizeArrayRecordArray(data.proxmoxObservations ?? [], "data.proxmoxObservations");
     const integrationRecordBindings = normalizeArrayRecordArray(data.integrationRecordBindings ?? [], "data.integrationRecordBindings");
     const integrationLatestReadings = normalizeArrayRecordArray(data.integrationLatestReadings ?? [], "data.integrationLatestReadings");
     const externalMonitorMappings = normalizeArrayRecordArray(data.externalMonitorMappings ?? [], "data.externalMonitorMappings");
@@ -1325,6 +1348,7 @@ const restoreBackupSnapshot = db.transaction(
       data.storagePoolDrives ?? [],
       "data.storagePoolDrives",
     );
+    const networkSegments = normalizeArrayRecordArray(data.networkSegments ?? [], "data.networkSegments");
     const vlans = normalizeArrayRecordArray(data.vlans, "data.vlans");
     const vlanRanges = normalizeArrayRecordArray(
       data.vlanRanges,
@@ -1364,6 +1388,15 @@ const restoreBackupSnapshot = db.transaction(
       data.documentationPages ?? [],
       "data.documentationPages",
     );
+    const documentationAttachments = normalizeArrayRecordArray(
+      data.documentationAttachments ?? [],
+      "data.documentationAttachments",
+    ).map((row) => ({
+      id: requiredString(row, "id", { maxLength: 80 }),
+      documentationPageId: requiredString(row, "documentationPageId", { maxLength: 80 }),
+      createdAt: optionalString(row, "createdAt", { maxLength: 50 }),
+      ...validateDocumentationPdf(row),
+    }));
     const documentationDeviceLinks = normalizeArrayRecordArray(
       data.documentationDeviceLinks ?? [],
       "data.documentationDeviceLinks",
@@ -1457,6 +1490,7 @@ const restoreBackupSnapshot = db.transaction(
       labs,
       rooms,
       racks,
+      networkSegments,
       vlans,
       vlanRanges,
       subnets,
@@ -1699,10 +1733,12 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM roomFloorplanMarkers;
     DELETE FROM referenceImages;
     DELETE FROM deviceImages;
+    DELETE FROM documentationAttachments;
     DELETE FROM documentationDeviceLinks;
     DELETE FROM documentationPages;
     DELETE FROM ipAssignments;
     DELETE FROM integrationSyncSchedules;
+    DELETE FROM proxmoxObservations;
     DELETE FROM integrationConnections;
     DELETE FROM snmpSyncSchedules;
     DELETE FROM discoveryScanSchedules;
@@ -1722,6 +1758,7 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM dhcpScopes;
     DELETE FROM subnets;
     DELETE FROM vlans;
+    DELETE FROM networkSegments;
     DELETE FROM vlanRanges;
     DELETE FROM portTemplates;
     DELETE FROM hardwareTemplateDefaults;
@@ -1812,8 +1849,9 @@ const restoreBackupSnapshot = db.transaction(
     INSERT INTO storagePoolDrives (poolId, driveId, createdAt)
     VALUES (?, ?, ?)
   `);
+    const insertNetworkSegment = db.prepare("INSERT INTO networkSegments (id, labId, name) VALUES (?, ?, ?)");
     const insertVlan = db.prepare(
-      "INSERT INTO vlans (id, labId, vlanId, name, description, color) VALUES (?, ?, ?, ?, ?, ?)",
+      "INSERT INTO vlans (id, labId, vlanId, name, description, color, segmentId) VALUES (?, ?, ?, ?, ?, ?, ?)",
     );
     const insertVlanRange = db.prepare(
       "INSERT INTO vlanRanges (id, labId, name, startVlan, endVlan, purpose, color) VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -2457,6 +2495,9 @@ const restoreBackupSnapshot = db.transaction(
         Number(row.membersShareHostIp ?? 0),
       );
     }
+    for (const row of networkSegments) {
+      insertNetworkSegment.run(row.id, row.labId, row.name);
+    }
     for (const row of vlans) {
       insertVlan.run(
         row.id,
@@ -2465,6 +2506,7 @@ const restoreBackupSnapshot = db.transaction(
         row.name,
         row.description ?? null,
         row.color ?? null,
+        row.segmentId ?? null,
       );
     }
     for (const row of vlanRanges) {
@@ -2807,6 +2849,16 @@ const restoreBackupSnapshot = db.transaction(
         row.updatedAt ?? row.createdAt ?? now,
       );
     }
+    const insertDocumentationAttachment = db.prepare(`
+      INSERT INTO documentationAttachments (id, documentationPageId, fileName, dataBase64, byteLength, createdAt)
+      VALUES (?, ?, ?, ?, ?, ?)
+    `);
+    for (const row of documentationAttachments) {
+      insertDocumentationAttachment.run(
+        row.id, row.documentationPageId, row.fileName, row.dataBase64,
+        row.byteLength, row.createdAt ?? new Date().toISOString(),
+      );
+    }
     for (const row of documentationDeviceLinks) {
       const now = new Date().toISOString();
       insertDocumentationDeviceLink.run(
@@ -3015,6 +3067,24 @@ const restoreBackupSnapshot = db.transaction(
     for (const row of integrationRecordBindings) db.prepare("INSERT INTO integrationRecordBindings(id,connectionId,providerRecordId,deviceId,sourceIdentity,updatedAt) VALUES(?,?,?,?,?,?)").run(row.id,row.connectionId,row.providerRecordId,row.deviceId,row.sourceIdentity,row.updatedAt);
     for (const row of integrationLatestReadings) db.prepare("INSERT INTO integrationLatestReadings(connectionId,providerRecordId,recordName,readingKey,label,value,unit,health,observedAt,collectedAt,collectionError) VALUES(?,?,?,?,?,?,?,?,?,?,?)").run(row.connectionId,row.providerRecordId,row.recordName,row.readingKey,row.label,typeof row.value === "string" ? row.value : JSON.stringify(row.value),row.unit ?? null,row.health,row.observedAt,row.collectedAt,row.collectionError ?? null);
     for (const row of externalMonitorMappings) db.prepare("INSERT INTO externalMonitorMappings(monitorId,bindingId,readingKey,alertOnDegraded) VALUES(?,?,?,?)").run(row.monitorId,row.bindingId ?? null,row.readingKey,Number(Boolean(row.alertOnDegraded)));
+    const insertProxmoxObservation = db.prepare(`
+      INSERT INTO proxmoxObservations (
+        id, connectionId, labId, deviceId, sourceId, guestUid, registrationTime,
+        vmid, guestName, node, collectedAt, reviewReason
+      ) VALUES (@id, @connectionId, @labId, @deviceId, @sourceId, @guestUid, @registrationTime,
+        @vmid, @guestName, @node, @collectedAt, @reviewReason)
+    `);
+    for (const row of proxmoxObservations) {
+      try {
+        insertProxmoxObservation.run(parseStoredProxmoxObservation(row));
+      } catch (error) {
+        if (!(error instanceof ValidationError) &&
+            !(error instanceof Error && "code" in error && String(error.code).startsWith("SQLITE_CONSTRAINT"))) {
+          throw error;
+        }
+        throw new ValidationError("Backup contains an invalid or duplicate Proxmox observation.", 422, "BACKUP_INTEGRITY_INVALID");
+      }
+    }
     validateStackIntegrity(db);
     const restoredAt = new Date().toISOString();
     const restoreAuditId = createId("a");
@@ -3046,6 +3116,8 @@ const restoreBackupSnapshot = db.transaction(
         snmpSyncSchedules: snmpSyncSchedules.length,
         documentationPages: documentationPages.length,
         documentationDeviceLinks: documentationDeviceLinks.length,
+        proxmoxObservations: proxmoxObservations.length,
+        documentationAttachments: documentationAttachments.length,
         deviceImages: deviceImages.length,
         referenceImages: referenceImages.length,
         roomFloorplans: roomFloorplans.length,
@@ -3064,6 +3136,7 @@ const restoreBackupSnapshot = db.transaction(
         wifiSsids: wifiSsids.length,
         wifiRadios: wifiRadios.length,
         wifiClientAssociations: wifiClientAssociations.length,
+        networkSegments: networkSegments.length,
         vlans: vlans.length,
         subnets: subnets.length,
         users: users.length,

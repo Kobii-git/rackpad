@@ -47,7 +47,7 @@ export function VlanRangeBar({
   }, [sorted]);
 
   const usedIds = useMemo(
-    () => new Set(vlans.map((vlan) => vlan.vlanId)),
+    () => new Set(vlans.filter((vlan) => !vlan.segmentId).map((vlan) => vlan.vlanId)),
     [vlans],
   );
 
@@ -73,7 +73,7 @@ export function VlanRangeBar({
           const width = widths[index];
           const inRangeUsed = vlans.filter(
             (vlan) =>
-              vlan.vlanId >= segment.start && vlan.vlanId <= segment.end,
+              !vlan.segmentId && vlan.vlanId >= segment.start && vlan.vlanId <= segment.end,
           ).length;
           const total = segment.end - segment.start + 1;
           const isSelected =

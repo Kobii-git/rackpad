@@ -1,4 +1,6 @@
+import { validateStoredProxmoxObservations } from "./integrations/proxmox-observation-model.js";
 import { validateStoredExternalHealth } from "./integrations/external-health-validation.js";
+import { validateDocumentationPdf } from "./documentation-pdf.js";
 import { validateStoredFloorplans } from "./floorplans.js";
 import { validatePublicReferenceRows } from "./public-references.js";
 import { parsePendingAlertState, PENDING_ALERT_FIELDS } from './notification-state.js';
@@ -249,6 +251,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "createdAt",
     "updatedAt",
   ],
+  documentationAttachments: ["id", "documentationPageId", "fileName", "dataBase64", "byteLength", "createdAt"],
   documentationDeviceLinks: [
     "id",
     "documentationPageId",
@@ -516,7 +519,12 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "purpose",
     "color",
   ],
-  vlans: ["id", "labId", "vlanId", "name", "description", "color"],
+  networkSegments: ["id", "labId", "name"],
+  proxmoxObservations: [
+    "id", "connectionId", "labId", "deviceId", "sourceId", "guestUid", "registrationTime",
+    "vmid", "guestName", "node", "collectedAt", "reviewReason",
+  ],
+  vlans: ["id", "labId", "vlanId", "name", "description", "color", "segmentId"],
   wifiAccessPoints: [
     "deviceId",
     "controllerId",
@@ -650,10 +658,27 @@ export function validateRackpadSqliteDatabase(
     }
   }
   if(schema.version < 62 && (database.prepare("PRAGMA table_info(integrationConnections)").all() as Array<{name:string}>).some(column=>column.name==="options")) throw new RackpadSqliteValidationError(`${label} has inconsistent legacy integration options.`);
+  if (schema.version < 64 && database.prepare("SELECT name FROM sqlite_master WHERE name = 'documentationAttachments' COLLATE NOCASE").get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy documentation attachment schema.`);
+  }
+  if (schema.version < 65 && (
+    database.prepare("SELECT name FROM sqlite_master WHERE name = 'networkSegments' COLLATE NOCASE").get() ||
+    database.prepare("SELECT 1 FROM pragma_table_info('vlans') WHERE name = 'segmentId' COLLATE NOCASE").get()
+  )) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy network segment schema.`);
+  }
+  if (schema.version < 66 && database.prepare(
+    "SELECT name FROM sqlite_master WHERE name = 'proxmoxObservations' COLLATE NOCASE",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Proxmox observation schema.`);
+  }
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
   )) {
+    if (schema.version < 64 && table === "documentationAttachments") continue;
+    if (schema.version < 65 && table === "networkSegments") continue;
+    if (schema.version < 66 && table === "proxmoxObservations") continue;
     if (schema.version < 61 && ["integrationRecordBindings","integrationLatestReadings","externalMonitorMappings"].includes(table)) continue;
     if (schema.version < 60 && (table === "roomFloorplans" || table === "roomFloorplanMarkers")) continue;
     if (schema.version === 50 && (table === "deviceStackMembers" || table === "deviceStackMemberMacs")) continue;
@@ -671,6 +696,7 @@ export function validateRackpadSqliteDatabase(
       continue;
     }
     for (const column of requiredColumns) {
+      if (schema.version < 65 && table === "vlans" && column === "segmentId") continue;
       if (schema.version < 63 && ((table === "ports" && column === "mtu") ||
           (table === "ipAssignments" && column === "skipDiscovery"))) continue;
       if (schema.version < 62 && table === "integrationConnections" && column === "options") continue;
@@ -693,6 +719,34 @@ export function validateRackpadSqliteDatabase(
     );
   }
 
+  if (schema.version >= 66) {
+    try {
+      validateStoredProxmoxObservations(database);
+    } catch {
+      throw new RackpadSqliteValidationError(`${label} contains invalid Proxmox observations.`);
+    }
+  }
+
+  if (schema.version >= 65 && database.prepare(`
+    SELECT 1 FROM vlans LEFT JOIN networkSegments ON networkSegments.id = vlans.segmentId
+    WHERE vlans.segmentId IS NOT NULL AND (networkSegments.id IS NULL OR vlans.labId != networkSegments.labId)
+    LIMIT 1
+  `).get()) {
+    throw new RackpadSqliteValidationError(`${label} contains VLANs in a network segment outside their lab.`);
+  }
+
+  if (schema.version >= 64) {
+    try {
+      const attachments = database.prepare("SELECT fileName, dataBase64, byteLength FROM documentationAttachments");
+      for (const row of attachments.iterate() as Iterable<Record<string, unknown>>) {
+        if (validateDocumentationPdf(row).byteLength !== row.byteLength) {
+          throw new Error("PDF size mismatch.");
+        }
+      }
+    } catch {
+      throw new RackpadSqliteValidationError(`${label} contains invalid documentation attachments.`);
+    }
+  }
   if (schema.version >= 61) {
     try { validateStoredExternalHealth(database); } catch { throw new RackpadSqliteValidationError(`${label} contains invalid external health data.`); }
   }

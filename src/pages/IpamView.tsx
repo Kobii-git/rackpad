@@ -43,7 +43,7 @@ import type {
 } from "@/lib/types";
 import { Hash, Network, Plus, Save, Trash2 } from "lucide-react";
 import { cidrSize } from "@/lib/utils";
-import { formatDeviceMac } from "@/lib/network-labels";
+import { formatVlanLabel, formatDeviceMac } from "@/lib/network-labels";
 import { localizedDeviceTypeIdLabel } from "@/lib/device-types";
 
 const ASSIGNMENT_HEADING_KEYS: Record<
@@ -1067,7 +1067,7 @@ function SubnetEditor({
               <option value="">{t("Unassigned")}</option>
               {vlans.map((vlan) => (
                 <option key={vlan.id} value={vlan.id}>
-                  {vlan.vlanId} - {vlan.name}
+                  {formatVlanLabel(vlan)}
                 </option>
               ))}
             </Select>

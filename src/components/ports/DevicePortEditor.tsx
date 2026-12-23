@@ -1,3 +1,4 @@
+import { formatVlanLabel } from "@/lib/network-labels";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { useI18n } from "@/i18n";
@@ -30,7 +31,7 @@ import { deviceTypeBase } from "@/lib/device-types";
 
 function formatVlanReference(vlanId: string, vlansById: Record<string, Vlan>) {
   const vlan = vlansById[vlanId];
-  return vlan ? `${vlan.vlanId} - ${vlan.name}` : vlanId;
+  return vlan ? formatVlanLabel(vlan) : vlanId;
 }
 
 const LINK_STATES: Port["linkState"][] = ["up", "down", "disabled", "unknown"];
@@ -482,7 +483,7 @@ export function DevicePortEditor({
                   </option>
                   {vlans.map((vlan) => (
                     <option key={vlan.id} value={vlan.id}>
-                      {vlan.vlanId} - {vlan.name}
+                      {formatVlanLabel(vlan)}
                     </option>
                   ))}
                 </Select>
@@ -515,7 +516,7 @@ export function DevicePortEditor({
                       .filter((vlan) => !form.allowedVlanIds.includes(vlan.id))
                       .map((vlan) => (
                         <option key={vlan.id} value={vlan.id}>
-                          {vlan.vlanId} - {vlan.name}
+                          {formatVlanLabel(vlan)}
                         </option>
                       ))}
                   </Select>

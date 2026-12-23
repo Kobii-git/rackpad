@@ -24,6 +24,7 @@ import {
 } from "@/components/ui/Card";
 import { Input } from "@/components/ui/Input";
 import { MarkdownPreview } from "@/components/shared/MarkdownPreview";
+import { DocumentationAttachments } from "@/components/shared/DocumentationAttachments";
 import { Mono } from "@/components/shared/Mono";
 import {
   canEditInventory,
@@ -458,6 +459,11 @@ export default function DocumentationView() {
                         </div>
                       </div>
                     )}
+                    <DocumentationAttachments
+                      key={selectedPage.id}
+                      pageId={selectedPage.id}
+                      canEdit={canEdit}
+                    />
                     <textarea
                       ref={editorRef}
                       aria-label={t("Markdown")}

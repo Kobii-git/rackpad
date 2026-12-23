@@ -1,4 +1,12 @@
-import type { Device } from "./types";
+import type { Device, Vlan } from "./types";
+
+export function formatSegmentedName(name: string, segmentName?: string | null) {
+  return segmentName ? `${name} (${segmentName})` : name;
+}
+
+export function formatVlanLabel(vlan: Vlan, separator = " - ") {
+  return formatSegmentedName(`${vlan.vlanId}${separator}${vlan.name}`, vlan.segmentName);
+}
 
 export function formatDeviceAddress(
   device: Pick<Device, "managementIp" | "macAddress">,

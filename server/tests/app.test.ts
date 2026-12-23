@@ -39,7 +39,7 @@ const {
   resetNativeBackupSchedulerStateForTests,
   runNativeBackupScheduleTick,
 } = await import("../lib/native-backup.js");
-const { CURRENT_RACKPAD_SCHEMA_COLUMNS } =
+const { CURRENT_RACKPAD_SCHEMA_COLUMNS, validateRackpadSqliteDatabase } =
   await import("../lib/native-backup-validation.js");
 const { BUILT_IN_HARDWARE_TEMPLATES } =
   await import("../lib/physical-layout.js");
@@ -1825,6 +1825,184 @@ test("unmanaged status validates across device mutations, survives monitoring, a
     ).status,
     "unmanaged",
   );
+});
+
+test("network segments scope VLAN numbers and permissions while preserving lab-wide CIDRs", async () => {
+  const headers = { authorization: `Bearer ${await bootstrapAdmin()}` };
+  const segmentsUrl = "/api/network-segments";
+  const labId = "lab_home";
+  async function post(url: string, payload: Record<string, unknown>, status = 201) {
+    const response = await app.inject({ method: "POST", url, headers, payload });
+    assert.equal(response.statusCode, status, response.body);
+    return readJson(response);
+  }
+  const west = await post(segmentsUrl, { labId, name: "West wing" });
+  const east = await post(segmentsUrl, { labId, name: "East wing" });
+  await post(segmentsUrl, { labId, name: "EAST WING" }, 409);
+  const otherLab = await post("/api/labs", { name: "Remote lab" });
+  const otherSegment = await post(segmentsUrl, { labId: otherLab.id, name: "East wing" });
+
+  const vlan = { labId, vlanId: 240, name: "Access" };
+  const oldVlan = await post("/api/vlans", { ...vlan, id: "segments" });
+  const oldVlanRead = await app.inject({ method: "GET", url: "/api/vlans/segments", headers });
+  assert.equal(readJson(oldVlanRead).id, oldVlan.id);
+  assert.equal(oldVlan.segmentId, null);
+  const westVlan = await post("/api/vlans", { ...vlan, segmentId: west.id });
+  assert.equal(westVlan.segmentName, west.name);
+  await post("/api/vlans", { ...vlan, segmentId: west.id }, 409);
+  await post("/api/vlans", vlan, 409);
+  await post("/api/vlans", { ...vlan, segmentId: otherSegment.id }, 400);
+
+  const taggedNetwork = { labId, vlan: { vlanId: 240, name: "Access", segmentId: east.id },
+    subnet: { name: "East subnet", cidr: "10.240.0.0/24" } };
+  const eastNetwork = await post("/api/networks", taggedNetwork);
+  assert.equal(eastNetwork.vlan.segmentName, east.name);
+  const overlap = await app.inject({ method: "POST", url: "/api/networks", headers,
+    payload: { ...taggedNetwork, vlan: { ...taggedNetwork.vlan, vlanId: 241, segmentId: west.id },
+      subnet: { ...taggedNetwork.subnet, cidr: "10.240.0.128/25" } } });
+  assert.equal(overlap.statusCode, 409, overlap.body);
+  assert.equal(db.prepare("SELECT 1 FROM vlans WHERE vlanId = 241").get(), undefined);
+
+  const rejectedMove = await app.inject({ method: "PATCH", url: `/api/vlans/${westVlan.id}`, headers,
+    payload: { segmentId: null } });
+  assert.equal(rejectedMove.statusCode, 409);
+  const rejectedDelete = await app.inject({ method: "DELETE", url: `${segmentsUrl}/${east.id}`, headers });
+  assert.equal(rejectedDelete.statusCode, 409);
+  const renamed = await app.inject({ method: "PATCH", url: `${segmentsUrl}/${east.id}`, headers, payload: { name: "East core" } });
+  assert.equal(renamed.statusCode, 200, renamed.body);
+
+  await post("/api/users", { username: "segment-reader", displayName: "Segment Reader",
+    password: "super-secret-1", role: "viewer", labAccess: [{ labId, role: "viewer" }] });
+  const login = await post("/api/auth/login", { username: "segment-reader", password: "super-secret-1" }, 200);
+  const reader = { authorization: `Bearer ${login.token}` };
+  const visible = await app.inject({ method: "GET", url: segmentsUrl, headers: reader });
+  assert.equal(visible.statusCode, 200);
+  assert.deepEqual(readJson(visible).map((segment: { id: string }) => segment.id), [east.id, west.id]);
+  const hidden = await app.inject({ method: "GET", url: `${segmentsUrl}?labId=${otherLab.id}`, headers: reader });
+  assert.equal(hidden.statusCode, 403);
+  const forbidden = await app.inject({ method: "PATCH", url: `${segmentsUrl}/${west.id}`, headers: reader,
+    payload: { name: "Forbidden" } });
+  assert.equal(forbidden.statusCode, 403);
+
+  const snapshot = readJson(await app.inject({ method: "GET", url: "/api/admin/export", headers }));
+  const invalid = structuredClone(snapshot);
+  invalid.data.vlans.find((entry: { id: string }) => entry.id === westVlan.id).segmentId = otherSegment.id;
+  await post("/api/admin/restore", invalid, 422);
+  assert.equal(db.prepare("SELECT segmentId FROM vlans WHERE id = ?").pluck().get(westVlan.id), west.id);
+  await post("/api/admin/restore", snapshot, 200);
+  assert.equal(db.prepare("SELECT segmentId FROM vlans WHERE id = ?").pluck().get(eastNetwork.vlan.id), east.id);
+  assert.equal(db.prepare("SELECT vlanId FROM subnets WHERE id = ?").pluck().get(eastNetwork.subnet.id), eastNetwork.vlan.id);
+  assert.equal(db.prepare("SELECT segmentId FROM vlans WHERE id = ?").pluck().get(oldVlan.id), null);
+  validateRackpadSqliteDatabase(db, "Restored network segments");
+
+  const legacy = structuredClone(snapshot);
+  legacy.schemaVersion = 64;
+  delete legacy.data.networkSegments;
+  legacy.data.vlans = legacy.data.vlans.filter((entry: { segmentId: string | null }) => !entry.segmentId);
+  for (const entry of legacy.data.vlans) delete entry.segmentId;
+  legacy.data.subnets = legacy.data.subnets.filter((entry: { id: string }) => entry.id !== eastNetwork.subnet.id);
+  const rotated = await post("/api/auth/login", { username: "admin", password: "super-secret-1" }, 200);
+  headers.authorization = `Bearer ${rotated.token}`;
+  await post("/api/admin/restore", legacy, 200);
+  assert.equal(db.prepare("SELECT COUNT(*) FROM networkSegments").pluck().get(), 0);
+  assert.equal(db.prepare("SELECT segmentId FROM vlans WHERE id = ?").pluck().get(oldVlan.id), null);
+});
+
+test("documentation PDFs obey lab access and survive an atomic logical backup and restore", async () => {
+  const admin = { authorization: `Bearer ${await bootstrapAdmin()}` };
+  const post = async (url: string, payload: Record<string, unknown>) => {
+    const res = await app.inject({ method: "POST", url, headers: admin, payload });
+    assert.equal(res.statusCode, 201, res.body);
+    return readJson(res);
+  };
+  const signIn = async (username: string) => {
+    const res = await app.inject({ method: "POST", url: "/api/auth/login",
+      payload: { username, password: "super-secret-1" } });
+    assert.equal(res.statusCode, 200, res.body);
+    return { authorization: `Bearer ${readJson(res).token}` };
+  };
+  const page = await post("/api/documentation", { labId: "lab_home", title: "Device manual" });
+  const unrelated = await post("/api/documentation", { labId: "lab_home", title: "Another page" });
+  const viewer = await post("/api/users", {
+    username: "pdf-viewer", displayName: "PDF viewer", password: "super-secret-1",
+    role: "viewer", labAccess: [{ labId: "lab_home", role: "viewer" }],
+  });
+  assert.ok(viewer.id);
+  const otherLab = await post("/api/labs", { name: "Another lab" });
+  await post("/api/users", {
+    username: "pdf-outside", displayName: "Outside lab", password: "super-secret-1",
+    role: "viewer", labAccess: [{ labId: otherLab.id, role: "viewer" }],
+  });
+  const labReader = await signIn("pdf-viewer");
+  const outsideReader = await signIn("pdf-outside");
+  const url = `/api/documentation/${page.id}/attachments`;
+  const bytes = Buffer.from("%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n");
+  const payload = { fileName: "Manuel été.pdf", dataBase64: bytes.toString("base64") };
+
+  const invalid = await app.inject({ method: "POST", url, headers: admin,
+    payload: { ...payload, dataBase64: Buffer.from("plain text").toString("base64") } });
+  assert.equal(invalid.statusCode, 422);
+  const badName = await app.inject({ method: "POST", url, headers: admin,
+    payload: { ...payload, fileName: "manual\r\n.pdf" } });
+  assert.equal(badName.statusCode, 422);
+  const oversized = await app.inject({ method: "POST", url, headers: admin,
+    payload: { ...payload, dataBase64: "A".repeat(8 * 1024 * 1024 + 4) } });
+  assert.equal(oversized.statusCode, 400);
+  const forbiddenUpload = await app.inject({ method: "POST", url, headers: labReader, payload });
+  assert.equal(forbiddenUpload.statusCode, 403);
+
+  const created = await post(url, payload);
+  assert.deepEqual(Object.keys(created).sort(), ["byteLength", "createdAt", "documentationPageId", "fileName", "id"]);
+  assert.equal(created.byteLength, bytes.length);
+  const attachmentUrl = `${url}/${created.id}`;
+  const downloadUrl = `${attachmentUrl}/download`;
+  const listed = await app.inject({ method: "GET", url, headers: labReader });
+  assert.equal(listed.statusCode, 200);
+  assert.deepEqual(readJson(listed), [created]);
+  const forbiddenRead = await app.inject({ method: "GET", url: downloadUrl, headers: outsideReader });
+  assert.equal(forbiddenRead.statusCode, 403);
+  const wrongPage = await app.inject({ method: "GET",
+    url: `/api/documentation/${unrelated.id}/attachments/${created.id}/download`, headers: admin });
+  assert.equal(wrongPage.statusCode, 404);
+  const forbiddenDelete = await app.inject({ method: "DELETE", url: attachmentUrl, headers: labReader });
+  assert.equal(forbiddenDelete.statusCode, 403);
+  const download = await app.inject({ method: "GET", url: downloadUrl, headers: labReader });
+  assert.equal(download.statusCode, 200);
+  assert.deepEqual(download.rawPayload, bytes);
+  assert.equal(download.headers["content-type"], "application/pdf");
+  assert.match(String(download.headers["content-disposition"]), /^attachment;.*filename\*=UTF-8''Manuel%20%C3%A9t%C3%A9\.pdf$/);
+  assert.equal(download.headers["cache-control"], "no-store");
+  assert.equal(download.headers["x-content-type-options"], "nosniff");
+
+  const exported = await app.inject({ method: "GET", url: "/api/admin/export", headers: admin });
+  assert.equal(exported.statusCode, 200);
+  const snapshot = readJson(exported);
+  assert.equal(snapshot.data.documentationAttachments[0].dataBase64, payload.dataBase64);
+  const invalidSnapshot = structuredClone(snapshot);
+  invalidSnapshot.data.documentationAttachments[0].documentationPageId = "missing-doc";
+  const rejected = await app.inject({ method: "POST", url: "/api/admin/restore", headers: admin, payload: invalidSnapshot });
+  assert.equal(rejected.statusCode, 422);
+  const afterRejectedRestore = await app.inject({ method: "GET", url: downloadUrl, headers: admin });
+  assert.deepEqual(afterRejectedRestore.rawPayload, bytes);
+
+  const restored = await app.inject({ method: "POST", url: "/api/admin/restore", headers: admin, payload: snapshot });
+  assert.equal(restored.statusCode, 200, restored.body);
+  const restoredAdmin = await signIn("admin");
+  const afterRestore = await app.inject({ method: "GET", url: downloadUrl, headers: restoredAdmin });
+  assert.deepEqual(afterRestore.rawPayload, bytes);
+  const deleted = await app.inject({ method: "DELETE", url: `/api/documentation/${page.id}`, headers: restoredAdmin });
+  assert.equal(deleted.statusCode, 204);
+  assert.equal(db.prepare("SELECT id FROM documentationAttachments WHERE id = ?").get(created.id), undefined);
+
+  const legacySnapshot = structuredClone(snapshot);
+  legacySnapshot.schemaVersion = 63;
+  delete legacySnapshot.data.documentationAttachments;
+  const restoredLegacy = await app.inject({ method: "POST", url: "/api/admin/restore", headers: restoredAdmin, payload: legacySnapshot });
+  assert.equal(restoredLegacy.statusCode, 200, restoredLegacy.body);
+  const legacyAdmin = await signIn("admin");
+  const legacyList = await app.inject({ method: "GET", url, headers: legacyAdmin });
+  assert.equal(legacyList.statusCode, 200);
+  assert.deepEqual(readJson(legacyList), []);
 });
 
 test("documentation pages and device images can be created", async () => {
@@ -10341,7 +10519,7 @@ test("Docker, monitor TLS, and duplicate MAC migrations default existing rows sa
     DROP INDEX idx_docker_import_sources_enabled;
     DROP INDEX idx_docker_import_sources_lab_id;
 
-    DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
+    DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
     DROP TABLE snmpSyncSchedules;
 
@@ -10482,7 +10660,7 @@ test("storage topology migration upgrades a version-34 database without changing
     DROP TABLE driveSlots;
     DROP TABLE storageDrives;
     DROP TABLE driveBayTemplates;
-    DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
+    DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
     DROP TABLE snmpSyncSchedules;
     ALTER TABLE dockerImportSources DROP COLUMN verifyTls;
@@ -10614,7 +10792,7 @@ test("integration migrations upgrade schema 35 and remap legacy mirror schedules
   initializeDatabase();
   const legacy = new Database(legacyPath);
   legacy.exec(`
-    DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
+    DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
     DROP TABLE snmpSyncSchedules;
     ALTER TABLE dockerImportSources DROP COLUMN verifyTls;
@@ -10722,7 +10900,7 @@ test("integration migrations upgrade schema 35 and remap legacy mirror schedules
     ALTER TABLE portLinks DROP COLUMN label;
     ALTER TABLE portLinks DROP COLUMN visible;
     ALTER TABLE portLinks DROP COLUMN routeWaypoints;
-    DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; ALTER TABLE integrationConnections DROP COLUMN healthPollingEnabled; ALTER TABLE integrationConnections DROP COLUMN healthIntervalSeconds; ALTER TABLE integrationConnections DROP COLUMN healthLastCheckedAt; ALTER TABLE integrationConnections DROP COLUMN healthLastError; DROP TRIGGER floorplan_background_revision; DROP TRIGGER floorplan_marker_insert; DROP TRIGGER floorplan_marker_update; DROP TRIGGER floorplan_marker_delete; DROP TRIGGER floorplan_device_room; DROP TRIGGER floorplan_rack_room; DROP TABLE roomFloorplanMarkers; DROP TABLE roomFloorplans; DROP TRIGGER device_reference_immutable; DROP TRIGGER cable_reference_immutable; DROP INDEX idx_devices_publicReference; DROP INDEX idx_portLinks_publicReference; ALTER TABLE devices DROP COLUMN publicReference; ALTER TABLE portLinks DROP COLUMN publicReference; ALTER TABLE auditLog DROP COLUMN labIds; DROP INDEX IF EXISTS idx_auditLog_entity; ALTER TABLE deviceMonitors DROP COLUMN lastAlertAttemptAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertKind; ALTER TABLE deviceServices DROP COLUMN transportProtocol; ALTER TABLE deviceServices DROP COLUMN networkPort; ALTER TABLE rooms DROP COLUMN headerColor; ALTER TABLE racks DROP COLUMN headerColor; ALTER TABLE devices DROP COLUMN labelPosition; DROP TRIGGER cable_guide_device_delete;
+    DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; ALTER TABLE integrationConnections DROP COLUMN healthPollingEnabled; ALTER TABLE integrationConnections DROP COLUMN healthIntervalSeconds; ALTER TABLE integrationConnections DROP COLUMN healthLastCheckedAt; ALTER TABLE integrationConnections DROP COLUMN healthLastError; DROP TRIGGER floorplan_background_revision; DROP TRIGGER floorplan_marker_insert; DROP TRIGGER floorplan_marker_update; DROP TRIGGER floorplan_marker_delete; DROP TRIGGER floorplan_device_room; DROP TRIGGER floorplan_rack_room; DROP TABLE roomFloorplanMarkers; DROP TABLE roomFloorplans; DROP TRIGGER device_reference_immutable; DROP TRIGGER cable_reference_immutable; DROP INDEX idx_devices_publicReference; DROP INDEX idx_portLinks_publicReference; ALTER TABLE devices DROP COLUMN publicReference; ALTER TABLE portLinks DROP COLUMN publicReference; ALTER TABLE auditLog DROP COLUMN labIds; DROP INDEX IF EXISTS idx_auditLog_entity; ALTER TABLE deviceMonitors DROP COLUMN lastAlertAttemptAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertKind; ALTER TABLE deviceServices DROP COLUMN transportProtocol; ALTER TABLE deviceServices DROP COLUMN networkPort; ALTER TABLE rooms DROP COLUMN headerColor; ALTER TABLE racks DROP COLUMN headerColor; ALTER TABLE devices DROP COLUMN labelPosition; DROP TRIGGER cable_guide_device_delete;
     DROP TRIGGER cable_guide_device_room;
     DROP TRIGGER cable_guide_rack_room;
     ALTER TABLE portLinks DROP COLUMN routeMode;

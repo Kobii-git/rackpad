@@ -28,8 +28,10 @@ documented behavior:
   process and normally one hardened container.
 - Rackpad Core owns the SQLite database and runs monitoring, discovery, SNMP,
   integration scheduling, alerting, and other background work in-process.
-- Current first-class integration providers include Proxmox VE, UniFi Network,
-  TP-Link Omada, OPNsense, and Dockhand.
+- Controller and inventory integrations include Proxmox VE, UniFi Network,
+  TP-Link Omada, OPNsense, and Dockhand. Uptime Kuma, Glances, PatchMon, NUT,
+  Redfish, and Home Assistant also provide scoped, read-only external health
+  and inventory where supported.
 - Manual integration pulls produce previews before applying changes.
 - Scheduled integration sync is opt-in and intentionally non-destructive.
 - The current provider contract is primarily based on connection testing,
@@ -37,12 +39,34 @@ documented behavior:
 - Rackpad already models labs, rooms, racks, devices, ports, cables, VLANs,
   networks, IPAM, compute, Wi-Fi, storage, monitoring, discovery, services,
   documentation, reports, users, alerts, and backups.
-- The existing HTTP API is primarily an internal SPA API authenticated with
-  human Bearer sessions. It is not yet a stable, versioned public API.
+- The application HTTP API primarily serves the SPA using user sessions.
+  The [scoped MCP surface](MCP.md) has personal tokens, read tools, and
+  separately reviewed proposals. A versioned machine ingestion API is planned.
 - Integration secrets are encrypted at rest, but the current key model does not
   provide transparent key rotation.
 - SQLite is appropriate for canonical inventory and operational state, but it
   should not become an unlimited time-series, flow-log, or packet database.
+
+### First read-only slice
+
+[Proxmox guest observations](PROXMOX_IMPORT.md#observe-a-linked-qemu-guest) use
+developer-documented Proxmox VE 9.3 identities to bind an existing Rackpad VM
+explicitly to a QEMU guest. The source ID, guest UID, registration time, and VMID
+must agree on collection. Provider name, node, and last collection time are
+separate from manual inventory. A failed collection preserves the binding and
+last good values and exposes a review reason. Storage is bounded to one latest
+observation per link. Both backup paths preserve it.
+
+The acceptance matrix covers link replay, rename, node move, VMID reuse,
+changed and partial sources, lab isolation, and recovery. Verify the applicable
+cases on one disposable Proxmox VE 9.3+ standalone host and one multi-node
+cluster as well as in fixtures.
+
+The next increment adds durable manual and scheduled work with job leases,
+retry, and status. Specify explicit retention before storing observation
+history. Expose the established observation contract to scoped machine clients
+through a versioned API after the job and ownership behavior is proven. A remote
+collector then uses that API, while the default stays a single container.
 
 ## Product direction
 

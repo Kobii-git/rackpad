@@ -5050,7 +5050,7 @@ export function seedIfEmpty() {
     "INSERT INTO storagePoolDrives (poolId, driveId, createdAt) VALUES (@poolId, @driveId, @createdAt)",
   );
   const insertVlan = db.prepare(
-    "INSERT INTO vlans VALUES (@id, @labId, @vlanId, @name, @description, @color)",
+    "INSERT INTO vlans (id, labId, vlanId, name, description, color) VALUES (@id, @labId, @vlanId, @name, @description, @color)",
   );
   const insertVlanRange = db.prepare(
     "INSERT INTO vlanRanges VALUES (@id, @labId, @name, @startVlan, @endVlan, @purpose, @color)",

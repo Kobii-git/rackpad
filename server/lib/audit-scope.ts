@@ -9,6 +9,7 @@ const QUERIES: Record<string, string> = {
       Rack: "racks",
       Room: "rooms",
       Device: "devices",
+      NetworkSegment: "networkSegments",
       Vlan: "vlans",
       VlanRange: "vlanRanges",
       Subnet: "subnets",

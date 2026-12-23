@@ -24,6 +24,7 @@ interface ExistingSubnet {
   cidr: string
   name: string
   vlanId?: string | null
+  segmentId?: string | null
 }
 
 export function buildSnmpSyncPreview(input: {
@@ -36,10 +37,13 @@ export function buildSnmpSyncPreview(input: {
   collectedAt?: string
 }): SnmpSyncPreview {
   const existingVlans = db
-    .prepare('SELECT id, vlanId, name FROM vlans WHERE labId = ?')
+    .prepare('SELECT id, vlanId, name FROM vlans WHERE labId = ? AND segmentId IS NULL')
     .all(input.labId) as ExistingVlan[]
   const existingSubnets = db
-    .prepare('SELECT id, cidr, name, vlanId FROM subnets WHERE labId = ?')
+    .prepare(`
+      SELECT subnets.id, subnets.cidr, subnets.name, subnets.vlanId, vlans.segmentId
+      FROM subnets LEFT JOIN vlans ON vlans.id = subnets.vlanId WHERE subnets.labId = ?
+    `)
     .all(input.labId) as ExistingSubnet[]
 
   const vlanByNumber = new Map(existingVlans.map((vlan) => [Number(vlan.vlanId), vlan]))
@@ -105,11 +109,16 @@ export function buildSnmpSyncPreview(input: {
 
   const subnets: SnmpSyncSubnetDiff[] = []
   const seenCidrs = new Set<string>()
+  const skippedSegmentCidrs = new Set<string>()
 
   for (const collected of input.collection.subnets) {
     const cidr = normalizeCidr(collected.cidr)
     seenCidrs.add(cidr)
     const existing = subnetByCidr.get(cidr)
+    if (existing?.segmentId) {
+      skippedSegmentCidrs.add(cidr)
+      continue
+    }
     const linkedVlanId =
       collected.vlanNumber != null
         ? vlanByNumber.get(collected.vlanNumber)?.id ?? null
@@ -165,7 +174,7 @@ export function buildSnmpSyncPreview(input: {
   if (input.policy === 'mirror') {
     for (const existing of existingSubnets) {
       const cidr = normalizeCidr(existing.cidr)
-      if (seenCidrs.has(cidr)) continue
+      if (seenCidrs.has(cidr) || existing.segmentId) continue
       subnets.push({
         action: 'delete',
         cidr,
@@ -178,6 +187,9 @@ export function buildSnmpSyncPreview(input: {
   }
 
   const warnings: string[] = []
+  if (skippedSegmentCidrs.size > 0) {
+    warnings.push(`Skipped ${skippedSegmentCidrs.size} subnet(s) assigned to a named network segment.`)
+  }
   if (input.collection.vlans.length === 0 && input.collection.subnets.length === 0) {
     warnings.push('SNMP walk returned no VLAN or subnet inventory for this profile.')
   }
@@ -228,7 +240,7 @@ export function applySnmpSyncPreview(input: {
   const vlanIdByNumber = new Map<number, string>(
     (
       db
-        .prepare('SELECT id, vlanId FROM vlans WHERE labId = ?')
+        .prepare('SELECT id, vlanId FROM vlans WHERE labId = ? AND segmentId IS NULL')
         .all(input.preview.labId) as Array<{ id: string; vlanId: number }>
     ).map((row) => [Number(row.vlanId), row.id]),
   )
@@ -255,7 +267,7 @@ export function applySnmpSyncPreview(input: {
       }
 
       if (diff.action === 'update' && diff.existingId) {
-        const update = db.prepare('UPDATE vlans SET name = ? WHERE id = ? AND labId = ?').run(
+        const update = db.prepare('UPDATE vlans SET name = ? WHERE id = ? AND labId = ? AND segmentId IS NULL').run(
           diff.name,
           diff.existingId,
           input.preview.labId,
@@ -277,7 +289,7 @@ export function applySnmpSyncPreview(input: {
           result.skippedDeletes += 1
           continue
         }
-        const deletion = db.prepare('DELETE FROM vlans WHERE id = ? AND labId = ?').run(
+        const deletion = db.prepare('DELETE FROM vlans WHERE id = ? AND labId = ? AND segmentId IS NULL').run(
           diff.existingId,
           input.preview.labId,
         )
@@ -321,7 +333,9 @@ export function applySnmpSyncPreview(input: {
         const update = db.prepare(`
           UPDATE subnets
           SET name = ?, vlanId = COALESCE(?, vlanId)
-          WHERE id = ? AND labId = ?
+          WHERE id = ? AND labId = ? AND NOT EXISTS (
+            SELECT 1 FROM vlans WHERE vlans.id = subnets.vlanId AND vlans.segmentId IS NOT NULL
+          )
         `).run(diff.name, linkedVlanId, diff.existingId, input.preview.labId)
         if (update.changes === 0) continue
         result.updatedSubnetIds.push(diff.existingId)
@@ -340,7 +354,11 @@ export function applySnmpSyncPreview(input: {
           result.skippedDeletes += 1
           continue
         }
-        const deletion = db.prepare('DELETE FROM subnets WHERE id = ? AND labId = ?').run(
+        const deletion = db.prepare(`
+          DELETE FROM subnets WHERE id = ? AND labId = ? AND NOT EXISTS (
+            SELECT 1 FROM vlans WHERE vlans.id = subnets.vlanId AND vlans.segmentId IS NOT NULL
+          )
+        `).run(
           diff.existingId,
           input.preview.labId,
         )
@@ -362,7 +380,10 @@ export function applySnmpSyncPreview(input: {
         result.skippedDhcpScopes += 1
         continue
       }
-      const subnet = db.prepare('SELECT id FROM subnets WHERE labId = ? AND cidr = ?').get(input.preview.labId, normalizeCidr(scope.subnetCidr)) as { id: string } | undefined
+      const subnet = db.prepare(`
+        SELECT subnets.id FROM subnets LEFT JOIN vlans ON vlans.id = subnets.vlanId
+        WHERE subnets.labId = ? AND subnets.cidr = ? AND vlans.segmentId IS NULL
+      `).get(input.preview.labId, normalizeCidr(scope.subnetCidr)) as { id: string } | undefined
       if (!subnet) {
         result.skippedDhcpScopes += 1
         continue

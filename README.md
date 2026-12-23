@@ -30,8 +30,8 @@ devices, ports, cables, Networks/IPAM, storage, Wi-Fi, compute, discovery,
 monitoring, documentation, images, integrations, reports, labs, and
 administration into one clean app.
 
-For **v1.9.2**, read the [upgrade and rollback notes](docs/releases/v1.9.2.md).
-Confirm the published tag and artifacts in
+The stable release is **v1.10.0**. Read the [upgrade and rollback notes](docs/releases/v1.10.0.md)
+before upgrading. Confirm the published tag and artifacts on
 [GitHub Releases](https://github.com/Kobii-git/rackpad/releases).
 
 Docker is the supported deployment; native Proxmox LXC remains experimental.

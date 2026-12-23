@@ -97,7 +97,7 @@ Pull requests also build unpublished candidate images on AMD64 and ARM64 and
 verify fresh installs, upgrades, restart persistence and paired rollback from
 the same image baselines, plus stable schema 51. The candidate image uses a
 local immutable image ID and each baseline uses a pinned GHCR digest.
-The smoke CLI also accepts schemas 58–63 up to the current schema, including
+The smoke CLI also accepts schemas 58–63, 65, and 66 up to the current schema, including
 equal-schema upgrades. Production API fixtures seed references from schema 59,
 floorplan images/markers from 60 and latest readings/bindings/disabled monitors
 from 61, plus supported provider credentials and options. Before publication,
