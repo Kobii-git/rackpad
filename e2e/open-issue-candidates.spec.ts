@@ -27,6 +27,121 @@ async function authenticate(page: Page, request: APIRequestContext) {
   return { Authorization: `Bearer ${token}` };
 }
 
+test("device and global port editors offer the correct host bridge", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const deviceIds: string[] = [];
+  async function createDevice(deviceType: string, parentDeviceId?: string) {
+    const response = await request.post("/api/devices", {
+      headers,
+      data: {
+        labId: "lab_home",
+        hostname: `bridge-${deviceType}-${crypto.randomUUID()}`,
+        deviceType,
+        parentDeviceId,
+        placement: parentDeviceId ? "virtual" : "room",
+      },
+    });
+    expect(response.status()).toBe(201);
+    const { id } = await response.json();
+    deviceIds.unshift(id);
+    return id as string;
+  }
+
+  async function createBridge(hostDeviceId: string, name: string) {
+    const response = await request.post("/api/virtual-switches", {
+      headers, data: { hostDeviceId, name, kind: "internal" },
+    });
+    expect(response.status()).toBe(201);
+    return (await response.json()).id as string;
+  }
+
+  try {
+    const host = await createDevice("server");
+    const unrelatedHost = await createDevice("server");
+    const guest = await createDevice("vm", host);
+    const container = await createDevice("container", host);
+    const bridge = await createBridge(host, "Parent bridge");
+    const unrelatedBridge = await createBridge(unrelatedHost, "Unrelated bridge");
+    for (const deviceId of [guest, container, host]) {
+      const port = await request.post("/api/ports", {
+        headers, data: { deviceId, name: "Fixture NIC", kind: "virtual" },
+      });
+      expect(port.status()).toBe(201);
+      const portId = (await port.json()).id as string;
+      await page.goto(`/devices/${deviceId}?tab=ports`);
+      await page.getByRole("row").filter({ hasText: "Fixture NIC" }).click();
+      const bridgeSelector = page.getByLabel("Virtual switch / bridge");
+      await expect(bridgeSelector.locator(`option[value="${unrelatedBridge}"]`)).toHaveCount(0);
+      await bridgeSelector.selectOption(bridge);
+      const saved = page.waitForResponse(response =>
+        response.request().method() === "PATCH" && response.url().endsWith(`/api/ports/${portId}`),
+      );
+      await page.getByRole("button", { name: "Save port", exact: true }).click();
+      expect((await saved).ok()).toBeTruthy();
+      await page.goto(`/ports?deviceId=${deviceId}&portId=${portId}`);
+      await expect(page.getByLabel("Virtual switch / bridge")).toHaveValue(bridge);
+    }
+  } finally {
+    for (const id of deviceIds) await request.delete(`/api/devices/${id}`, { headers });
+  }
+});
+
+test("both rows show SNMP markers and monitor actions stay inside the form", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const response = await request.post("/api/devices", {
+    headers,
+    data: { labId: "lab_home", hostname: `monitor-${crypto.randomUUID()}`, deviceType: "switch", placement: "room" },
+  });
+  expect(response.status()).toBe(201);
+  const deviceId = (await response.json()).id as string;
+  try {
+    for (let number = 1; number <= 10; number++) {
+      const port = await request.post("/api/ports", {
+        headers, data: { deviceId, name: `Fixture jack ${number}`, kind: "rj45" },
+      });
+      expect(port.status()).toBe(201);
+      const portId = (await port.json()).id as string;
+      const monitor = await request.post("/api/device-monitors", {
+        headers,
+        data: {
+          deviceId, name: `Fixture target ${number}`, type: "snmp", target: "10.234.40.2",
+          portId, snmpIfIndex: number, snmpOid: `1.3.6.1.2.1.2.2.1.8.${number}`,
+          enabled: number <= 2,
+        },
+      });
+      expect(monitor.ok()).toBeTruthy();
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/devices/${deviceId}?tab=ports`);
+    for (const number of [1, 2, 3, 4]) {
+      const cell = page.getByRole("button", { name: new RegExp(`^Fixture jack ${number}\\b`) });
+      await expect(cell).toBeVisible();
+      await expect(cell.getByTitle("SNMP verified")).toHaveCount(number <= 2 ? 1 : 0);
+    }
+
+    await page.getByRole("tab", { name: "Monitoring" }).click();
+    const targets = page.getByTestId("device-monitor-target");
+    await expect(targets).toHaveCount(10);
+    await targets.first().click();
+    const editor = page.getByTestId("device-monitor-editor");
+    for (const name of ["Run now", "Delete target", "Save target"]) {
+      await expect(editor.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    const editorBox = (await editor.boundingBox())!;
+    const lastTargetBox = (await targets.last().boundingBox())!;
+    expect(editorBox.y + editorBox.height).toBeLessThan(lastTargetBox.y + lastTargetBox.height);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    const save = editor.getByRole("button", { name: "Save target", exact: true });
+    await save.scrollIntoViewIfNeeded();
+    await expect(save).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  } finally {
+    await request.delete(`/api/devices/${deviceId}`, { headers });
+  }
+});
+
 test("template naming makes built-in duplication and custom rename discoverable", async ({
   page,
   request,

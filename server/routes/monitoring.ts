@@ -15,7 +15,7 @@ import {
 import { createId } from '../lib/ids.js'
 import { listMonitors, MONITOR_TYPES, parseMonitor, reconcileDeviceMonitorRollup, runDeviceChecks, runMonitorCheck, SNMP_MATCH_MODES, SNMP_VERSIONS } from '../lib/monitoring.js'
 import { discoverIfMibInterfaces, formatSnmpHighSpeedMbps, interfaceMonitorName } from '../lib/snmp-if-mib.js'
-import { isValidSnmpRegex, matchPortForInterface } from '../lib/snmp-match.js'
+import { isValidSnmpRegex, matchPortsForInterfaces } from '../lib/snmp-match.js'
 import { resolveSnmpSessionForTarget, loadMonitorCommunity } from '../lib/snmp-session.js'
 import {
   buildSnmpSessionFromCredential,
@@ -62,8 +62,9 @@ export const monitoringRoutes: FastifyPluginAsync = async (app) => {
     const devicePorts = db
       .prepare('SELECT id, name, snmpIfIndex FROM ports WHERE deviceId = ?')
       .all(device.id) as Array<{ id: string; name: string; snmpIfIndex?: number | null }>
+    const matchedPorts = matchPortsForInterfaces(devicePorts, interfaces)
     const enriched = interfaces.map((entry) => {
-      const matchedPortId = matchPortForInterface(devicePorts, entry)
+      const matchedPortId = matchedPorts.get(entry.ifIndex) ?? null
       const matchedPort = matchedPortId
         ? devicePorts.find((port) => port.id === matchedPortId)
         : null
@@ -117,6 +118,7 @@ export const monitoringRoutes: FastifyPluginAsync = async (app) => {
     const devicePorts = db
       .prepare('SELECT id, name, snmpIfIndex FROM ports WHERE deviceId = ?')
       .all(device.id) as Array<{ id: string; name: string; snmpIfIndex?: number | null }>
+    const matchedPorts = matchPortsForInterfaces(devicePorts, discovered)
 
     const created: ReturnType<typeof parseMonitor>[] = []
     const skipped: number[] = []
@@ -129,7 +131,7 @@ export const monitoringRoutes: FastifyPluginAsync = async (app) => {
           continue
         }
 
-        const matchedPortId = matchPortForInterface(devicePorts, entry)
+        const matchedPortId = matchedPorts.get(entry.ifIndex) ?? null
         if (matchedPortId) {
           db.prepare('UPDATE ports SET snmpIfIndex = ? WHERE id = ?').run(entry.ifIndex, matchedPortId)
           const speedLabel =
