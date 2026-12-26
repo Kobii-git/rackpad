@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const th = {
   "Proxmox observations": "ข้อมูลที่สังเกตจาก Proxmox",
+  "Proxmox sync review": "ตรวจสอบการซิงค์ Proxmox",
   "Proxmox VMID": "VMID ของเกสต์ Proxmox",
   "No linked Proxmox guests.": "ไม่มีเกสต์ Proxmox ที่เชื่อมโยง",
   "Last successful collection": "การเก็บข้อมูลสำเร็จครั้งล่าสุด",

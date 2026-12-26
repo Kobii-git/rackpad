@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const hi = {
   "Proxmox observations": "Proxmox अवलोकन",
+  "Proxmox sync review": "Proxmox सिंक की समीक्षा",
   "Proxmox VMID": "Proxmox गेस्ट का VMID",
   "No linked Proxmox guests.": "कोई Proxmox गेस्ट लिंक नहीं है।",
   "Last successful collection": "पिछला सफल संग्रह",

@@ -1,4 +1,6 @@
+import { isDeepStrictEqual } from "node:util";
 import { validateStoredProxmoxObservations } from "./integrations/proxmox-observation-model.js";
+import { validateStoredProxmoxSyncRecords } from "./integrations/proxmox-sync-review-model.js";
 import { validateStoredExternalHealth } from "./integrations/external-health-validation.js";
 import { validateDocumentationPdf } from "./documentation-pdf.js";
 import { validateStoredFloorplans } from "./floorplans.js";
@@ -525,6 +527,10 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "id", "connectionId", "labId", "deviceId", "sourceId", "guestUid", "registrationTime",
     "vmid", "guestName", "node", "collectedAt", "reviewReason",
   ],
+  proxmoxSyncRecords: [
+    "connectionId", "labId", "deviceId", "revision", "sourceId", "sourceKey",
+    "observedAt", "missingSince", "changes", "dismissedChanges",
+  ],
   vlans: ["id", "labId", "vlanId", "name", "description", "color", "segmentId"],
   wifiAccessPoints: [
     "deviceId",
@@ -583,6 +589,34 @@ export class RackpadSqliteValidationError extends Error {
     super(message);
     this.name = "RackpadSqliteValidationError";
   }
+}
+
+function hasProxmoxSyncReviewConstraints(database: Database.Database) {
+  const primaryKey = database.prepare(`
+    SELECT name FROM pragma_table_info('proxmoxSyncRecords') WHERE pk > 0 ORDER BY pk
+  `).pluck().all();
+  const uniqueIndexes = database.prepare(`
+    SELECT name FROM pragma_index_list('proxmoxSyncRecords') WHERE [unique] = 1 AND partial = 0
+  `).pluck().all();
+  const indexColumns = database.prepare("SELECT name FROM pragma_index_info(?) ORDER BY seqno").pluck();
+  const foreignKeys = database.prepare(`
+    SELECT [from] AS columnName, [table] AS parentTable, [to] AS parentColumn, on_delete AS onDelete
+    FROM pragma_foreign_key_list('proxmoxSyncRecords') ORDER BY [from]
+  `).all();
+  const triggers = database.prepare(`
+    SELECT name FROM sqlite_master WHERE type = 'trigger' AND (
+      (tbl_name = 'proxmoxSyncRecords' AND name IN ('proxmox_sync_record_scope', 'proxmox_sync_record_scope_update'))
+      OR (tbl_name = 'devices' AND name = 'proxmox_sync_record_device_change')
+    )
+  `).all();
+  return isDeepStrictEqual(primaryKey, ["connectionId", "labId", "deviceId"]) &&
+    uniqueIndexes.some(index => isDeepStrictEqual(indexColumns.all(index),
+      ["connectionId", "labId", "revision", "sourceId", "sourceKey"])) &&
+    isDeepStrictEqual(foreignKeys, [
+      { columnName: "connectionId", parentTable: "integrationConnections", parentColumn: "id", onDelete: "CASCADE" },
+      { columnName: "deviceId", parentTable: "devices", parentColumn: "id", onDelete: "CASCADE" },
+      { columnName: "labId", parentTable: "labs", parentColumn: "id", onDelete: "CASCADE" },
+    ]) && triggers.length === 3;
 }
 
 export function validateRackpadSqliteDatabase(
@@ -673,6 +707,16 @@ export function validateRackpadSqliteDatabase(
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Proxmox observation schema.`);
   }
+  if (schema.version < 67 && database.prepare(
+    "SELECT name FROM sqlite_master WHERE name = 'proxmoxSyncRecords' COLLATE NOCASE",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Proxmox sync review schema.`);
+  }
+  if (schema.version < 68 && database.prepare(
+    "SELECT 1 FROM pragma_table_info('deviceMonitors') WHERE name = 'observedLinkSpeedMbps' COLLATE NOCASE",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy SNMP link-speed schema.`);
+  }
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
@@ -680,6 +724,7 @@ export function validateRackpadSqliteDatabase(
     if (schema.version < 64 && table === "documentationAttachments") continue;
     if (schema.version < 65 && table === "networkSegments") continue;
     if (schema.version < 66 && table === "proxmoxObservations") continue;
+    if (schema.version < 67 && table === "proxmoxSyncRecords") continue;
     if (schema.version < 61 && ["integrationRecordBindings","integrationLatestReadings","externalMonitorMappings"].includes(table)) continue;
     if (schema.version < 60 && (table === "roomFloorplans" || table === "roomFloorplanMarkers")) continue;
     if (schema.version === 50 && (table === "deviceStackMembers" || table === "deviceStackMemberMacs")) continue;
@@ -697,7 +742,7 @@ export function validateRackpadSqliteDatabase(
       continue;
     }
     for (const column of requiredColumns) {
-      if (schema.version < 67 && table === "deviceMonitors" && column === "observedLinkSpeedMbps") continue;
+      if (schema.version < 68 && table === "deviceMonitors" && column === "observedLinkSpeedMbps") continue;
       if (schema.version < 65 && table === "vlans" && column === "segmentId") continue;
       if (schema.version < 63 && ((table === "ports" && column === "mtu") ||
           (table === "ipAssignments" && column === "skipDiscovery"))) continue;
@@ -726,6 +771,11 @@ export function validateRackpadSqliteDatabase(
       validateStoredProxmoxObservations(database);
     } catch {
       throw new RackpadSqliteValidationError(`${label} contains invalid Proxmox observations.`);
+    }
+  }
+  if (schema.version >= 67) {
+    if (!hasProxmoxSyncReviewConstraints(database)) {
+      throw new RackpadSqliteValidationError(`${label} is missing required Proxmox sync review constraints.`);
     }
   }
 
@@ -803,6 +853,10 @@ export function validateRackpadSqliteDatabase(
 
   try { if (schema.version >= 51) validateStackIntegrity(database); } catch (error) {
     throw new RackpadSqliteValidationError(`${label} failed stack integrity validation: ${error instanceof Error ? error.message : "invalid stack"}`);
+  }
+  if (schema.version >= 67) {
+    try { validateStoredProxmoxSyncRecords(database); }
+    catch { throw new RackpadSqliteValidationError(`${label} contains invalid Proxmox sync reviews.`); }
   }
   if (schema.version >= 52) {
     try {

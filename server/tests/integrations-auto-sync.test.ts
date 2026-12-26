@@ -3,7 +3,7 @@ import { after, afterEach, beforeEach, test } from "node:test";
 import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import type { IntegrationImportableDevice } from "../lib/integrations/inventory.js";
+import type { IntegrationImportableDevice, IntegrationInventory } from "../lib/integrations/inventory.js";
 
 const tempDir = mkdtempSync(path.join(os.tmpdir(), "rackpad-autosync-tests-"));
 process.env.DATABASE_PATH = path.join(tempDir, "rackpad-autosync-test.db");
@@ -1011,6 +1011,364 @@ test("scheduled overlap is skipped without incrementing its failure counter", as
   assert.equal(row.lastRunAt, null);
   releaseLock();
   await heldLock;
+});
+
+const PROXMOX_RUN_ACTION = "integration.proxmox.sync.run";
+
+async function createProxmoxAutoSyncConnection(token: string, labId: string) {
+  return createConnection(token, {
+    labId, provider: "proxmox", name: "PVE fixture", baseUrl: "https://pve.lab.internal",
+    authKind: "api-token", authId: "audit@pve!fixture", authSecret: "fixture-proxmox-token",
+  });
+}
+
+function setProxmoxAutoSyncInventory(fetch: () => IntegrationInventory | Promise<IntegrationInventory>) {
+  setIntegrationClientOverrideForTests("proxmox", {
+    provider: "proxmox",
+    test: async () => ({ product: "Proxmox VE", version: "9.3", summary: {} }),
+    fetchInventory: async () => fetch(),
+  });
+}
+
+function proxmoxInventory(importableDevices: IntegrationImportableDevice[], warnings: string[] = []): IntegrationInventory {
+  return { collection: { vlans: [], subnets: [], dhcpScopes: [] }, devices: [], importableDevices, warnings };
+}
+
+test("Proxmox history and Last seen cover scheduler, custom cron and authenticated Run now", async (t) => {
+  const due = "2026-08-15T10:30:05.000Z";
+  const onDemand = "2026-08-15T10:31:05.000Z";
+  t.mock.timers.enable({ apis: ["Date"], now: new Date(due) });
+  const token = await bootstrapAdmin();
+  const lab = await firstLabId(token);
+  const targetLab = await createLab(token, "Sync target");
+  const otherLab = await createLab(token, "Excluded lab");
+  const connection = await createProxmoxAutoSyncConnection(token, lab);
+  const schedule = await createSchedule(token, {
+    connectionId: connection.id, name: "Custom PVE cron", cron: "30 10 * * *", labIds: [targetLab],
+  });
+
+  const previous = "2026-08-12T10:30:05.000Z";
+  const newer = "2026-08-16T10:30:05.000Z";
+  const insert = db.prepare(`
+    INSERT INTO devices (id, labId, hostname, deviceType, parentDeviceId, lastSeen, status, notes, macAddress)
+    VALUES (?, ?, ?, ?, ?, ?, 'maintenance', 'Manually curated', ?)
+  `);
+  insert.run("host", targetLab, "pve-main", "server", null, previous, null);
+  insert.run("vm", targetLab, "vm-one", "vm", "host", null, null);
+  insert.run("lxc", targetLab, "lxc-one", "container", "host", previous, null);
+  insert.run("future", targetLab, "newer-host", "server", null, newer, null);
+  insert.run("missing", targetLab, "not-returned", "server", null, previous, null);
+  insert.run("duplicate-one", targetLab, "ambiguous", "server", null, previous, null);
+  insert.run("duplicate-two", targetLab, "ambiguous", "server", null, previous, null);
+  insert.run("unrelated", targetLab, "unrelated", "switch", null, previous, "00:11:22:33:44:55");
+  insert.run("wrong-parent", targetLab, "moved-vm", "vm", "future", previous, "00:11:22:33:44:66");
+  insert.run("other-host", otherLab, "pve-main", "server", null, previous, null);
+  insert.run("connection-host", lab, "pve-main", "server", null, previous, null);
+
+  const fixture = proxmoxInventory([
+    integrationDevice({
+      deviceType: "server", name: "pve-main", macAddress: null,
+      metadata: { cpuCores: 12, memoryGb: null, storageGb: null, guestOsName: null, proxmoxVersion: null, notes: "From PVE" },
+    }),
+    integrationDevice({ deviceType: "vm", name: "vm-one", macAddress: null, parentName: "pve-main" }),
+    integrationDevice({ deviceType: "container", name: "lxc-one", macAddress: null, parentName: "pve-main", online: false }),
+    integrationDevice({ deviceType: "server", name: "newer-host", macAddress: null }),
+    integrationDevice({ deviceType: "server", name: "ambiguous", macAddress: null }),
+    integrationDevice({ deviceType: "server", name: "wrong-type", macAddress: "00:11:22:33:44:55" }),
+    integrationDevice({ deviceType: "vm", name: "moved-vm", macAddress: "00:11:22:33:44:66", parentName: "pve-main" }),
+  ], ["A different node could not be collected"]);
+  setProxmoxAutoSyncInventory(() => fixture);
+  const devices = () => db.prepare("SELECT id, status, parentDeviceId, notes FROM devices ORDER BY id").all();
+  const before = devices();
+  const seen = () => Object.fromEntries((db.prepare("SELECT id, lastSeen FROM devices").all() as Array<{
+    id: string; lastSeen: string | null;
+  }>).map(({ id, lastSeen }) => [id, lastSeen]));
+
+  assert.deepEqual(findDueIntegrationSyncSchedules(new Date("2026-08-15T10:29:05.000Z"), null), []);
+  const scheduled = await runDueIntegrationAutoSyncs(new Date(due), null);
+  assert.equal(scheduled.length, 1);
+  assert.equal(scheduled[0]?.status, "ok");
+  assert.match(scheduled[0]?.message ?? "", /Last seen refreshed for 1 host\(s\), 2 guest\(s\)/);
+  assert.match(scheduled[0]?.message ?? "", /1 Proxmox collection warning/);
+  assert.deepEqual(await runDueIntegrationAutoSyncs(new Date(due), null), []);
+  assert.deepEqual(seen(), {
+    host: due, vm: due, lxc: due, future: newer, missing: previous, "duplicate-one": previous,
+    "duplicate-two": previous, unrelated: previous, "wrong-parent": previous, "other-host": previous,
+    "connection-host": previous,
+  });
+
+  t.mock.timers.setTime(new Date(onDemand).getTime());
+  const url = `/api/integrations/schedules/${schedule.id}/run`;
+  const editor = await createUserAndLogin(token, {
+    username: "schedule-editor", displayName: "Editor", password: "schedule-editor-password", role: "editor",
+  });
+  const noAuth = await app.inject({ method: "POST", url });
+  assert.equal(noAuth.statusCode, 401);
+  const denied = await app.inject({ method: "POST", url, headers: authHeaders(editor) });
+  assert.equal(denied.statusCode, 403);
+  const cron = await app.inject({ method: "POST", url, headers: authHeaders(token) });
+  assert.equal(cron.statusCode, 200, cron.body);
+  assert.equal(cron.json().result.status, "ok");
+  assert.equal(cron.json().schedule.lastRunAt, onDemand);
+  assert.deepEqual(devices(), before, "no records were created or edited except Last seen");
+  assert.deepEqual([seen().host, seen().vm, seen().lxc], [onDemand, onDemand, onDemand]);
+
+  const auditUrl = `/api/audit-log?action=${PROXMOX_RUN_ACTION}&labId=`;
+  const history = await app.inject({ url: auditUrl + targetLab, headers: authHeaders(token) });
+  assert.equal(history.statusCode, 200);
+  assert.deepEqual(history.json().map((event: { ts: string; user: string; entityId: string; labIds: string[] }) => ({
+    at: event.ts, user: event.user, id: event.entityId, scope: event.labIds,
+  })), [
+    { at: onDemand, user: "admin", id: schedule.id, scope: [lab, targetLab].sort() },
+    { at: due, user: "integration-auto-sync", id: schedule.id, scope: [lab, targetLab].sort() },
+  ]);
+  assert.match(history.json()[0].summary, /\(on demand, ok\)/);
+  assert.match(history.json()[1].summary, /\(scheduled, ok\)/);
+  assert.deepEqual((await app.inject({ url: auditUrl + otherLab, headers: authHeaders(token) })).json(), []);
+  assert.deepEqual((await app.inject({ url: auditUrl + targetLab, headers: authHeaders(editor) })).json(), []);
+
+  const backup = await app.inject({ url: "/api/admin/export", headers: authHeaders(token) });
+  assert.equal(backup.statusCode, 200);
+  const restored = await app.inject({
+    method: "POST", url: "/api/admin/restore", headers: authHeaders(token), payload: backup.json(),
+  });
+  assert.equal(restored.statusCode, 200, restored.body);
+  assert.deepEqual([seen().host, seen().vm, seen().lxc], [onDemand, onDemand, onDemand]);
+  assert.deepEqual(db.prepare("SELECT COUNT(*) AS runs FROM auditLog WHERE action = ?").get(PROXMOX_RUN_ACTION), { runs: 2 });
+});
+
+test("scheduled and cron Proxmox runs review updates and only flag verified absence", async (t) => {
+  const at = (minute: number) => new Date(Date.UTC(2026, 7, 15, 11, minute, 5));
+  t.mock.timers.enable({ apis: ["Date"], now: at(0) });
+  const token = await bootstrapAdmin();
+  const lab = await firstLabId(token);
+  const connection = await createProxmoxAutoSyncConnection(token, lab);
+  const schedule = await createSchedule(token, { connectionId: connection.id, name: "PVE review", cron: "* * * * *" });
+  let headers = authHeaders(token);
+  const reviewsUrl = `/api/integrations/connections/${connection.id}/proxmox-sync-reviews`;
+  const reviewRows = async () => {
+    const response = await app.inject({ url: reviewsUrl, headers });
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json<Array<{ deviceId: string; changes: unknown[]; token: string; missingSince: string | null }>>();
+  };
+  const decide = (deviceId: string, reviewToken: string, decision: "apply" | "dismiss", as = headers) => app.inject({
+    method: "POST", url: `${reviewsUrl}/${deviceId}`, headers: as, payload: { token: reviewToken, decision },
+  });
+  const scheduledRun = async (minute: number) => {
+    t.mock.timers.setTime(at(minute).getTime());
+    const [result] = await runDueIntegrationAutoSyncs(at(minute), null);
+    assert.ok(result);
+    return result;
+  };
+  const cronRun = async (minute: number) => {
+    t.mock.timers.setTime(at(minute).getTime());
+    const response = await app.inject({ method: "POST", url: `/api/integrations/schedules/${schedule.id}/run`, headers });
+    assert.equal(response.statusCode, 200, response.body);
+    return response.json().result as { status: string; message: string };
+  };
+
+  const add = db.prepare(`INSERT INTO devices (id, labId, hostname, deviceType, parentDeviceId, cpuCores, status, notes)
+    VALUES (?, ?, ?, ?, ?, ?, 'maintenance', 'Curated')`);
+  const customHostType = await app.inject({
+    method: "POST", url: "/api/device-types", headers,
+    payload: { id: "pve_hypervisor", label: "Hypervisor", parentType: "server" },
+  });
+  assert.equal(customHostType.statusCode, 201, customHostType.body);
+  add.run("host-a", lab, "pve1", "pve_hypervisor", null, 8);
+  add.run("host-b", lab, "pve2", "PVE Hypervisor", null, 8);
+  add.run("guest-a", lab, "vm", "vm", "host-a", 2);
+  add.run("guest-b", lab, "ct", "container", "host-b", 2);
+  add.run("local-device", lab, "never-observed", "server", null, 8);
+  const metadata = (cpuCores: number) => ({
+    cpuCores, memoryGb: null, storageGb: null, guestOsName: null, proxmoxVersion: null, notes: null,
+  });
+  const host = integrationDevice({ name: "pve1", deviceType: "server", macAddress: null, proxmoxRef: "host:pve1", metadata: metadata(16) });
+  const hostB = integrationDevice({ name: "pve2", deviceType: "server", macAddress: null, proxmoxRef: "host:pve2", metadata: metadata(8) });
+  const vm = integrationDevice({ name: "vm", deviceType: "vm", parentName: "pve1", macAddress: null, proxmoxRef: "qemu:100", metadata: metadata(4) });
+  const ct = integrationDevice({ name: "ct", deviceType: "container", parentName: "pve2", macAddress: null, proxmoxRef: "lxc:101", metadata: metadata(2) });
+  const keys = new Map([
+    ["host:pve1", "host:pve1"], ["host:pve2", "host:pve2"],
+    ["qemu:100", `qemu:100:${"b".repeat(20)}:1000`], ["lxc:101", `lxc:101:${"c".repeat(20)}:1001`],
+  ]);
+  const inventory = (devices: IntegrationImportableDevice[], complete: boolean, records = new Map(devices.map(device => {
+    const ref = device.proxmoxRef!;
+    return [ref, keys.get(ref)!];
+  })), sourceId = "a".repeat(20)): IntegrationInventory => ({
+    ...proxmoxInventory(devices), proxmoxCoverage: { sourceId, records, complete },
+  });
+
+  setProxmoxAutoSyncInventory(() => inventory([host, hostB, vm, ct], true));
+  assert.match((await scheduledRun(0)).message, /2 device change\(s\) to review/);
+  const initial = await reviewRows();
+  const originalHost = initial.find(row => row.deviceId === "host-a")!;
+  const originalVm = initial.find(row => row.deviceId === "guest-a")!;
+  assert.deepEqual(originalHost.changes, [{ field: "cpuCores", before: 8, after: 16 }]);
+  assert.deepEqual(originalVm.changes, [{ field: "cpuCores", before: 2, after: 4 }]);
+  const editor = await createUserAndLogin(token, {
+    username: "review-editor", displayName: "Editor", password: "fixture-editor-password", role: "editor",
+  });
+  assert.equal((await app.inject({ url: reviewsUrl })).statusCode, 401);
+  assert.equal((await app.inject({ url: reviewsUrl, headers: authHeaders(editor) })).statusCode, 403);
+  assert.equal((await decide("host-a", originalHost.token, "apply", authHeaders(editor))).statusCode, 403);
+
+  db.prepare("UPDATE devices SET cpuCores = 12 WHERE id = 'host-a'").run();
+  assert.equal((await decide("host-a", originalHost.token, "apply")).statusCode, 409);
+  assert.equal((await decide("guest-a", originalVm.token, "dismiss")).statusCode, 204);
+
+  setProxmoxAutoSyncInventory(() => inventory([host, vm], false));
+  assert.match((await cronRun(1)).message, /completeness could not be verified/);
+  const [hostReview] = await reviewRows();
+  assert.equal(hostReview.deviceId, "host-a");
+  assert.deepEqual(hostReview.changes, [{ field: "cpuCores", before: 12, after: 16 }]);
+  assert.equal((await decide("host-a", originalHost.token, "apply")).statusCode, 409);
+  assert.equal((await decide("host-a", hostReview.token, "apply")).statusCode, 204);
+
+  setProxmoxAutoSyncInventory(() => { throw new Error("Failed inventory"); });
+  assert.equal((await cronRun(2)).status, "error");
+  assert.deepEqual(await reviewRows(), []);
+
+  const renamed = { ...vm, name: "vm-renamed" };
+  setProxmoxAutoSyncInventory(() => inventory([host, renamed], true));
+  assert.match((await cronRun(3)).message, /2 newly missing device\(s\)/);
+  const verified = await reviewRows();
+  assert.deepEqual(verified.filter(row => row.missingSince).map(row => row.deviceId).sort(), ["guest-b", "host-b"]);
+  assert.ok(verified.filter(row => row.missingSince).every(row => row.missingSince === at(3).toISOString()));
+  assert.deepEqual(verified.find(row => row.deviceId === "guest-a")?.changes, [
+    { field: "hostname", before: "vm", after: "vm-renamed" }, { field: "cpuCores", before: 2, after: 4 },
+  ]);
+  assert.deepEqual(db.prepare("SELECT hostname, cpuCores, lastSeen, status, notes FROM devices WHERE id = 'guest-b'").get(), {
+    hostname: "ct", cpuCores: 2, lastSeen: at(0).toISOString(), status: "maintenance", notes: "Curated",
+  });
+  assert.deepEqual(db.prepare("SELECT count(*) AS total FROM devices").get(), { total: 5 });
+
+  const backup = await app.inject({ url: "/api/admin/export", headers });
+  assert.equal(backup.statusCode, 200);
+  const restoreUrl = "/api/admin/restore";
+  const tampered = backup.json();
+  tampered.data.proxmoxSyncRecords.find((row: { deviceId: string }) => row.deviceId === "guest-b").labId = "wrong-lab";
+  assert.equal((await app.inject({ method: "POST", url: restoreUrl, headers, payload: tampered })).statusCode, 422);
+  assert.deepEqual(await reviewRows(), verified);
+  const wrongType = backup.json();
+  wrongType.data.proxmoxSyncRecords.find((row: { deviceId: string }) => row.deviceId === "guest-b").sourceKey =
+    `qemu:555:${"d".repeat(20)}:1001`;
+  const rejected = await app.inject({ method: "POST", url: restoreUrl, headers, payload: wrongType });
+  assert.equal(rejected.statusCode, 422, rejected.body);
+  assert.match(rejected.json().error, /invalid Proxmox sync record scope/);
+  assert.deepEqual(await reviewRows(), verified);
+  const restored = await app.inject({ method: "POST", url: restoreUrl, headers, payload: backup.json() });
+  assert.equal(restored.statusCode, 200, restored.body);
+  const signedIn = await app.inject({
+    method: "POST", url: "/api/auth/login", payload: { username: "admin", password: "super-secret-1" },
+  });
+  assert.equal(signedIn.statusCode, 200, signedIn.body);
+  headers = authHeaders(signedIn.json().token);
+  assert.deepEqual(await reviewRows(), verified);
+
+  setProxmoxAutoSyncInventory(() => inventory([host, hostB, renamed, ct], true));
+  assert.equal((await scheduledRun(4)).status, "ok");
+  assert.deepEqual((await reviewRows()).map(row => [row.deviceId, row.missingSince]), [["guest-a", null]]);
+
+  // A changed source cannot mark previously tracked inventory missing.
+  setProxmoxAutoSyncInventory(() => inventory([host, { ...vm, name: "unknown-source-guest" }], true, undefined, "z".repeat(20)));
+  assert.equal((await cronRun(5)).status, "ok");
+  assert.deepEqual(await reviewRows(), []);
+  assert.deepEqual(db.prepare("SELECT count(*) AS total FROM devices").get(), { total: 5 });
+  setProxmoxAutoSyncInventory(() => inventory([host, renamed], true));
+  assert.match((await scheduledRun(6)).message, /2 newly missing device\(s\)/);
+  assert.deepEqual(db.prepare("SELECT id, hostname, cpuCores FROM devices WHERE id IN ('guest-a', 'host-a') ORDER BY id").all(), [
+    { id: "guest-a", hostname: "vm", cpuCores: 2 }, { id: "host-a", hostname: "pve1", cpuCores: 16 },
+  ]);
+
+  const reparented = await app.inject({
+    method: "PATCH", url: "/api/device-types/pve_hypervisor", headers, payload: { parentType: "other" },
+  });
+  assert.equal(reparented.statusCode, 200, reparented.body);
+  assert.deepEqual(db.prepare("SELECT id, deviceType FROM devices WHERE id IN ('host-a', 'host-b') ORDER BY id").all(), [
+    { id: "host-a", deviceType: "pve_hypervisor" }, { id: "host-b", deviceType: "PVE Hypervisor" },
+  ]);
+  assert.deepEqual(db.prepare("SELECT deviceId FROM proxmoxSyncRecords WHERE deviceId IN ('host-a', 'host-b')").all(), []);
+});
+
+test("Proxmox failures and empty runs are audited without exposing provider error text", async () => {
+  const token = await bootstrapAdmin();
+  const labId = await firstLabId(token);
+  const connection = await createProxmoxAutoSyncConnection(token, labId);
+  const schedule = await createSchedule(token, { connectionId: connection.id, name: "Recovery", cron: "* * * * *" });
+  const previous = "2026-08-12T10:30:05.000Z";
+  db.prepare("INSERT INTO devices (id, labId, hostname, deviceType, lastSeen) VALUES ('pve', ?, 'pve', 'server', ?)").run(labId, previous);
+  setProxmoxAutoSyncInventory(() => { throw new Error("Fixture private provider error"); });
+  const failed = await runIntegrationSyncSchedule(schedule.id);
+  assert.equal(failed.status, "error");
+  assert.match(failed.message, /could not be collected.*5 minute/);
+  assert.doesNotMatch(failed.message, /private provider error/);
+  assert.equal(findDueIntegrationSyncSchedules(new Date(), null).length, 0);
+
+  setProxmoxAutoSyncInventory(() => proxmoxInventory([]));
+  const retry = await app.inject({ method: "POST", url: `/api/integrations/schedules/${schedule.id}/run`, headers: authHeaders(token) });
+  assert.equal(retry.json().result.status, "ok");
+  assert.equal(retry.json().schedule.failureCount, 0);
+  assert.deepEqual(db.prepare("SELECT lastSeen FROM devices WHERE id = 'pve'").get(), { lastSeen: previous });
+  const history = db.prepare("SELECT summary FROM auditLog WHERE action = ? ORDER BY rowid").all(PROXMOX_RUN_ACTION) as { summary: string }[];
+  assert.equal(history.length, 2);
+  assert.match(history[0].summary, /\(scheduled, error\)/);
+  assert.match(history[1].summary, /\(on demand, ok\).*in sync/);
+  assert.doesNotMatch(JSON.stringify(history), /private provider error/);
+});
+
+test("a failed Proxmox apply rolls back earlier target labs and records one failure", async () => {
+  const token = await bootstrapAdmin();
+  const lab = await firstLabId(token);
+  const secondLab = await createLab(token, "Reject apply");
+  const connection = await createProxmoxAutoSyncConnection(token, lab);
+  const schedule = await createSchedule(token, {
+    connectionId: connection.id, name: "Atomic", cron: "* * * * *", labIds: [lab, secondLab],
+  });
+  db.prepare("INSERT INTO devices (id, labId, hostname, deviceType) VALUES ('first', ?, 'pve', 'server'), ('second', ?, 'pve', 'server')").run(lab, secondLab);
+  setProxmoxAutoSyncInventory(() => ({
+    ...proxmoxInventory([integrationDevice({ deviceType: "server", name: "pve", macAddress: null })]),
+    collection: { vlans: [{ vlanNumber: 10, name: "Imported" }], subnets: [], dhcpScopes: [] },
+  }));
+  db.exec(`
+    CREATE TEMP TRIGGER reject_second_proxmox_apply BEFORE UPDATE OF lastSeen ON devices
+    WHEN OLD.id = 'second' BEGIN SELECT RAISE(ABORT, 'Failed apply fixture'); END;
+  `);
+  try {
+    const failed = await runIntegrationSyncSchedule(schedule.id);
+    assert.equal(failed.status, "error");
+    assert.match(failed.message, /rolled back/);
+    assert.deepEqual(db.prepare("SELECT lastSeen FROM devices ORDER BY id").all(), [{ lastSeen: null }, { lastSeen: null }]);
+    assert.deepEqual(db.prepare("SELECT id FROM vlans").all(), []);
+    const audit = db.prepare("SELECT action, summary FROM auditLog WHERE action LIKE 'integration.%'").all() as Array<{ action: string; summary: string }>;
+    assert.deepEqual(audit.map(event => event.action), [PROXMOX_RUN_ACTION]);
+    assert.doesNotMatch(audit[0].summary, /Failed apply fixture/);
+  } finally {
+    db.exec("DROP TRIGGER reject_second_proxmox_apply");
+  }
+});
+
+test("Proxmox cannot apply a snapshot after its schedule changes during collection", async () => {
+  const token = await bootstrapAdmin();
+  const labId = await firstLabId(token);
+  const nextLab = await createLab(token, "New target");
+  const connection = await createProxmoxAutoSyncConnection(token, labId);
+  const schedule = await createSchedule(token, { connectionId: connection.id, name: "Changing", cron: "* * * * *" });
+  db.prepare("INSERT INTO devices (id, labId, hostname, deviceType) VALUES ('pve', ?, 'pve', 'server')").run(labId);
+  setProxmoxAutoSyncInventory(async () => {
+    const patched = await app.inject({
+      method: "PATCH", url: `/api/integrations/schedules/${schedule.id}`, headers: authHeaders(token),
+      payload: { labIds: [nextLab] },
+    });
+    assert.equal(patched.statusCode, 200);
+    return proxmoxInventory([integrationDevice({ deviceType: "server", name: "pve", macAddress: null })]);
+  });
+  const result = await runIntegrationSyncSchedule(schedule.id);
+  assert.equal(result.status, "drift");
+  assert.deepEqual(db.prepare("SELECT lastSeen FROM devices WHERE id = 'pve'").get(), { lastSeen: null });
+  assert.deepEqual(db.prepare("SELECT failureCount, lastRunAt FROM integrationSyncSchedules WHERE id = ?").get(schedule.id),
+    { failureCount: 0, lastRunAt: null });
+  const history = db.prepare("SELECT summary FROM auditLog WHERE action = ?").all(PROXMOX_RUN_ACTION) as { summary: string }[];
+  assert.equal(history.length, 1);
+  assert.match(history[0].summary, /changed during collection/);
 });
 
 test("device import creates loose gear with ports and WiFi inventory", async () => {

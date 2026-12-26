@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const vi = {
   "Proxmox observations": "Quan sát Proxmox",
+  "Proxmox sync review": "Xem lại đồng bộ Proxmox",
   "Proxmox VMID": "VMID của máy khách Proxmox",
   "No linked Proxmox guests.": "Chưa liên kết máy khách Proxmox nào.",
   "Last successful collection": "Lần thu thập thành công gần nhất",

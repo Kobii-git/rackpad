@@ -42,8 +42,11 @@ nodes and guests. When the token can read the data, new node imports include
 CPU, memory, and the version reported by each Proxmox VE node. New QEMU and LXC imports include CPU,
 configured memory, storage, configured OS type, and notes. If IPAM already
 documents a reported management address in the lab, Rackpad imports the device
-with an empty management IP and reports the address conflict. Existing devices
-keep their saved values when you pull again.
+with an empty management IP and reports the address conflict. Reviewed pulls
+preserve existing devices. [Proxmox auto-sync](INTEGRATIONS.md#proxmox-run-history-and-last-seen)
+records run history and advances Last seen on matched hosts and guests.
+Use [Proxmox sync review](INTEGRATIONS.md#proxmox-sync-review) to review
+changes or investigate devices flagged missing by a complete sync.
 
 Where available, check the agent status for QEMU guests and the VMID, tags,
 uptime, disk details and interface addresses. Filter Devices by parent host to

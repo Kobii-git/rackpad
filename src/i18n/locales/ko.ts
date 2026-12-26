@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const ko = {
   "Proxmox observations": "Proxmox 관측",
+  "Proxmox sync review": "Proxmox 동기화 검토",
   "Proxmox VMID": "Proxmox 게스트 VMID",
   "No linked Proxmox guests.": "연결된 Proxmox 게스트가 없습니다.",
   "Last successful collection": "마지막 수집 성공 시각",
