@@ -29,6 +29,7 @@ import type {
   IntegrationConnection,
   ProxmoxGuestObservation,
   ProxmoxObservation,
+  ProxmoxSyncReview,
   IntegrationAutoSyncMode,
   IntegrationDeviceSyncResult,
   IntegrationInventoryResponse,
@@ -2147,6 +2148,14 @@ export const api = {
 
   getProxmoxObservations(id: ID, signal?: AbortSignal) {
     return request<ProxmoxObservation[]>(`/integrations/connections/${id}/proxmox-observations`, { signal });
+  },
+  getProxmoxSyncReviews(id: ID, signal?: AbortSignal) {
+    return request<ProxmoxSyncReview[]>(`/integrations/connections/${encodeURIComponent(id)}/proxmox-sync-reviews`, { signal });
+  },
+  decideProxmoxSyncReview(id: ID, deviceId: ID, decision: "apply" | "dismiss", token: string, signal?: AbortSignal) {
+    return request<void>(`/integrations/connections/${encodeURIComponent(id)}/proxmox-sync-reviews/${encodeURIComponent(deviceId)}`, {
+      method: "POST", body: JSON.stringify({ decision, token }), signal,
+    });
   },
   previewProxmoxObservation(id: ID, vmid: number, signal?: AbortSignal) {
     return request<ProxmoxGuestObservation>(`/integrations/connections/${id}/proxmox-observations/preview`, {

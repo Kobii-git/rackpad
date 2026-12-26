@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const ja = {
   "Proxmox observations": "Proxmox の観測結果",
+  "Proxmox sync review": "Proxmox 同期の確認",
   "Proxmox VMID": "Proxmox ゲストの VMID",
   "No linked Proxmox guests.": "リンク済みの Proxmox ゲストはありません。",
   "Last successful collection": "前回の収集成功日時",

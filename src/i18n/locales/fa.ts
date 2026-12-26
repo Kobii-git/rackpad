@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const fa = {
   "Proxmox observations": "مشاهدات Proxmox",
+  "Proxmox sync review": "بازبینی همگام‌سازی Proxmox",
   "Proxmox VMID": "شناسه VMID مهمان Proxmox",
   "No linked Proxmox guests.": "هیچ مهمان Proxmox پیوند داده نشده است.",
   "Last successful collection": "آخرین گردآوری موفق",

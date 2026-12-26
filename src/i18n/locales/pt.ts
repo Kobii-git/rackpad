@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const pt = {
   "Proxmox observations": "Observações do Proxmox",
+  "Proxmox sync review": "Rever sincronização do Proxmox",
   "Proxmox VMID": "VMID da máquina convidada do Proxmox",
   "No linked Proxmox guests.": "Não há máquinas convidadas do Proxmox vinculadas.",
   "Last successful collection": "Última coleta bem-sucedida",

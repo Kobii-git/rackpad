@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const zhTW = {
   "Proxmox observations": "Proxmox 觀測資料",
+  "Proxmox sync review": "檢閱 Proxmox 同步",
   "Proxmox VMID": "Proxmox 客體的 VMID",
   "No linked Proxmox guests.": "尚未連結任何 Proxmox 客體。",
   "Last successful collection": "上次成功擷取",
