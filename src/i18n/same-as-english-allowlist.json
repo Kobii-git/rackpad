@@ -9,6 +9,14 @@
     "reason": "Product name"
   },
   {
+    "key": "Docker Compose",
+    "reason": "Docker product name"
+  },
+  {
+    "key": "Docker Swarm",
+    "reason": "Docker product name"
+  },
+  {
     "key": "WiFi",
     "reason": "Networking standard name"
   },

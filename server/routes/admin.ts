@@ -1,5 +1,6 @@
 import { parseStoredProxmoxObservation } from "../lib/integrations/proxmox-observation-model.js";
 import { parseStoredProxmoxSyncRecord, validateStoredProxmoxSyncRecords } from "../lib/integrations/proxmox-sync-review-model.js";
+import { parseDockerStack } from "../lib/docker-stack.js";
 import { validateDocumentationPdf } from "../lib/documentation-pdf.js";
 import { parseIntegrationOptions } from "../lib/integrations/options.js";
 import { validateExternalHealthRows } from "../lib/integrations/external-health-validation.js";
@@ -349,7 +350,7 @@ const exportBackupSnapshot = db.transaction(
           .all(),
         dockerImportSources: db
           .prepare(
-            "SELECT id, labId, name, endpoint, NULL AS tokenEnc, lastSyncAt, lastSyncStatus, lastSyncMessage, createdAt, updatedAt, enabled, verifyTls FROM dockerImportSources ORDER BY labId, name, id",
+            "SELECT id, labId, name, endpoint, NULL AS tokenEnc, lastSyncAt, lastSyncStatus, lastSyncMessage, createdAt, updatedAt, enabled, verifyTls, autoImportHostDeviceId FROM dockerImportSources ORDER BY labId, name, id",
           )
           .all(),
         dockerContainerLinks: db
@@ -1446,7 +1447,13 @@ const restoreBackupSnapshot = db.transaction(
     const dockerContainerLinks = normalizeArrayRecordArray(
       data.dockerContainerLinks ?? [],
       "data.dockerContainerLinks",
-    );
+    ).map((row): Record<string, unknown> => {
+      const stack = parseDockerStack(row.stackKind, row.stackName);
+      if (!stack && (row.stackKind != null || row.stackName != null)) {
+        throw new ValidationError("Invalid Docker container stack in backup.", 422, "BACKUP_INTEGRITY_INVALID");
+      }
+      return { ...row, stackKind: stack?.kind ?? null, stackName: stack?.name ?? null };
+    });
     const snmpCredentials = normalizeArrayRecordArray(
       data.snmpCredentials ?? [],
       "data.snmpCredentials",
@@ -2002,14 +2009,14 @@ const restoreBackupSnapshot = db.transaction(
     INSERT INTO dockerImportSources (
       id, labId, name, endpoint, tokenEnc,
       lastSyncAt, lastSyncStatus, lastSyncMessage, createdAt, updatedAt,
-      enabled, verifyTls
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      enabled, verifyTls, autoImportHostDeviceId
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
     const insertDockerContainerLink = db.prepare(`
     INSERT INTO dockerContainerLinks (
       deviceId, sourceId, containerId, containerName, image,
-      state, status, lastSyncedAt, createdAt, updatedAt
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      state, status, lastSyncedAt, createdAt, updatedAt, stackKind, stackName
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
     const insertSnmpTrapSource = db.prepare(`
     INSERT INTO snmpTrapSources (id, labId, deviceId, sourceIp, community, credentialId, lastTrapAt)
@@ -2290,7 +2297,12 @@ const restoreBackupSnapshot = db.transaction(
         row.updatedAt ?? row.createdAt ?? new Date().toISOString(),
       );
     }
+    const dockerHostLabs = new Map(devices.map(device => [device.id, device.labId]));
     for (const row of dockerImportSources) {
+      const autoImportHostDeviceId = optionalString(row, "autoImportHostDeviceId", { maxLength: 80 }) ?? null;
+      if (autoImportHostDeviceId !== null && dockerHostLabs.get(autoImportHostDeviceId) !== row.labId) {
+        throw new ValidationError("Docker auto-import host must belong to its source lab.", 422, "BACKUP_INTEGRITY_INVALID");
+      }
       insertDockerImportSource.run(
         row.id,
         row.labId,
@@ -2304,6 +2316,7 @@ const restoreBackupSnapshot = db.transaction(
         row.updatedAt ?? row.createdAt ?? new Date().toISOString(),
         row.enabled == null ? 1 : Number(Boolean(row.enabled)),
         row.verifyTls == null ? 1 : Number(Boolean(row.verifyTls)),
+        autoImportHostDeviceId,
       );
     }
     const restoredShelfIndexes = new Map<string, number>();
@@ -2473,6 +2486,8 @@ const restoreBackupSnapshot = db.transaction(
         row.lastSyncedAt ?? null,
         row.createdAt ?? new Date().toISOString(),
         row.updatedAt ?? row.createdAt ?? new Date().toISOString(),
+        row.stackKind,
+        row.stackName,
       );
     }
     for (const row of snmpTrapSources) {

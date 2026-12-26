@@ -193,9 +193,20 @@ export interface DockerContainerPreview {
   status: string;
 }
 
+export interface DockerStackMember {
+  deviceId: string;
+  sourceId: string;
+  sourceName: string;
+  kind: "compose" | "swarm";
+  name: string;
+}
+
 export interface DockerStatusSyncResult {
   sources: number;
   updated: number;
+  created: number;
+  recreated: number;
+  skipped: number;
   missing: number;
   failed: number;
   devices: Device[];
@@ -1498,9 +1509,13 @@ export const api = {
     });
   },
 
+  getDockerStackMembers(labId: string, signal: AbortSignal) {
+    return request<DockerStackMember[]>("/imports/docker/stacks", { signal }, { labId });
+  },
+
   updateDockerImportSource(
     id: string,
-    input: { enabled?: boolean; verifyTls?: boolean },
+    input: { enabled?: boolean; verifyTls?: boolean; autoImportHostDeviceId?: string | null },
   ) {
     return request<DockerImportSource>(`/imports/docker/sources/${id}`, {
       method: "PATCH",

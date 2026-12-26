@@ -151,6 +151,7 @@ define({ kind: "lab-read" }, [
   "GET /api/documentation/:pageId/attachments/:attachmentId/download",
   "GET /api/documentation/links",
   "GET /api/imports/docker/sources",
+  "GET /api/imports/docker/stacks",
   "GET /api/integrations/connections",
   "GET /api/integrations/schedules",
   "GET /api/ip-assignments",

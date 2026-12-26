@@ -1089,6 +1089,7 @@ export interface DockerImportSource {
   hasToken: boolean;
   enabled: boolean;
   verifyTls: boolean;
+  autoImportHostDeviceId: ID | null;
   lastSyncAt?: string | null;
   lastSyncStatus?: string | null;
   lastSyncMessage?: string | null;

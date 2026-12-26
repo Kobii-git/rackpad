@@ -18,11 +18,11 @@ import { createId } from "../lib/ids.js";
 import { initializeDevicePhysicalLayout } from "../lib/device-physical-layout.js";
 import { listPortTemplates } from "../lib/port-templates.js";
 import {
-  buildDockerContainerNotes,
-  buildDockerContainerSpecs,
+  createDockerInventoryDevice,
   fetchDockerContainersPreview,
-  linkDockerContainerDevice,
+  isDockerHostInLab,
   listDockerImportSources,
+  listDockerStackMembers,
   syncDockerImportSource,
   syncDockerImportSourcesForLab,
   upsertDockerImportSource,
@@ -47,6 +47,15 @@ export const importsRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  app.get<{ Querystring: { labId?: string } }>(
+    "/docker/stacks",
+    async (req, reply) => {
+      const labId = requiredString(req.query, "labId", { maxLength: 80 });
+      if (!assertLabRead(req, reply, labId)) return;
+      return listDockerStackMembers(labId);
+    },
+  );
+
   app.patch<{ Params: { id: string } }>(
     "/docker/sources/:id",
     async (req, reply) => {
@@ -62,10 +71,14 @@ export const importsRoutes: FastifyPluginAsync = async (app) => {
       const body = asObject(req.body);
       const enabled = optionalBoolean(body, "enabled");
       const verifyTls = optionalBoolean(body, "verifyTls");
-      if (enabled == null && verifyTls == null) {
+      const autoImportHostDeviceId = optionalString(body, "autoImportHostDeviceId", { maxLength: 80 });
+      if (enabled == null && verifyTls == null && autoImportHostDeviceId === undefined) {
         return reply
           .status(400)
-          .send({ error: "enabled or verifyTls is required." });
+          .send({ error: "enabled, verifyTls, or autoImportHostDeviceId is required." });
+      }
+      if (autoImportHostDeviceId && !isDockerHostInLab(autoImportHostDeviceId, source.labId)) {
+        return reply.status(404).send({ error: "Host device not found in lab." });
       }
       const updatedAt = new Date().toISOString();
       db.prepare(
@@ -73,12 +86,15 @@ export const importsRoutes: FastifyPluginAsync = async (app) => {
         UPDATE dockerImportSources
         SET enabled = COALESCE(?, enabled),
             verifyTls = COALESCE(?, verifyTls),
+            autoImportHostDeviceId = CASE WHEN ? THEN ? ELSE autoImportHostDeviceId END,
             updatedAt = ?
         WHERE id = ?
       `,
       ).run(
         enabled == null ? null : enabled ? 1 : 0,
         verifyTls == null ? null : verifyTls ? 1 : 0,
+        autoImportHostDeviceId !== undefined ? 1 : 0,
+        autoImportHostDeviceId ?? null,
         updatedAt,
         source.id,
       );
@@ -286,10 +302,7 @@ export const importsRoutes: FastifyPluginAsync = async (app) => {
 
     if (!assertLabWrite(req, reply, labId)) return;
 
-    const host = db
-      .prepare("SELECT id, labId FROM devices WHERE id = ?")
-      .get(hostDeviceId) as { id: string; labId: string } | undefined;
-    if (!host || host.labId !== labId) {
+    if (!isDockerHostInLab(hostDeviceId, labId)) {
       return reply.status(404).send({ error: "Host device not found in lab." });
     }
 
@@ -305,68 +318,11 @@ export const importsRoutes: FastifyPluginAsync = async (app) => {
         .send({ error: "Container not found in preview." });
     }
 
-    const hostname = hostnameOverride ?? container.name.slice(0, 120);
-    const existing = db
-      .prepare(
-        "SELECT id FROM devices WHERE labId = ? AND hostname = ? AND parentDeviceId = ?",
-      )
-      .get(labId, hostname, hostDeviceId) as { id: string } | undefined;
-    if (existing) {
-      return reply.status(409).send({
-        error: `Hostname ${hostname} is already used on this host.`,
-      });
-    }
-
     const createImportedContainer = db.transaction(() => {
-      const source = upsertDockerImportSource({
-        labId,
-        endpoint,
-        token,
-        verifyTls,
-      });
-      const deviceId = createId("d");
-      const importedAt = new Date().toISOString();
-      db.prepare(
-        `
-        INSERT INTO devices
-          (id, labId, rackId, hostname, displayName, deviceType, manufacturer, model,
-           serial, managementIp, macAddress, status, placement, parentDeviceId, networkMode, roomId,
-           cpuCores, memoryGb, storageGb, specs, startU, heightU, face, tags, notes, lastSeen)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-      `,
-      ).run(
-        deviceId,
-        labId,
-        null,
-        hostname,
-        container.name,
-        "container",
-        null,
-        null,
-        null,
-        null,
-        null,
-        container.state === "running" ? "online" : "offline",
-        "virtual",
-        hostDeviceId,
-        "normal",
-        null,
-        null,
-        null,
-        null,
-        buildDockerContainerSpecs(container),
-        null,
-        1,
-        null,
-        null,
-        buildDockerContainerNotes(container, source.endpoint),
-        importedAt,
-      );
-      linkDockerContainerDevice({
-        deviceId,
-        sourceId: source.id,
-        container,
-        syncedAt: importedAt,
+      const source = upsertDockerImportSource({ labId, endpoint, token, verifyTls });
+      const deviceId = createDockerInventoryDevice({
+        source, hostDeviceId, container, hostname: hostnameOverride ?? container.name.slice(0, 120),
+        importedAt: new Date().toISOString(),
       });
       return db.prepare("SELECT * FROM devices WHERE id = ?").get(deviceId);
     });

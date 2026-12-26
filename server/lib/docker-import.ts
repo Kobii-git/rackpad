@@ -1,7 +1,9 @@
 import http from "node:http";
+import { isDeepStrictEqual } from "node:util";
 import { ValidationError } from "./validation.js";
 import { db } from "../db.js";
 import { createId } from "./ids.js";
+import { parseDockerStack, type DockerStack } from "./docker-stack.js";
 import { ensureRoutableHost, requestPinnedUrlWithBody } from "./net-guard.js";
 import {
   canEncryptSecrets,
@@ -15,6 +17,7 @@ export interface DockerContainerPreview {
   image: string;
   state: string;
   status: string;
+  stack?: DockerStack;
 }
 
 export interface DockerImportSource {
@@ -25,6 +28,7 @@ export interface DockerImportSource {
   hasToken: boolean;
   enabled: boolean;
   verifyTls: boolean;
+  autoImportHostDeviceId: string | null;
   lastSyncAt?: string | null;
   lastSyncStatus?: string | null;
   lastSyncMessage?: string | null;
@@ -43,6 +47,7 @@ const DOCKER_UNIX_PROTOCOL = "unix:";
 const DOCKER_SOCKET_PREFIX = "unix://";
 const DOCKER_HTTP_TIMEOUT_MS = 10_000;
 const DOCKER_HTTP_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
+const DOCKER_CONTAINER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$/;
 
 export interface DockerContainerLink {
   deviceId: string;
@@ -60,6 +65,9 @@ export interface DockerContainerLink {
 export interface DockerStatusSyncResult {
   sources: number;
   updated: number;
+  created: number;
+  recreated: number;
+  skipped: number;
   missing: number;
   failed: number;
   devices: Array<Record<string, unknown>>;
@@ -254,25 +262,36 @@ export function parseDockerContainersJson(
     throw new ValidationError("Docker API response must be a JSON array.");
   }
 
+  const seenIds = new Set<string>();
   return data.map((entry, index) => {
     const row = asRecord(entry, `containers[${index}]`);
-    const id = String(row.Id ?? row.ID ?? row.id ?? "").trim();
+    const rawId = row.Id ?? row.ID ?? row.id;
+    const id = typeof rawId === "string" ? rawId.trim() : "";
     const names = Array.isArray(row.Names) ? row.Names : [];
-    const name =
-      String(names[0] ?? row.Name ?? row.name ?? id)
-        .replace(/^\//, "")
-        .trim() || id;
+    const reportedName = row.Name ?? row.name;
+    const canonicalNames = new Set([...names, reportedName].flatMap(name => {
+      const label = typeof name === "string" ? name.trim().replace(/^\//, "") : "";
+      return DOCKER_CONTAINER_NAME.test(label) ? [label] : [];
+    }));
+    const name = canonicalNames.size === 1 ? [...canonicalNames][0] : id;
     const image =
       String(row.Image ?? row.image ?? "unknown").trim() || "unknown";
     const state =
       String(row.State ?? row.state ?? "unknown").trim() || "unknown";
     const status = String(row.Status ?? row.status ?? state).trim() || state;
 
-    if (!id) {
-      throw new ValidationError(`containers[${index}] is missing an id.`);
+    if (!id || id.length > 120 || seenIds.has(id)) {
+      throw new ValidationError(`containers[${index}] has a missing, invalid, or duplicate id.`);
     }
+    seenIds.add(id);
 
-    return { id, name, image, state, status };
+    const rawLabels = row.Labels ?? row.labels;
+    const labels = rawLabels && typeof rawLabels === "object" && !Array.isArray(rawLabels)
+      ? rawLabels as Record<string, unknown>
+      : {};
+    const stack = parseDockerStack("swarm", labels["com.docker.stack.namespace"]) ??
+      parseDockerStack("compose", labels["com.docker.compose.project"]);
+    return { id, name, image, state, status, ...(stack ? { stack } : {}) };
   });
 }
 
@@ -416,7 +435,7 @@ export function buildDockerContainerNotes(
   return `docker-import | image: ${container.image} | status: ${container.status} | source: ${endpoint}`;
 }
 
-export function buildDockerContainerSpecs(container: DockerContainerPreview) {
+export function buildDockerContainerSpecs(container: Pick<DockerContainerPreview, "image">) {
   return `docker-image: ${container.image}`;
 }
 
@@ -436,6 +455,7 @@ function parseSource(row: Record<string, unknown>): DockerImportSource {
     hasToken: Boolean(row.tokenEnc),
     enabled: Number(row.enabled ?? 1) === 1,
     verifyTls: Number(row.verifyTls ?? 1) === 1,
+    autoImportHostDeviceId: row.autoImportHostDeviceId ? String(row.autoImportHostDeviceId) : null,
     lastSyncAt: row.lastSyncAt ? String(row.lastSyncAt) : null,
     lastSyncStatus: row.lastSyncStatus ? String(row.lastSyncStatus) : null,
     lastSyncMessage: row.lastSyncMessage ? String(row.lastSyncMessage) : null,
@@ -488,6 +508,21 @@ export function listDockerImportSources(labId: string) {
     )
     .all(labId) as Array<Record<string, unknown>>;
   return rows.map(parseSource);
+}
+
+export function listDockerStackMembers(labId: string) {
+  return db.prepare(`
+    SELECT link.deviceId, link.stackKind AS kind, link.stackName AS name,
+           source.id AS sourceId, source.name AS sourceName
+    FROM dockerContainerLinks AS link
+    JOIN dockerImportSources AS source ON source.id = link.sourceId
+    JOIN devices AS device ON device.id = link.deviceId AND device.labId = source.labId
+    WHERE source.labId = ? AND link.stackName IS NOT NULL
+  `).all(labId) as Array<DockerStack & {
+    deviceId: string;
+    sourceId: string;
+    sourceName: string;
+  }>;
 }
 
 export function upsertDockerImportSource(input: {
@@ -569,8 +604,8 @@ export function linkDockerContainerDevice(input: {
     `
     INSERT INTO dockerContainerLinks (
       deviceId, sourceId, containerId, containerName, image,
-      state, status, lastSyncedAt, createdAt, updatedAt
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      state, status, lastSyncedAt, createdAt, updatedAt, stackKind, stackName
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(deviceId) DO UPDATE SET
       sourceId = excluded.sourceId,
       containerId = excluded.containerId,
@@ -578,6 +613,8 @@ export function linkDockerContainerDevice(input: {
       image = excluded.image,
       state = excluded.state,
       status = excluded.status,
+      stackKind = excluded.stackKind,
+      stackName = excluded.stackName,
       lastSyncedAt = excluded.lastSyncedAt,
       updatedAt = excluded.updatedAt
   `,
@@ -592,13 +629,66 @@ export function linkDockerContainerDevice(input: {
     now,
     now,
     now,
+    input.container.stack?.kind ?? null,
+    input.container.stack?.name ?? null,
   );
+}
+
+export function isDockerHostInLab(deviceId: string, labId: string) {
+  return Boolean(db.prepare("SELECT 1 FROM devices WHERE id = ? AND labId = ?").get(deviceId, labId));
+}
+
+// Accept an engine-level container name. A fallback ID or a path from legacy links
+// cannot identify a replacement, and Rackpad hostnames are editable.
+function hasStableContainerName(container: DockerContainerPreview) {
+  return container.name !== container.id && DOCKER_CONTAINER_NAME.test(container.name);
+}
+
+export function createDockerInventoryDevice(input: {
+  source: Pick<DockerImportSource, "id" | "labId" | "endpoint">;
+  hostDeviceId: string;
+  hostname: string;
+  container: DockerContainerPreview;
+  importedAt: string;
+}) {
+  const { source, hostDeviceId, hostname, container, importedAt } = input;
+  if (!isDockerHostInLab(hostDeviceId, source.labId)) {
+    throw new ValidationError("Host device not found in lab.", 404);
+  }
+  if (db.prepare(
+    "SELECT 1 FROM devices WHERE labId = ? AND hostname = ? AND parentDeviceId = ?",
+  ).get(source.labId, hostname, hostDeviceId)) {
+    throw new ValidationError(`Hostname ${hostname} is already used on this host.`, 409);
+  }
+  if (db.prepare(`
+    SELECT 1 FROM dockerContainerLinks
+    WHERE sourceId = ? AND (containerId = ? OR containerName = ?)
+  `).get(source.id, container.id, container.name)) {
+    throw new ValidationError("This Docker container is already tracked by the source. Refresh Docker statuses to update it.", 409);
+  }
+
+  const deviceId = createId("d");
+  db.prepare(`
+    INSERT INTO devices (
+      id, labId, hostname, displayName, deviceType, status, placement, parentDeviceId,
+      networkMode, specs, heightU, notes, lastSeen
+    ) VALUES (?, ?, ?, ?, 'container', ?, 'virtual', ?, 'normal', ?, 1, ?, ?)
+  `).run(
+    deviceId, source.labId, hostname, container.name,
+    container.state === "running" ? "online" : "offline", hostDeviceId,
+    buildDockerContainerSpecs(container), buildDockerContainerNotes(container, source.endpoint), importedAt,
+  );
+  linkDockerContainerDevice({ deviceId, sourceId: source.id, container, syncedAt: importedAt });
+  return deviceId;
 }
 
 function emptySyncResult(): DockerStatusSyncResult {
   return {
     sources: 0,
     updated: 0,
+    created: 0,
+    recreated: 0,
+    skipped: 0,
     missing: 0,
     failed: 0,
     devices: [],
@@ -612,6 +702,9 @@ function mergeSyncResult(
 ) {
   target.sources += source.sources;
   target.updated += source.updated;
+  target.created += source.created;
+  target.recreated += source.recreated;
+  target.skipped += source.skipped;
   target.missing += source.missing;
   target.failed += source.failed;
   target.devices.push(...source.devices);
@@ -634,139 +727,159 @@ function updateSourceSyncStatus(
   ).run(syncedAt, status, message, syncedAt, sourceId);
 }
 
-function updateLinkedDeviceFromContainer(input: {
-  deviceId: string;
-  container: DockerContainerPreview;
-  syncedAt: string;
-}) {
-  const deviceStatus = dockerStateToDeviceStatus(input.container.state);
-  db.prepare(
-    `
+function updateLinkedDeviceFromContainer(
+  link: DockerContainerLink,
+  container: DockerContainerPreview,
+  syncedAt: string,
+) {
+  const status = dockerStateToDeviceStatus(container.state);
+  db.prepare(`
     UPDATE devices
-    SET status = ?, lastSeen = CASE WHEN ? = 'online' THEN ? ELSE lastSeen END,
-        specs = ?
-    WHERE id = ?
-  `,
-  ).run(
-    deviceStatus,
-    deviceStatus,
-    input.syncedAt,
-    buildDockerContainerSpecs(input.container),
-    input.deviceId,
-  );
-  db.prepare(
-    `
-    UPDATE dockerContainerLinks
-    SET containerName = ?, image = ?, state = ?, status = ?,
-        lastSyncedAt = ?, updatedAt = ?
-    WHERE deviceId = ?
-  `,
-  ).run(
-    input.container.name,
-    input.container.image,
-    input.container.state,
-    input.container.status,
-    input.syncedAt,
-    input.syncedAt,
-    input.deviceId,
-  );
+    SET status = CASE WHEN status IN ('maintenance', 'unmanaged') THEN status ELSE @status END,
+        lastSeen = CASE WHEN @status = 'online' AND (lastSeen IS NULL OR lastSeen < @syncedAt) THEN @syncedAt ELSE lastSeen END,
+        specs = CASE WHEN specs IS NULL OR specs = @previousSpecs THEN @specs ELSE specs END
+    WHERE id = @deviceId
+  `).run({
+    status, syncedAt, previousSpecs: buildDockerContainerSpecs(link),
+    specs: buildDockerContainerSpecs(container), deviceId: link.deviceId,
+  });
+  linkDockerContainerDevice({
+    deviceId: link.deviceId,
+    sourceId: link.sourceId,
+    container: hasStableContainerName(container) ? container : { ...container, name: link.containerName },
+    syncedAt,
+  });
 }
 
-function updateMissingLinkedDevice(input: {
-  deviceId: string;
-  syncedAt: string;
-}) {
-  db.prepare("UPDATE devices SET status = 'offline' WHERE id = ?").run(
-    input.deviceId,
-  );
-  db.prepare(
-    `
-    UPDATE dockerContainerLinks
-    SET state = 'missing', status = 'not found',
-        lastSyncedAt = ?, updatedAt = ?
-    WHERE deviceId = ?
-  `,
-  ).run(input.syncedAt, input.syncedAt, input.deviceId);
+function updateMissingLinkedDevice(deviceId: string, syncedAt: string) {
+  db.prepare("UPDATE devices SET status = 'offline' WHERE id = ? AND status NOT IN ('maintenance', 'unmanaged')").run(deviceId);
+  db.prepare(`
+    UPDATE dockerContainerLinks SET state = 'missing', status = 'not found',
+        lastSyncedAt = ?, updatedAt = ? WHERE deviceId = ?
+  `).run(syncedAt, syncedAt, deviceId);
 }
 
-export async function syncDockerImportSource(sourceId: string) {
+function reconcileDockerInventory(source: DockerImportSourceRow, containers: DockerContainerPreview[], syncedAt: string) {
   const result = emptySyncResult();
+  result.sources = 1;
+  const links = db.prepare(`
+    SELECT dockerContainerLinks.*, devices.labId AS deviceLabId
+    FROM dockerContainerLinks JOIN devices ON devices.id = dockerContainerLinks.deviceId
+    WHERE dockerContainerLinks.sourceId = ?
+  `).all(source.id) as Array<DockerContainerLink & { deviceLabId: string }>;
+  const byId = new Map(containers.map(container => [container.id, container]));
+  const byName = new Map<string, DockerContainerPreview[]>();
+  for (const container of containers.filter(hasStableContainerName)) {
+    const named = byName.get(container.name) ?? [];
+    named.push(container);
+    byName.set(container.name, named);
+  }
+
+  const linkedIds = new Set(links.map(link => link.containerId));
+  const previousNames = new Map<string, number>();
+  for (const link of links) {
+    previousNames.set(link.containerName, (previousNames.get(link.containerName) ?? 0) + 1);
+  }
+
+  for (const link of links) {
+    if (link.deviceLabId !== source.labId) {
+      result.skipped++;
+      continue;
+    }
+    let container = byId.get(link.containerId);
+    if (!container) {
+      const sameName = link.containerName === link.containerId ? [] : byName.get(link.containerName) ?? [];
+      if (sameName.length && (sameName.length !== 1 || previousNames.get(link.containerName) !== 1 ||
+          linkedIds.has(sameName[0].id))) {
+        // A name must identify exactly one old link and one unclaimed current container.
+        result.skipped++;
+        continue;
+      }
+      container = sameName[0];
+    }
+    if (!container) {
+      updateMissingLinkedDevice(link.deviceId, syncedAt);
+      result.missing++;
+      continue;
+    }
+    if (container.id !== link.containerId) {
+      linkedIds.add(container.id);
+      result.recreated++;
+    }
+    updateLinkedDeviceFromContainer(link, container, syncedAt);
+    result.updated++;
+  }
+
+  const hostDeviceId = source.autoImportHostDeviceId;
+  if (hostDeviceId && isDockerHostInLab(hostDeviceId, source.labId)) {
+    const occupied = new Set((db.prepare(
+      "SELECT hostname FROM devices WHERE labId = ? AND parentDeviceId = ?",
+    ).all(source.labId, hostDeviceId) as Array<{ hostname: string }>).map(row => row.hostname));
+    for (const container of containers) {
+      if (linkedIds.has(container.id)) continue;
+      if (byName.get(container.name)?.length !== 1 || previousNames.has(container.name) ||
+          occupied.has(container.name)) {
+        result.skipped++;
+        continue;
+      }
+      createDockerInventoryDevice({ source, hostDeviceId, container, hostname: container.name, importedAt: syncedAt });
+      occupied.add(container.name);
+      result.created++;
+    }
+  } else if (hostDeviceId) {
+    result.failed = 1;
+    result.errors.push("The Docker auto-import host is no longer in this lab.");
+  }
+  return result;
+}
+
+async function runDockerImportSourceSync(sourceId: string) {
   const source = getDockerImportSourceRow(sourceId);
   if (!source) {
-    result.failed = 1;
-    result.errors.push("Docker import source not found.");
-    return result;
+    return { ...emptySyncResult(), failed: 1, errors: ["Docker import source not found."] };
   }
   if (!source.enabled) {
     throw new ValidationError("Docker import source is disabled.", 409);
   }
 
-  result.sources = 1;
+  let result: DockerStatusSyncResult;
   const syncedAt = new Date().toISOString();
-  const links = db
-    .prepare(
-      `
-      SELECT dockerContainerLinks.*
-      FROM dockerContainerLinks
-      JOIN devices ON devices.id = dockerContainerLinks.deviceId
-      WHERE dockerContainerLinks.sourceId = ?
-      ORDER BY devices.hostname, dockerContainerLinks.containerId
-    `,
-    )
-    .all(sourceId) as DockerContainerLink[];
-
+  const sourceIsCurrent = () => isDeepStrictEqual(getDockerImportSourceRow(sourceId), source);
   try {
-    const containers = await fetchDockerContainersPreview(
-      source.endpoint,
-      decryptDockerToken(source),
-      { verifyTls: Number(source.verifyTls ?? 1) === 1 },
-    );
-    const byId = new Map(
-      containers.map((container) => [container.id, container]),
-    );
+    const containers = await fetchDockerContainersPreview(source.endpoint, decryptDockerToken(source), {
+      verifyTls: Number(source.verifyTls ?? 1) === 1,
+    });
 
-    for (const link of links) {
-      const container = byId.get(link.containerId);
-      if (!container) {
-        updateMissingLinkedDevice({ deviceId: link.deviceId, syncedAt });
-        result.missing += 1;
-        continue;
+    result = db.transaction(() => {
+      if (!sourceIsCurrent()) {
+        throw new ValidationError("Docker import source changed during refresh. Run it again.", 409);
       }
-      updateLinkedDeviceFromContainer({
-        deviceId: link.deviceId,
-        container,
-        syncedAt,
-      });
-      result.updated += 1;
-    }
-
-    updateSourceSyncStatus(
-      sourceId,
-      "ok",
-      `Synced ${result.updated} container(s), ${result.missing} missing.`,
-      syncedAt,
-    );
+      const result = reconcileDockerInventory(source, containers, syncedAt);
+      const summary = `Synced ${result.updated} container(s), ${result.recreated} recreated, ${result.created} imported, ${result.missing} missing, ${result.skipped} skipped.`;
+      updateSourceSyncStatus(sourceId, result.errors.length ? "error" : "ok", [summary, ...result.errors].join(" "), syncedAt);
+      return result;
+    })();
   } catch (error) {
-    const message =
-      error instanceof Error ? error.message : "Docker status sync failed.";
-    updateSourceSyncStatus(sourceId, "error", message, syncedAt);
-    result.failed = 1;
-    result.errors.push(message);
+    const message = error instanceof ValidationError ? error.message : "Docker status sync failed.";
+    if (sourceIsCurrent()) updateSourceSyncStatus(sourceId, "error", message, syncedAt);
+    result = { ...emptySyncResult(), sources: 1, failed: 1, errors: [message] };
   }
 
-  result.devices = db
-    .prepare(
-      `
-      SELECT devices.*
-      FROM devices
-      JOIN dockerContainerLinks ON dockerContainerLinks.deviceId = devices.id
-      WHERE dockerContainerLinks.sourceId = ?
-      ORDER BY devices.hostname, devices.id
-    `,
-    )
-    .all(sourceId) as Array<Record<string, unknown>>;
-
+  result.devices = db.prepare(`
+    SELECT devices.* FROM devices JOIN dockerContainerLinks ON dockerContainerLinks.deviceId = devices.id
+    WHERE dockerContainerLinks.sourceId = ? AND devices.labId = ? ORDER BY devices.hostname, devices.id
+  `).all(sourceId, source.labId) as Array<Record<string, unknown>>;
   return result;
+}
+
+const activeDockerSourceSyncs = new Map<string, Promise<DockerStatusSyncResult>>();
+
+export function syncDockerImportSource(sourceId: string) {
+  const active = activeDockerSourceSyncs.get(sourceId);
+  if (active) return active;
+  const run = runDockerImportSourceSync(sourceId).finally(() => activeDockerSourceSyncs.delete(sourceId));
+  activeDockerSourceSyncs.set(sourceId, run);
+  return run;
 }
 
 export async function syncDockerImportSourcesForLab(labId: string) {
@@ -777,7 +890,9 @@ export async function syncDockerImportSourcesForLab(labId: string) {
     .all(labId) as Array<{ id: string }>;
   const result = emptySyncResult();
   for (const row of rows) {
-    mergeSyncResult(result, await syncDockerImportSource(row.id));
+    if (getDockerImportSourceRow(row.id)?.enabled) {
+      mergeSyncResult(result, await syncDockerImportSource(row.id));
+    }
   }
   return result;
 }
@@ -790,7 +905,9 @@ export async function syncDockerImportSources() {
     .all() as Array<{ id: string }>;
   const result = emptySyncResult();
   for (const row of rows) {
-    mergeSyncResult(result, await syncDockerImportSource(row.id));
+    if (getDockerImportSourceRow(row.id)?.enabled) {
+      mergeSyncResult(result, await syncDockerImportSource(row.id));
+    }
   }
   return result;
 }

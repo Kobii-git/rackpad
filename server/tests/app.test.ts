@@ -29,7 +29,7 @@ process.env.SNMP_INVENTORY_SYNC = "1";
 const { createApp } = await import("../app.js");
 const { CURRENT_SCHEMA_VERSION, db } = await import("../db.js");
 const { setBootstrapState } = await import("../lib/auth.js");
-const { setDockerHttpJsonFetcherForTests } =
+const { setDockerHttpJsonFetcherForTests, startDockerStatusSyncLoop, syncDockerImportSource } =
   await import("../lib/docker-import.js");
 const { resetLocalUserPassword } = await import("../lib/password-reset.js");
 const { parseIeeeOuiText } = await import("../lib/oui.js");
@@ -10617,7 +10617,7 @@ test("Docker, monitor TLS, and duplicate MAC migrations default existing rows sa
     DROP INDEX idx_docker_import_sources_enabled;
     DROP INDEX idx_docker_import_sources_lab_id;
 
-    DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
+    ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
     ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
@@ -10760,7 +10760,7 @@ test("storage topology migration upgrades a version-34 database without changing
     DROP TABLE driveSlots;
     DROP TABLE storageDrives;
     DROP TABLE driveBayTemplates;
-    DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
+    ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
     ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
@@ -10894,7 +10894,7 @@ test("integration migrations upgrade schema 35 and remap legacy mirror schedules
   initializeDatabase();
   const legacy = new Database(legacyPath);
   legacy.exec(`
-    DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
+    ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
     ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
@@ -11004,7 +11004,7 @@ test("integration migrations upgrade schema 35 and remap legacy mirror schedules
     ALTER TABLE portLinks DROP COLUMN label;
     ALTER TABLE portLinks DROP COLUMN visible;
     ALTER TABLE portLinks DROP COLUMN routeWaypoints;
-    DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
+    ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
     ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; ALTER TABLE integrationConnections DROP COLUMN healthPollingEnabled; ALTER TABLE integrationConnections DROP COLUMN healthIntervalSeconds; ALTER TABLE integrationConnections DROP COLUMN healthLastCheckedAt; ALTER TABLE integrationConnections DROP COLUMN healthLastError; DROP TRIGGER floorplan_background_revision; DROP TRIGGER floorplan_marker_insert; DROP TRIGGER floorplan_marker_update; DROP TRIGGER floorplan_marker_delete; DROP TRIGGER floorplan_device_room; DROP TRIGGER floorplan_rack_room; DROP TABLE roomFloorplanMarkers; DROP TABLE roomFloorplans; DROP TRIGGER device_reference_immutable; DROP TRIGGER cable_reference_immutable; DROP INDEX idx_devices_publicReference; DROP INDEX idx_portLinks_publicReference; ALTER TABLE devices DROP COLUMN publicReference; ALTER TABLE portLinks DROP COLUMN publicReference; ALTER TABLE auditLog DROP COLUMN labIds; DROP INDEX IF EXISTS idx_auditLog_entity; ALTER TABLE deviceMonitors DROP COLUMN lastAlertAttemptAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertKind; ALTER TABLE deviceServices DROP COLUMN transportProtocol; ALTER TABLE deviceServices DROP COLUMN networkPort; ALTER TABLE rooms DROP COLUMN headerColor; ALTER TABLE racks DROP COLUMN headerColor; ALTER TABLE devices DROP COLUMN labelPosition; DROP TRIGGER cable_guide_device_delete;
     DROP TRIGGER cable_guide_device_room;
@@ -11383,6 +11383,205 @@ test("docker import stores a sync source and refreshes container status", async 
     assert.equal(updatedLink.state, "exited");
     assert.equal(updatedLink.status, "Exited (0) 10 seconds ago");
   } finally {
+    setDockerHttpJsonFetcherForTests(null);
+  }
+});
+
+test("scheduled Docker sync relinks recreated containers and imports new ones only for opted-in hosts", async (t) => {
+  const adminToken = await bootstrapAdmin();
+  const headers = { authorization: `Bearer ${adminToken}` };
+  const endpoint = "https://8.8.8.8/api/endpoints/12/docker";
+  const host = await app.inject({
+    method: "POST", url: "/api/devices", headers,
+    payload: { labId: "lab_home", hostname: "docker-sync-host", deviceType: "server" },
+  });
+  assert.equal(host.statusCode, 201, host.body);
+  const hostId = host.json().id as string;
+  db.prepare("INSERT INTO labs (id, name) VALUES ('docker-other-lab', 'Separate Docker lab')").run();
+  db.prepare("INSERT INTO devices (id, labId, hostname, deviceType) VALUES ('docker-other-host', 'docker-other-lab', 'other-host', 'server')").run();
+
+  const row = (id: string, name: string, image = "example/worker:1") => ({
+    Id: id, Names: [`/${name}`], Image: image, State: "running", Status: "Up",
+    Labels: name === "worker" ? { "com.docker.compose.project": "storefront" } :
+      name === "gateway" ? { "com.docker.stack.namespace": "edge" } : {},
+  });
+  let snapshot = [row("old-worker", "worker"), row("gateway-v1", "gateway")];
+  setDockerHttpJsonFetcherForTests(async (url) => {
+    assert.equal(url.toString(), `${endpoint}/containers/json?all=1`);
+    return snapshot;
+  });
+
+  let stop: (() => void) | undefined;
+  try {
+    const importContainer = (id: string, hostname: string) => app.inject({
+      method: "POST", url: "/api/imports/docker/import", headers,
+      payload: { endpoint, labId: "lab_home", hostDeviceId: hostId, containerId: id, hostname },
+    });
+    const imported = await importContainer("old-worker", "curated-worker");
+    assert.equal(imported.statusCode, 201, imported.body);
+    const workerId = imported.json().id as string;
+    db.prepare("UPDATE devices SET notes = 'Operator notes' WHERE id = ?").run(workerId);
+
+    const source = db.prepare("SELECT id, autoImportHostDeviceId FROM dockerImportSources WHERE endpoint = ?")
+      .get(endpoint) as { id: string; autoImportHostDeviceId: string | null };
+    assert.equal(source.autoImportHostDeviceId, null);
+
+    const stackUrl = "/api/imports/docker/stacks?labId=lab_home";
+    const homeViewer = await createUserAndLogin(adminToken, {
+      username: "docker-stack-viewer", displayName: "Docker Stack Viewer",
+      password: "docker-stack-viewer-fixture", role: "viewer",
+      labAccess: [{ labId: "lab_home", role: "viewer" }],
+    });
+    const otherViewer = await createUserAndLogin(adminToken, {
+      username: "docker-stack-other", displayName: "Docker Stack Other Viewer",
+      password: "docker-stack-other-fixture", role: "viewer",
+      labAccess: [{ labId: "docker-other-lab", role: "viewer" }],
+    });
+    assert.equal((await app.inject({ url: stackUrl })).statusCode, 401);
+    assert.equal((await app.inject({
+      url: stackUrl, headers: { authorization: `Bearer ${otherViewer}` },
+    })).statusCode, 403);
+    const listStacks = async () => {
+      const response = await app.inject({ url: stackUrl, headers: { authorization: `Bearer ${homeViewer}` } });
+      assert.equal(response.statusCode, 200, response.body);
+      return response.json() as Array<{ deviceId: string; kind: string; name: string; sourceId: string; sourceName: string }>;
+    };
+    const expectedStack = (deviceId: string, kind: string, name: string) => ({
+      deviceId, kind, name, sourceId: source.id, sourceName: "8.8.8.8/api/endpoints/12/docker",
+    });
+    assert.deepEqual(await listStacks(), [expectedStack(workerId, "compose", "storefront")]);
+
+    const setHost = (id: string | null) => app.inject({
+      method: "PATCH", url: `/api/imports/docker/sources/${source.id}`, headers,
+      payload: { autoImportHostDeviceId: id },
+    });
+    assert.equal((await setHost("docker-other-host")).statusCode, 404);
+
+    t.mock.timers.enable({ apis: ["setInterval"] });
+    stop = startDockerStatusSyncLoop(1_000);
+    const sourceStatus = db.prepare("SELECT lastSyncStatus, lastSyncMessage FROM dockerImportSources WHERE id = ?");
+    const links = db.prepare(
+      "SELECT deviceId, containerId, state FROM dockerContainerLinks WHERE sourceId = ? ORDER BY containerId",
+    );
+    const device = db.prepare("SELECT hostname, parentDeviceId, specs, notes, status FROM devices WHERE id = ?");
+    async function tickUntil(status: string, message: RegExp) {
+      t.mock.timers.tick(1_000);
+      for (let attempt = 0; attempt < 100; attempt++) {
+        const saved = sourceStatus.get(source.id) as { lastSyncStatus: string | null; lastSyncMessage: string | null };
+        if (saved.lastSyncStatus === status && message.test(saved.lastSyncMessage ?? "")) return;
+        await new Promise(resolve => setTimeout(resolve, 5));
+      }
+      assert.fail(`Expected scheduled status ${status} with message ${message}; got ${JSON.stringify(sourceStatus.get(source.id))}`);
+    }
+
+    await tickUntil("ok", /0 imported/);
+    assert.deepEqual(links.all(source.id), [{ deviceId: workerId, containerId: "old-worker", state: "running" }]);
+
+    const enabled = await setHost(hostId);
+    assert.equal(enabled.statusCode, 200, enabled.body);
+    assert.equal(enabled.json().autoImportHostDeviceId, hostId);
+    snapshot = [row("new-worker", "worker", "example/worker:2"), row("gateway-v1", "gateway")];
+    await tickUntil("ok", /1 recreated, 1 imported/);
+    const currentLinks = links.all(source.id) as Array<{ deviceId: string; containerId: string; state: string }>;
+    const gateway = currentLinks.find(link => link.containerId === "gateway-v1");
+    assert.ok(gateway);
+    assert.deepEqual(currentLinks, [
+      { deviceId: gateway.deviceId, containerId: "gateway-v1", state: "running" },
+      { deviceId: workerId, containerId: "new-worker", state: "running" },
+    ]);
+    assert.deepEqual(device.get(workerId), {
+      hostname: "curated-worker", parentDeviceId: hostId, specs: "docker-image: example/worker:2",
+      notes: "Operator notes", status: "online",
+    });
+    assert.equal((await importContainer("new-worker", "duplicate-worker")).statusCode, 409);
+    assert.deepEqual(links.all(source.id), currentLinks);
+
+    snapshot = [row("new-worker", "worker", "example/worker:2")];
+    await tickUntil("ok", /0 recreated, 0 imported, 1 missing/);
+    assert.deepEqual(device.get(gateway.deviceId), {
+      hostname: "gateway", parentDeviceId: hostId, specs: "docker-image: example/worker:1",
+      notes: `docker-import | image: example/worker:1 | status: Up | source: ${endpoint}`, status: "offline",
+    });
+    assert.equal((links.all(source.id) as Array<{ state: string }>)[0].state, "missing");
+    const checkStacks = async () => assert.deepEqual(
+      (await listStacks()).sort((a, b) => a.kind.localeCompare(b.kind)),
+      [expectedStack(workerId, "compose", "storefront"), expectedStack(gateway.deviceId, "swarm", "edge")],
+    );
+    await checkStacks();
+
+    snapshot = [row("still-running", "other"), row("still-running", "duplicate")];
+    await tickUntil("error", /duplicate id/);
+    assert.equal((device.get(workerId) as { status: string }).status, "online");
+    assert.equal(links.all(source.id).length, 2);
+    stop();
+    stop = undefined;
+
+    let notifyFetchStarted!: () => void;
+    const fetchStarted = new Promise<void>(resolve => { notifyFetchStarted = resolve; });
+    let finishFetch!: () => void;
+    const fetchCanFinish = new Promise<void>(resolve => { finishFetch = resolve; });
+    setDockerHttpJsonFetcherForTests(async () => {
+      notifyFetchStarted();
+      await fetchCanFinish;
+      return [row("next-worker", "worker", "example/worker:3"), row("stale-gateway", "gateway")];
+    });
+    const inFlight = syncDockerImportSource(source.id);
+    await fetchStarted;
+    const sameRun = syncDockerImportSource(source.id);
+    assert.equal(sameRun, inFlight);
+    try {
+      const disabled = await app.inject({
+        method: "PATCH", url: `/api/imports/docker/sources/${source.id}`, headers, payload: { enabled: false },
+      });
+      assert.equal(disabled.statusCode, 200, disabled.body);
+    } finally {
+      finishFetch();
+    }
+    assert.match((await inFlight).errors[0], /source changed/);
+    assert.equal((device.get(workerId) as { specs: string }).specs, "docker-image: example/worker:2");
+    assert.equal(links.all(source.id).length, 2);
+
+    const backup = await app.inject({ method: "GET", url: "/api/admin/export", headers });
+    assert.equal(backup.statusCode, 200);
+    const exported = backup.json();
+    const savedSource = (data: typeof exported) => data.data.dockerImportSources.find((entry: { id: string }) => entry.id === source.id);
+    assert.equal(savedSource(exported).autoImportHostDeviceId, hostId);
+    assert.equal(savedSource(exported).tokenEnc, null);
+    const savedWorker = (data: typeof exported) => data.data.dockerContainerLinks.find(
+      (entry: { deviceId: string }) => entry.deviceId === workerId,
+    );
+    assert.equal(savedWorker(exported).stackName, "storefront");
+    assert.equal(savedWorker(exported).stackKind, "compose");
+    const invalidStack = structuredClone(exported);
+    savedWorker(invalidStack).stackName = null;
+    const rejectedStack = await app.inject({
+      method: "POST", url: "/api/admin/restore", headers, payload: invalidStack,
+    });
+    assert.equal(rejectedStack.statusCode, 422, rejectedStack.body);
+    await checkStacks();
+
+    const invalid = structuredClone(exported);
+    savedSource(invalid).autoImportHostDeviceId = "docker-other-host";
+    const rejected = await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: invalid });
+    assert.equal(rejected.statusCode, 422, rejected.body);
+    assert.deepEqual(device.get(workerId), {
+      hostname: "curated-worker", parentDeviceId: hostId, specs: "docker-image: example/worker:2",
+      notes: "Operator notes", status: "online",
+    });
+    const restored = await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: exported });
+    assert.equal(restored.statusCode, 200, restored.body);
+    assert.deepEqual(db.prepare("SELECT autoImportHostDeviceId FROM dockerImportSources WHERE id = ?").get(source.id),
+      { autoImportHostDeviceId: hostId });
+    assert.equal(links.all(source.id).length, 2);
+    // Logical restore resets sessions, so inspect persisted links after replacing the backup.
+    assert.deepEqual(db.prepare(
+      "SELECT containerId, stackKind, stackName FROM dockerContainerLinks WHERE sourceId = ? ORDER BY containerId",
+    ).all(source.id), [
+      { containerId: "gateway-v1", stackKind: "swarm", stackName: "edge" },
+      { containerId: "new-worker", stackKind: "compose", stackName: "storefront" },
+    ]);
+  } finally {
+    stop?.();
     setDockerHttpJsonFetcherForTests(null);
   }
 });
@@ -12217,6 +12416,7 @@ async function createUserAndLogin(
     displayName: string;
     password: string;
     role: "editor" | "viewer";
+    labAccess?: Array<{ labId: string; role: "editor" | "viewer" }>;
   },
 ) {
   const createRes = await app.inject({

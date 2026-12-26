@@ -1,6 +1,6 @@
 # Docker / Portainer Import
 
-Rackpad includes a read-only Docker / Portainer import for previewing containers, importing selected rows as `container` devices, and refreshing their status from the Docker API.
+Rackpad includes a read-only Docker / Portainer import for previewing containers, importing selected rows as `container` devices, and reconciling them from the Docker API on a schedule.
 
 Open Rackpad → **Imports** → **Docker container import**.
 
@@ -12,7 +12,7 @@ Open Rackpad → **Imports** → **Docker container import**.
 4. Optionally supply an API token for HTTP mode. Preview uses it for the current request; imported containers store the token encrypted so Rackpad can refresh status later.
 5. Preview containers (name, image, state/status).
 6. Choose a compute host device in the lab and import one container as a virtual `container` workload attached to that host.
-7. Use **Refresh Docker statuses** to update imported containers immediately, or let the server background sync do it automatically.
+7. On the saved source, select an **Auto-import host** to import newly discovered containers under that host. Leave it **Disabled** to refresh only containers already linked to the source. Use **Refresh Docker statuses** to run the sync immediately.
 
 For socket mode, add the Docker socket as a read-only mount in your compose file:
 
@@ -36,30 +36,46 @@ Imported containers store:
 ## Safety Guarantees
 
 - API tokens are encrypted with `RACKPAD_SECRET_KEY` before they are persisted.
-- Background status sync is read-only and only queries Docker/Portainer endpoints already used for imported containers.
-- No write-back to Docker (stop/start/remove) is attempted.
-- Import only creates a new device record; it does not modify IPAM or VLAN data.
+- Sync reads container inventory from saved Docker and Portainer endpoints. It writes inventory updates only in Rackpad.
+- A failed or malformed inventory response leaves the source’s devices as they were.
+- Container deletion stays manual in Rackpad.
 - Mounting the Docker socket gives Rackpad access to the host Docker API. Rackpad only calls read-only container-list endpoints for this feature, but the Docker socket itself is a privileged interface.
 
-## Status Sync
+## Scheduled Sync
 
-The Rackpad server refreshes Docker import statuses every five minutes by default. Set `DOCKER_STATUS_SYNC_INTERVAL_MS=0` to disable the background sync, or provide another interval in milliseconds.
+The Rackpad server syncs enabled Docker import sources every five minutes by default. Set `DOCKER_STATUS_SYNC_INTERVAL_MS=0` to disable the background sync, or provide another interval in milliseconds.
 
-When a container is still present, Rackpad updates the imported device's `status`, `lastSeen`, image specs, and Docker link metadata. If Docker no longer returns the container, Rackpad marks the imported device offline.
+Rackpad matches a container by Docker ID first. If Docker recreates it with the same unambiguous name on the same saved source, Rackpad attaches the new Docker ID to the existing device. The Rackpad device ID, local name, parent, notes, and links are preserved. Running containers refresh **Last seen**. Docker updates the link’s image and status, and Rackpad updates image specs it owns.
+
+With an auto-import host selected, new containers become device records under that host. Ambiguous identities and names already in use on the target host are skipped and counted in the source’s last result. When a container is absent from a successful inventory response, its existing record stays in Rackpad and becomes offline. Maintenance and unmanaged statuses are preserved. If you manually delete a record while Docker still reports that container, an enabled auto-import source can discover it again.
+
+## Compose Projects and Swarm Stacks
+
+Open **Compute**, or the **Compute** tab on a host, to see containers grouped under
+their Compose project or Docker Swarm stack. Standalone containers appear directly
+under their host. Groups are scoped to the host and saved Docker source.
+
+Rackpad uses the container's `com.docker.compose.project` or
+`com.docker.stack.namespace` label. The Swarm stack takes precedence when both
+labels are present. Existing imports get their group after the next successful
+sync. Missing containers retain their group and become offline, unless their
+Rackpad status is maintenance or unmanaged. Delete their records manually.
 
 ## Deferred Work
 
 - Portainer environment selection UI
 - Health rollups on the host device
 - Automatic port/interface synthesis from exposed container ports
-- Bulk import and compose-stack grouping
+- Scheduled Dockhand inventory
 - TLS client certificate auth for locked-down Docker endpoints
 
 ## API Endpoints
 
 - `POST /api/imports/docker/preview` — list containers from a provided endpoint
 - `POST /api/imports/docker/import` — create one imported `container` device
-- `POST /api/imports/docker/sync` — refresh statuses for Docker imports in a lab
+- `PATCH /api/imports/docker/sources/:id` updates the source, including its optional `autoImportHostDeviceId`. Send `null` to disable new-container discovery.
+- `GET /api/imports/docker/stacks?labId=…` lists the lab’s grouped Docker device IDs and their project or stack names.
+- `POST /api/imports/docker/sync` syncs one saved source or all enabled sources in a lab.
 
 ## Tests
 
