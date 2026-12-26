@@ -33,6 +33,7 @@ import {
   useStore,
 } from "@/lib/store";
 import { buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
+import { getPortVirtualSwitches } from "@/lib/virtual-switches";
 import type {
   Device,
   DeviceType,
@@ -576,13 +577,10 @@ export default function PortView() {
   const allVisiblePortsSelected =
     visibleDevicePorts.length > 0 &&
     visibleDevicePorts.every((port) => selectedPortIds.has(port.id));
-  const candidateVirtualSwitches = useMemo(() => {
-    if (!device) return [];
-    const hostDeviceId = device.parentDeviceId ?? device.id;
-    return virtualSwitches.filter(
-      (virtualSwitch) => virtualSwitch.hostDeviceId === hostDeviceId,
-    );
-  }, [device, virtualSwitches]);
+  const candidateVirtualSwitches = useMemo(
+    () => getPortVirtualSwitches(device, virtualSwitches),
+    [device, virtualSwitches],
+  );
 
   useEffect(() => {
     if (!visibleDevicePorts.length) {

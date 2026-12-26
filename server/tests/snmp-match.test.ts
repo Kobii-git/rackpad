@@ -4,6 +4,7 @@ import {
   evaluateSnmpMatch,
   isValidSnmpRegex,
   matchPortForInterface,
+  matchPortsForInterfaces,
   operStatusToLinkState,
 } from "../lib/snmp-match.js";
 
@@ -54,6 +55,69 @@ test("matchPortForInterface prefers snmpIfIndex then normalized port names", () 
     },
   );
   assert.equal(byName, "port-3");
+});
+
+test("Omada interface discovery matches all physical ports by label and leaves the VLAN unmatched", () => {
+  const ports = Array.from({ length: 28 }, (_, index) => ({
+    id: `port-${index + 1}`,
+    name: `Port ${index + 1}`,
+  }));
+  for (let number = 1; number <= ports.length; number++) {
+    const ifIndex = 49152 + number;
+    const media = number <= 24 ? "two" : "ten";
+    assert.equal(matchPortForInterface(ports, {
+      ifIndex,
+      descr: `${media}-gigabitEthernet 1/0/${number}`,
+      operStatusOid: `1.3.6.1.2.1.2.2.1.8.${ifIndex}`,
+    }), `port-${number}`);
+  }
+  assert.equal(matchPortForInterface(ports, {
+    ifIndex: 1,
+    descr: "Vlan-interface1",
+    alias: "Port 1",
+    operStatusOid: "1.3.6.1.2.1.2.2.1.8.1",
+  }), null);
+});
+
+test("interface matching preserves explicit bindings and rejects ambiguous or synthetic matches", () => {
+  const entry = {
+    ifIndex: 11,
+    descr: "GigabitEthernet1/0/11",
+    name: "Gi1/0/11",
+    alias: "Port 1",
+    operStatusOid: "1.3.6.1.2.1.2.2.1.8.11",
+  };
+  const short = { id: "short", name: "Port 1" };
+  const exact = { id: "exact", name: "Gi1/0/11" };
+  const ambiguous = { id: "duplicate", name: "GigabitEthernet1/0/11" };
+  const bound = { ...short, snmpIfIndex: 11 };
+
+  assert.equal(matchPortForInterface([short, exact], entry), "exact");
+  assert.equal(matchPortForInterface([exact, bound], entry), "short");
+  assert.equal(matchPortForInterface([bound, { ...exact, snmpIfIndex: 11 }], entry), null);
+  assert.equal(matchPortForInterface([short, exact, ambiguous], entry), null);
+  assert.equal(matchPortForInterface([{ ...exact, snmpIfIndex: 31 }, short], entry), null);
+  assert.equal(matchPortForInterface([short], { ...entry, descr: "uplink", name: null }), "short");
+  assert.equal(matchPortForInterface([{ id: "number", name: "Port 11" }], {
+    ...entry, descr: "unmapped", name: null, alias: null,
+  }), null);
+  assert.equal(matchPortForInterface([{ id: "near", name: "Gi1/01/1" }], {
+    ...entry, alias: null,
+  }), null);
+  assert.equal(matchPortForInterface([{ id: "stack", name: "Port 11" }], {
+    ...entry, descr: "two-gigabitEthernet 2/0/11", name: null, alias: null,
+  }), null);
+});
+
+test("discovery does not offer a port claimed by two interfaces", () => {
+  const interfaces = [11, 12].map(ifIndex => ({
+    ifIndex,
+    descr: "Gi1/0/11",
+    operStatusOid: `1.3.6.1.2.1.2.2.1.8.${ifIndex}`,
+  }));
+  const port = { id: "port-11", name: "Gi1/0/11" };
+  assert.equal(matchPortsForInterfaces([port], interfaces).size, 0);
+  assert.deepEqual([...matchPortsForInterfaces([{ ...port, snmpIfIndex: 11 }], interfaces)], [[11, port.id]]);
 });
 
 test("operStatusToLinkState maps monitor results to port link states", () => {

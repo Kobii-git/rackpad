@@ -167,6 +167,7 @@ function PortSection({
                 devicesById={devicesById}
                 vlansById={vlansById}
                 virtualSwitchesById={virtualSwitchesById}
+                snmpVerifiedPortIds={snmpVerifiedPortIds}
                 onSelect={onSelectPort}
                 selected={selectedPortId === port.id}
                 delay={index * 0.012 + 0.05}

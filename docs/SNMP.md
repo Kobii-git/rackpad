@@ -79,6 +79,12 @@ poll results (and matching traps) drive the port's link-state badge across Ports
 the Dashboard, and the Visualizer. Discover/import reads IF-MIB so a port's speed
 can be auto-filled from `ifHighSpeed` when it isn't set manually.
 
+Discovery prefers an existing `ifIndex` binding, then looks for a unique port
+label. On single-switch Omada interfaces such as `two-gigabitEthernet 1/0/11`,
+it can match the physical number to `Port 11`. Ambiguous matches and logical
+interfaces without an explicit binding remain unlinked. Review the linked port
+in the monitor editor if an earlier import attached a monitor to the wrong port.
+
 ## Traps
 
 The UDP trap receiver is disabled by default. Set `SNMP_TRAP_ENABLED=1` to start it.
