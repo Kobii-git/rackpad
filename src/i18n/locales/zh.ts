@@ -505,6 +505,7 @@ export const zh = {
   "Rear": "背面",
   "Face": "朝向",
   "Speed": "速率",
+  "Observed link speed": "观测到的链路速率",
   "Mode": "模式",
   "Linked to": "连接到",
   "Select": "选择",

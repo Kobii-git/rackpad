@@ -1182,6 +1182,7 @@ export interface DiscoveredSnmpInterface {
 }
 
 export interface DeviceMonitor {
+  observedLinkSpeedMbps?: number | null;
   pendingAlertKind?: "down" | "recovery" | "repeat" | null;
   pendingAlertAt?: string | null;
   lastAlertAttemptAt?: string | null;

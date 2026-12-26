@@ -129,6 +129,7 @@ test("native recovery preserves Proxmox observations and accepts a schema 65 sna
     fixture(legacy, "schema 65", 65);
     const legacyWriter = new Database(legacy);
     try {
+      legacyWriter.exec("ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;");
       legacyWriter.exec("DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations;");
     } finally {
       legacyWriter.close();
@@ -143,6 +144,62 @@ test("native recovery preserves Proxmox observations and accepts a schema 65 sna
     try {
       assert.deepEqual(migrated.prepare("SELECT version FROM schemaVersion").get(), { version: CURRENT_SCHEMA_VERSION });
       assert.deepEqual(migrated.prepare("SELECT * FROM proxmoxObservations").all(), []);
+    } finally {
+      migrated.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("native recovery preserves SNMP link speeds and migrates schema 66 without inventing observations", async () => {
+  const directory = temporaryRestoreDirectory();
+  const active = path.join(directory, "active.db");
+  const source = path.join(directory, "source.db");
+  const checkedAt = "2026-12-26T12:00:00.000Z";
+  try {
+    fixture(active, "before");
+    fixture(source, "speed fixture");
+    const writer = new Database(source);
+    try {
+      writer.exec(`
+        INSERT INTO labs (id, name) VALUES ('lab-speed', 'Fixture lab');
+        INSERT INTO devices (id, labId, hostname, deviceType) VALUES ('switch-one', 'lab-speed', 'fixture', 'switch');
+        INSERT INTO ports (id, deviceId, name, position, kind, speed)
+        VALUES ('port-one', 'switch-one', 'Port 1', 1, 'rj45', '2.5G');
+      `);
+      writer.prepare(`INSERT INTO deviceMonitors (id, deviceId, name, type, portId, lastCheckAt, observedLinkSpeedMbps)
+        VALUES ('mon-one', 'switch-one', 'Port 1', 'snmp', 'port-one', ?, 1000)`).run(checkedAt);
+    } finally {
+      writer.close();
+    }
+    await restoreNativeBackup({ source, active });
+    const restored = new Database(active, { readonly: true });
+    try {
+      assert.deepEqual(restored.prepare("SELECT observedLinkSpeedMbps, lastCheckAt FROM deviceMonitors").get(),
+        { observedLinkSpeedMbps: 1000, lastCheckAt: checkedAt });
+    } finally {
+      restored.close();
+    }
+
+    const old = new Database(source);
+    try {
+      old.exec("ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps; UPDATE schemaVersion SET version = 66;");
+    } finally {
+      old.close();
+    }
+    await restoreNativeBackup({ source, active });
+    const upgrade = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", "await import('./server/db.ts')"], {
+      encoding: "utf8",
+      env: { ...process.env, DATABASE_PATH: active },
+    });
+    assert.equal(upgrade.status, 0, upgrade.stderr);
+    const migrated = new Database(active, { readonly: true });
+    try {
+      assert.deepEqual(migrated.prepare("SELECT version FROM schemaVersion").get(), { version: CURRENT_SCHEMA_VERSION });
+      assert.deepEqual(migrated.prepare("SELECT observedLinkSpeedMbps, lastCheckAt FROM deviceMonitors").get(),
+        { observedLinkSpeedMbps: null, lastCheckAt: checkedAt });
+      assert.deepEqual(migrated.prepare("SELECT speed FROM ports").get(), { speed: "2.5G" });
     } finally {
       migrated.close();
     }

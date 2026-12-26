@@ -505,6 +505,7 @@ export const af = {
   "Rear": "Agter",
   "Face": "Kant",
   "Speed": "Spoed",
+  "Observed link speed": "Waargenome skakelspoed",
   "Mode": "Modus",
   "Linked to": "Gekoppel aan",
   "Select": "Kies",

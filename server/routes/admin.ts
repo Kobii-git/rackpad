@@ -55,6 +55,7 @@ import { cidrContainsHostIp, cidrOverlaps, ipToInt } from "../lib/ip-cidr.js";
 import { getSubnetIntegrity } from "../lib/subnet-integrity.js";
 import { listAssignmentIntegrityIssues } from "../lib/ip-assignment-integrity.js";
 import { getSnmpProfile } from "../lib/snmp-profiles/index.js";
+import { isObservedLinkSpeed } from "../lib/snmp-if-mib.js";
 import {
   BUILT_IN_DEVICE_TYPES,
   deviceTypeLineageFromParents,
@@ -1425,7 +1426,15 @@ const restoreBackupSnapshot = db.transaction(
     const deviceMonitors = normalizeArrayRecordArray(
       data.deviceMonitors,
       "data.deviceMonitors",
-    ).map(row => Object.assign({}, row, parsePendingAlertState(row)));
+    ).map(row => {
+      if (row.observedLinkSpeedMbps != null && (
+        row.type !== "snmp" || !isObservedLinkSpeed(row.observedLinkSpeedMbps) ||
+        typeof row.lastCheckAt !== "string" || !Number.isFinite(Date.parse(row.lastCheckAt))
+      )) {
+        throw new ValidationError("Backup contains an invalid SNMP link speed observation.");
+      }
+      return Object.assign({}, row, parsePendingAlertState(row));
+    });
     const dockerImportSources = normalizeArrayRecordArray(
       data.dockerImportSources ?? [],
       "data.dockerImportSources",
@@ -1972,9 +1981,10 @@ const restoreBackupSnapshot = db.transaction(
       lastMessage,
       pendingAlertKind,
       pendingAlertAt,
-      lastAlertAttemptAt
+      lastAlertAttemptAt,
+      observedLinkSpeedMbps
     )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
     const insertSnmpCredential = db.prepare(`
     INSERT INTO snmpCredentials (
@@ -2943,6 +2953,7 @@ const restoreBackupSnapshot = db.transaction(
         row.pendingAlertKind,
         row.pendingAlertAt,
         row.lastAlertAttemptAt,
+        row.observedLinkSpeedMbps ?? null,
       );
     }
     for (const row of deviceServices) {

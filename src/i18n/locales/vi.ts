@@ -505,6 +505,7 @@ export const vi = {
   "Rear": "Sau",
   "Face": "Mặt",
   "Speed": "Tốc độ",
+  "Observed link speed": "Tốc độ liên kết quan sát được",
   "Mode": "Chế độ",
   "Linked to": "Liên kết với",
   "Select": "Chọn",

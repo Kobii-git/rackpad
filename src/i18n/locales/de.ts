@@ -505,6 +505,7 @@ export const de = {
   "Rear": "Hinten",
   "Face": "Seite",
   "Speed": "Geschwindigkeit",
+  "Observed link speed": "Gemeldete Link-Geschwindigkeit",
   "Mode": "Modus",
   "Linked to": "Verbunden mit",
   "Select": "Auswählen",

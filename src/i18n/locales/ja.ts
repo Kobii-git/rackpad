@@ -505,6 +505,7 @@ export const ja = {
   "Rear": "背面",
   "Face": "面",
   "Speed": "速度",
+  "Observed link speed": "観測されたリンク速度",
   "Mode": "モード",
   "Linked to": "接続先",
   "Select": "選択",

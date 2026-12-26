@@ -505,6 +505,7 @@ export const ko = {
   "Rear": "뒷면",
   "Face": "면",
   "Speed": "속도",
+  "Observed link speed": "관측된 링크 속도",
   "Mode": "모드",
   "Linked to": "연결 대상",
   "Select": "선택",

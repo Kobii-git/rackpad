@@ -505,6 +505,7 @@ export const th = {
   "Rear": "ด้านหลัง",
   "Face": "ด้าน",
   "Speed": "ความเร็ว",
+  "Observed link speed": "ความเร็วลิงก์ที่ตรวจพบ",
   "Mode": "โหมด",
   "Linked to": "เชื่อมต่อกับ",
   "Select": "เลือก",

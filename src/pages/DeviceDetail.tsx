@@ -37,7 +37,7 @@ import { DevicePhysicalLayoutPanel } from "@/components/rack/DevicePhysicalLayou
 import { SnmpCredentialsPanel } from "@/components/shared/SnmpCredentialsPanel";
 import { SnmpSyncPanel } from "@/components/shared/SnmpSyncPanel";
 import { api } from "@/lib/api";
-import { buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
+import { buildObservedPortSpeeds, buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
 import { selectComputeInventory } from "@/lib/compute";
 import {
   canEditInventory,
@@ -635,6 +635,10 @@ export default function DeviceDetail() {
   const devicePorts = useMemo(
     () => (device?.id ? (portsByDeviceId[device.id] ?? []) : []),
     [device?.id, portsByDeviceId],
+  );
+  const observedPortSpeeds = useMemo(
+    () => buildObservedPortSpeeds(deviceMonitorList, devicePorts),
+    [deviceMonitorList, devicePorts],
   );
   const networkAssignablePorts = devicePorts.filter(
     (port) => port.kind !== "power",
@@ -1974,6 +1978,7 @@ export default function DeviceDetail() {
                       vlansById={vlanById}
                       virtualSwitchesById={virtualSwitchById}
                       snmpVerifiedPortIds={snmpVerifiedPortIds}
+                      observedPortSpeeds={observedPortSpeeds}
                       onSelectPort={(portId) => {
                         setCreatingPort(false);
                         setSelectedPortId(portId);
@@ -1997,6 +2002,7 @@ export default function DeviceDetail() {
                           vlansById={vlanById}
                           virtualSwitchesById={virtualSwitchById}
                           snmpVerifiedPortIds={snmpVerifiedPortIds}
+                          observedPortSpeeds={observedPortSpeeds}
                           onSelectPort={(portId) => {
                             setCreatingPort(false);
                             setSelectedPortId(portId);
@@ -2028,6 +2034,7 @@ export default function DeviceDetail() {
                         vlansById={vlanById}
                         virtualSwitchesById={virtualSwitchById}
                         ipAssignmentsByPort={ipAssignmentsByPort}
+                        observedPortSpeeds={observedPortSpeeds}
                         onSelectPort={(portId) => {
                           setCreatingPort(false);
                           setSelectedPortId(portId);

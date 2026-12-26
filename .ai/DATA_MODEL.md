@@ -252,3 +252,8 @@ table. Removing the device or connection also removes the observation, as does
 moving the device out of its lab or changing its type from VM. Logical and native
 recovery preserve the row. Native snapshots from schema 65 and earlier migrate
 to an empty table. Roll back with the pre-upgrade database or volume snapshot.
+
+Schema 67 adds nullable `deviceMonitors.observedLinkSpeedMbps`. A linked
+SNMP interface monitor records one speed from its most recent poll, timestamped
+by `lastCheckAt`. Logical and native backups preserve both fields. Older
+snapshots start with no observation, and `ports.speed` remains configured capacity.

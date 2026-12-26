@@ -505,6 +505,7 @@ export const hi = {
   "Rear": "पीछे",
   "Face": "तरफ़",
   "Speed": "गति",
+  "Observed link speed": "देखी गई लिंक गति",
   "Mode": "मोड",
   "Linked to": "से जुड़ा",
   "Select": "चुनें",

@@ -505,6 +505,7 @@ export const he = {
   "Rear": "אחורי",
   "Face": "צד",
   "Speed": "מהירות",
+  "Observed link speed": "מהירות קישור שנמדדה",
   "Mode": "מצב",
   "Linked to": "מקושר ל",
   "Select": "בחירה",
