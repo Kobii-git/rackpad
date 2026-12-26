@@ -95,6 +95,8 @@ define({ kind: "admin", denialMessage: "Administrator access required." }, [
   "POST /api/admin/restore",
   "POST /api/integrations/connections/:id/apply",
   "POST /api/integrations/connections/:id/apply-devices",
+  "GET /api/integrations/connections/:id/proxmox-sync-reviews",
+  "POST /api/integrations/connections/:id/proxmox-sync-reviews/:deviceId",
   "POST /api/integrations/schedules",
   "POST /api/integrations/schedules/:id/run",
   "POST /api/labs",

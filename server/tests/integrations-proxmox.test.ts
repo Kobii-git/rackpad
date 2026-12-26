@@ -222,6 +222,53 @@ afterEach(() => {
   setIntegrationHttpTransportForTests(null);
 });
 
+test("Proxmox sync verifies complete inventory and checks visibility for absent VMIDs", async () => {
+  const sourceId = "a".repeat(20);
+  const guestUid = "b".repeat(20);
+  const members = [
+    { type: "cluster", name: "homelab", "cluster-id": sourceId, quorate: 1, nodes: 2 },
+    { type: "node", name: "pve1", online: 1 },
+    { type: "node", name: "pve2", online: 1 },
+  ];
+  const overrides = {
+    "/api2/json/cluster/status": { status: 200, body: { data: members } },
+    "/api2/json/cluster/resources": { status: 200, body: { data: [
+      { type: "qemu", vmid: 100, uid: guestUid, rtime: 1000, node: "pve1" },
+      { type: "lxc", vmid: 101, uid: "c".repeat(20), rtime: 1001, node: "pve1" },
+      { type: "qemu", vmid: 102, uid: "d".repeat(20), rtime: 1002, node: "pve2", template: 1 },
+    ] } },
+    "/api2/json/access/permissions": { status: 200, body: { data: { "/vms/103": { "VM.Audit": 0 } } } },
+  };
+  const collect = proxmoxIntegrationClient.fetchProxmoxAutoSyncInventory!;
+  useFakeProxmox(overrides);
+  const full = await collect(connection, [100, 103]);
+  assert.equal(full.proxmoxCoverage?.sourceId, sourceId);
+  assert.equal(full.proxmoxCoverage?.complete, true);
+  assert.equal(full.proxmoxCoverage?.records.get("qemu:100"), `qemu:100:${guestUid}:1000`);
+  assert.equal(full.proxmoxCoverage?.records.has("qemu:102"), true, "templates remain present");
+  assert.deepEqual(seenRequests.filter(request => request.url.pathname.endsWith("/access/permissions"))
+    .map(request => request.url.searchParams.get("path")), ["/vms/103"]);
+
+  useFakeProxmox(overrides);
+  const scoped = await collect({ ...connection, scopeRefs: ["pve2"] }, [100, 103]);
+  assert.equal(scoped.proxmoxCoverage?.complete, true);
+  assert.equal(scoped.proxmoxCoverage?.records.has("qemu:100"), true, "guests outside scope remain present");
+  assert.deepEqual(scoped.importableDevices?.map(device => device.proxmoxRef), ["host:pve2"]);
+
+  for (const [endpoint, response] of [
+    ["/access/permissions", { status: 200, body: { data: {} } }],
+    ["/nodes/pve1/qemu/100/config", { status: 403 }],
+    ["/nodes/pve1/lxc", { status: 200, body: { data: null } }],
+    ["/cluster/status", { status: 200, body: { data: [members[0], members[1], { ...members[2], online: 0 }] } }],
+  ] as const) {
+    useFakeProxmox({ ...overrides, [`/api2/json${endpoint}`]: response });
+    assert.equal((await collect(connection, [103])).proxmoxCoverage?.complete, false, endpoint);
+  }
+
+  useFakeProxmox();
+  assert.equal((await collect(connection, [103])).proxmoxCoverage, undefined, "legacy PVE cannot prove absence");
+});
+
 test("proxmox test reports version, cluster, and workload counts", async () => {
   useFakeProxmox();
   const result = await proxmoxIntegrationClient.test(connection);

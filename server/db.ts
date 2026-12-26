@@ -1732,6 +1732,38 @@ const SCHEMA_MIGRATIONS = [
         BEGIN DELETE FROM proxmoxObservations WHERE deviceId = NEW.id; END;
     `,
   },
+  {
+    version: 67,
+    sql: `
+      CREATE TABLE proxmoxSyncRecords (
+        connectionId TEXT NOT NULL REFERENCES integrationConnections(id) ON DELETE CASCADE,
+        labId TEXT NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
+        deviceId TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        revision TEXT NOT NULL,
+        sourceId TEXT,
+        sourceKey TEXT,
+        observedAt TEXT NOT NULL,
+        missingSince TEXT,
+        changes TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(changes) AND json_type(changes) = 'array'),
+        dismissedChanges TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(dismissedChanges) AND json_type(dismissedChanges) = 'array'),
+        CHECK ((sourceId IS NULL AND sourceKey IS NULL AND missingSince IS NULL)
+          OR (sourceId IS NOT NULL AND sourceKey IS NOT NULL)),
+        PRIMARY KEY (connectionId, labId, deviceId),
+        UNIQUE (connectionId, labId, revision, sourceId, sourceKey)
+      );
+      CREATE INDEX idx_proxmoxSyncRecords_device ON proxmoxSyncRecords(deviceId);
+      CREATE TRIGGER proxmox_sync_record_scope BEFORE INSERT ON proxmoxSyncRecords
+        WHEN NOT EXISTS (SELECT 1 FROM devices WHERE id = NEW.deviceId AND labId = NEW.labId)
+          OR NOT EXISTS (SELECT 1 FROM integrationConnections WHERE id = NEW.connectionId AND provider = 'proxmox')
+        BEGIN SELECT RAISE(ABORT, 'Proxmox sync record has invalid scope.'); END;
+      CREATE TRIGGER proxmox_sync_record_scope_update BEFORE UPDATE OF connectionId, labId, deviceId ON proxmoxSyncRecords
+        WHEN NEW.connectionId != OLD.connectionId OR NEW.labId != OLD.labId OR NEW.deviceId != OLD.deviceId
+        BEGIN SELECT RAISE(ABORT, 'Proxmox sync record scope cannot change.'); END;
+      CREATE TRIGGER proxmox_sync_record_device_change AFTER UPDATE OF labId, deviceType ON devices
+        WHEN NEW.labId != OLD.labId OR NEW.deviceType != OLD.deviceType
+        BEGIN DELETE FROM proxmoxSyncRecords WHERE deviceId = NEW.id; END;
+    `,
+  },
 ] as const;
 
 const applySchema = db.transaction(() => {

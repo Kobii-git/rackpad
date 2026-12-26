@@ -1,4 +1,5 @@
 import { ValidationError } from "../../validation.js";
+import { isDeepStrictEqual } from "node:util";
 import { canonicalizeIpv4Cidr } from "../../ip-cidr.js";
 import {
   buildIntegrationUrl,
@@ -269,9 +270,77 @@ async function readObservationSource(connection: IntegrationConnectionSecrets) {
   if (!isProxmoxIdentity(sourceId)) return null;
   return {
     sourceId,
+    expectedMemberCount: clusters.length ? clusters[0].nodes : 1,
+    members: nodes.map((node) => asText(node.name)),
     onlineNodes: new Set(nodes.filter((node) => node.online === 1 || node.online === true)
       .map((node) => node.name)),
   };
+}
+
+async function readProxmoxSyncSnapshot(connection: IntegrationConnectionSecrets) {
+  const source = await readObservationSource(connection);
+  if (!source || !source.members.length || source.members.length !== source.expectedMemberCount ||
+      new Set(source.members).size !== source.members.length ||
+      source.members.some((node) => !/^[a-z0-9][a-z0-9.-]{0,119}$/i.test(node))) return null;
+
+  const records = new Map(source.members.map(node => [`host:${node}`, `host:${node}`]));
+  const expectedRefs = new Set<string>();
+  const vmids = new Set<number>();
+  const uids = new Set<string>();
+  const scope = connectionScopeRefs(connection).map(ref => ref.trim().toLowerCase());
+  const inScope = (node: string) => scope.length === 0 || scope.includes(node.toLowerCase());
+  if (connection.syncHosts) source.members.filter(inScope).forEach(node => expectedRefs.add(`host:${node}`));
+
+  if (connection.syncGuests) {
+    const inventory = await proxmoxGet(connection, "/cluster/resources", { type: "vm" });
+    if (!Array.isArray(inventory)) return null;
+    for (const entry of inventory) {
+      const { type, node, vmid, uid, rtime, template } = asRecord(entry);
+      if ((type !== "qemu" && type !== "lxc") || typeof node !== "string" ||
+          !source.members.includes(node) || typeof vmid !== "number" ||
+          !Number.isInteger(vmid) || vmid < 100 || vmid > 999_999_999 || vmids.has(vmid)) return null;
+      vmids.add(vmid);
+      if (!isProxmoxIdentity(uid) || !isProxmoxRegistrationTime(rtime) || uids.has(uid)) return null;
+      uids.add(uid);
+      const ref = `${type}:${vmid}`;
+      records.set(ref, `${ref}:${uid}:${rtime}`);
+      if (template !== 1 && template !== true && inScope(node)) expectedRefs.add(ref);
+    }
+  }
+  return { ...source, members: new Set(source.members), records, expectedRefs, vmids };
+}
+
+async function fetchProxmoxAutoSyncInventory(
+  connection: IntegrationConnectionSecrets,
+  trackedVmids: readonly number[],
+): Promise<IntegrationInventory> {
+  // The usual inventory pull remains useful even if the source cannot prove
+  // completeness (for example on older PVE versions or with scoped tokens).
+  const before = await readProxmoxSyncSnapshot(connection).catch(() => null);
+  const inventory = await proxmoxFetchInventory(connection);
+  if (!before) return inventory;
+  const absent = connection.syncGuests ? trackedVmids.filter(vmid => !before.vmids.has(vmid)) : [];
+  let canVerifyAbsence = absent.length <= 500;
+  if (canVerifyAbsence) {
+    for (let index = 0; index < absent.length && canVerifyAbsence; index += 8) {
+      const allowed = await Promise.all(absent.slice(index, index + 8).map(async (vmid) => {
+        const path = `/vms/${vmid}`;
+        const permissions = asRecord(await proxmoxGet(connection, "/access/permissions", { path }).catch(() => null));
+        // The resource listing silently filters out guests without VM.Audit.
+        const permission = asRecord(permissions[path])["VM.Audit"];
+        return permission === 0 || permission === 1 || permission === true;
+      }));
+      canVerifyAbsence = allowed.every(Boolean);
+    }
+  }
+  const after = await readProxmoxSyncSnapshot(connection).catch(() => null);
+  if (!after || !isDeepStrictEqual(before, after)) return inventory;
+  const refs = (inventory.importableDevices ?? []).map(device => device.proxmoxRef);
+  const complete = canVerifyAbsence && after.onlineNodes.size === after.members.size &&
+    [...after.members].every(node => after.onlineNodes.has(node)) &&
+    !inventory.proxmoxDevicesIncomplete && refs.length <= 500 &&
+    refs.length === after.expectedRefs.size && isDeepStrictEqual(new Set(refs), after.expectedRefs);
+  return { ...inventory, proxmoxCoverage: { sourceId: after.sourceId, records: after.records, complete } };
 }
 
 export async function collectProxmoxGuestObservation(
@@ -537,6 +606,7 @@ async function proxmoxFetchInventory(
   connection: IntegrationConnectionSecrets,
 ): Promise<IntegrationInventory> {
   const warnings: string[] = [];
+  let proxmoxDevicesIncomplete = false;
   const devices: IntegrationDevicePreview[] = [];
   const vlans: SnmpCollectedVlan[] = [];
   const subnets: SnmpCollectedSubnet[] = [];
@@ -583,8 +653,10 @@ async function proxmoxFetchInventory(
         connection, `/nodes/${encodeURIComponent(node.node)}/status`, warnings,
       ));
       const proxmoxVersion = typeof status.pveversion === "string" ? status.pveversion : null;
+      if (!Object.keys(status).length) proxmoxDevicesIncomplete = true;
 
       importableDevices.push({
+        proxmoxRef: `host:${node.node}`,
         name: node.node,
         deviceType: "server",
         model: "Proxmox VE node",
@@ -718,30 +790,33 @@ async function proxmoxFetchInventory(
   if (connection.syncGuests) {
     for (const node of nodes) {
       const guestErrors: string[] = [];
-      const qemuItems = asArray(
-        await tryProxmoxGet(
+      const qemuList = await tryProxmoxGet(
           connection,
           `/nodes/${node.node}/qemu`,
           guestErrors,
-        ),
-      )
+      );
+      const lxcList = await tryProxmoxGet(connection, `/nodes/${node.node}/lxc`, guestErrors);
+      const qemuItems = asArray(qemuList)
         .map(asRecord)
         .sort((a, b) => workloadSortKey(a) - workloadSortKey(b));
-      const lxcItems = asArray(
-        await tryProxmoxGet(connection, `/nodes/${node.node}/lxc`, guestErrors),
-      )
+      const lxcItems = asArray(lxcList)
         .map(asRecord)
         .sort((a, b) => workloadSortKey(a) - workloadSortKey(b));
       guestsSeen += qemuItems.length + lxcItems.length;
       warnings.push(...guestErrors);
+      if (!Array.isArray(qemuList) || !Array.isArray(lxcList) || guestErrors.length) proxmoxDevicesIncomplete = true;
       for (const item of qemuItems) {
+        if (enabledFlag(item.template)) continue;
         const workload = await stageQemuWorkload(connection, node.node, item);
         if (workload.template) continue;
+        if (!workload.inventoryComplete) proxmoxDevicesIncomplete = true;
         importableDevices.push(workloadImportable(workload, node.node));
       }
       for (const item of lxcItems) {
+        if (enabledFlag(item.template)) continue;
         const workload = await stageLxcWorkload(connection, node.node, item);
         if (workload.template) continue;
+        if (!workload.inventoryComplete) proxmoxDevicesIncomplete = true;
         importableDevices.push(workloadImportable(workload, node.node));
       }
     }
@@ -825,6 +900,7 @@ async function proxmoxFetchInventory(
     virtualSwitches,
     wifi: null,
     warnings,
+    proxmoxDevicesIncomplete,
   };
 }
 
@@ -1041,6 +1117,7 @@ function workloadImportable(
     };
   });
   return {
+    ...(workload.reportedName ? { proxmoxRef: `${workload.kind}:${workload.vmid}` } : {}),
     name: workload.name,
     deviceType: workload.kind === "lxc" ? "container" : "vm",
     model: workload.kind === "lxc" ? "LXC container" : "QEMU virtual machine",
@@ -1099,6 +1176,7 @@ async function stageQemuWorkload(
       errors,
     ),
   );
+  const inventoryComplete = errors.length === 0 && Boolean(Object.keys(config).length && Object.keys(status).length);
   const { byMac, error: agentError } = await qemuAgentIpMap(
     connection,
     node,
@@ -1131,6 +1209,8 @@ async function stageQemuWorkload(
   const ostype = typeof config.ostype === "string" ? asText(config.ostype) || null : null;
 
   return {
+    inventoryComplete,
+    reportedName: Boolean(asText(config.name) || asText(item.name)),
     id: `qemu-${node}-${vmid}`,
     name: asText(config.name) || asText(item.name) || `vm-${vmid}`,
     state: asText(status.status) || asText(item.status) || null,
@@ -1190,6 +1270,7 @@ async function stageLxcWorkload(
       errors,
     ),
   );
+  const inventoryComplete = errors.length === 0 && Boolean(Object.keys(config).length && Object.keys(status).length);
   const running = (asText(status.status) || asText(item.status)) === "running";
   const {
     byName,
@@ -1214,6 +1295,8 @@ async function stageLxcWorkload(
   const ostype = typeof config.ostype === "string" ? asText(config.ostype) : "";
 
   return {
+    inventoryComplete,
+    reportedName: Boolean(asText(config.hostname) || asText(item.name)),
     id: `lxc-${node}-${vmid}`,
     name: asText(config.hostname) || asText(item.name) || `ct-${vmid}`,
     state: asText(status.status) || asText(item.status) || null,
@@ -1281,5 +1364,6 @@ export const proxmoxIntegrationClient: IntegrationClient = {
   provider: "proxmox",
   test: proxmoxTest,
   fetchInventory: proxmoxFetchInventory,
+  fetchProxmoxAutoSyncInventory,
   listScopes: proxmoxListScopes,
 };

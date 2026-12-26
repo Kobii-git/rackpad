@@ -1,10 +1,15 @@
+import { isDeepStrictEqual } from "node:util";
 import { db } from "../../db.js";
 import { getIntegrationClient } from "./index.js";
-import { loadIntegrationConnectionSecrets } from "./connections.js";
+import { writeAuditLogEntry } from "../audit-log.js";
+import { getIntegrationConnectionRow, parseIntegrationConnectionSecrets } from "./connections.js";
 import {
+  getIntegrationSyncScheduleRow,
   listIntegrationSyncSchedules,
   loadIntegrationSyncSchedule,
+  parseIntegrationSyncSchedule,
   recordIntegrationSyncScheduleResult,
+  type IntegrationSyncSchedule,
 } from "./schedules.js";
 import {
   applyIntegrationNetworkPreview,
@@ -17,7 +22,10 @@ import {
   sanitizeVirtualSwitches,
   sanitizeWifiInventory,
 } from "./device-sync.js";
-import { INTEGRATION_PROVIDER_INFO } from "./types.js";
+import { INTEGRATION_PROVIDER_INFO, type IntegrationConnectionSecrets } from "./types.js";
+import type { IntegrationInventory } from "./inventory.js";
+import { integrationPreviewConnectionRevision } from "./preview-tokens.js";
+import { prepareProxmoxSyncReview, recordProxmoxSyncReview, trackedProxmoxVmids } from "./proxmox-sync-review.js";
 import { cronMatches, parseCronExpression } from "./cron.js";
 import { ValidationError } from "../validation.js";
 
@@ -79,149 +87,220 @@ function previewChangeCount(summary: {
   );
 }
 
-async function runIntegrationSyncScheduleUnlocked(
-  scheduleId: string,
-): Promise<IntegrationAutoSyncRunResult> {
-  const schedule = loadIntegrationSyncSchedule(scheduleId);
-  const connection = loadIntegrationConnectionSecrets(schedule.connectionId);
-  const client = getIntegrationClient(connection.provider);
-
-  try {
-    if (INTEGRATION_PROVIDER_INFO[connection.provider].capabilities.health) throw new ValidationError("External health providers require explicit inventory adoption; automatic sync is unavailable.");
-    if (!client) {
-      throw new Error("No client is available for this provider.");
+function applyScheduledInventory(
+  schedule: IntegrationSyncSchedule,
+  connection: IntegrationConnectionSecrets,
+  inventory: IntegrationInventory,
+  targetLabs: string[],
+  actor: string,
+  proxmoxRun?: { observedAt: string; revision: string },
+) {
+  const labMessages: string[] = [];
+  for (const labId of targetLabs) {
+    if (!labExists(labId)) {
+      labMessages.push(`${labId}: lab no longer exists, skipped`);
+      continue;
     }
-    if (!connection.authSecret) {
-      throw new Error("The connection has no stored secret.");
-    }
+    // Merge previews only surface missing records. Skip uses the engine's
+    // update-aware diff but never authorizes deletes. Destructive mirror
+    // behavior stays disabled until source ownership is durable.
+    const preview = buildIntegrationNetworkPreview({
+      connection: { ...connection, labId },
+      collection: inventory.collection,
+      policy: schedule.mode === "merge" ? "merge" : "mirror",
+    });
+    const changes = previewChangeCount(preview.summary);
 
-    const inventory = await client.fetchInventory(connection);
-    const labMessages: string[] = [];
-    const targetLabs =
-      schedule.labIds.length > 0 ? schedule.labIds : [connection.labId];
-
-    for (const labId of [...new Set(targetLabs)]) {
-      if (!labExists(labId)) {
-        labMessages.push(`${labId}: lab no longer exists, skipped`);
-        continue;
-      }
-      // Merge previews only surface missing records. Skip uses the engine's
-      // update-aware diff but never authorizes deletes. Destructive mirror
-      // behavior stays disabled until source ownership is durable.
-      const preview = buildIntegrationNetworkPreview({
-        connection: { ...connection, labId },
-        collection: inventory.collection,
-        policy: schedule.mode === "merge" ? "merge" : "mirror",
+    const parts: string[] = [];
+    if (changes > 0) {
+      const applied = applyIntegrationNetworkPreview({
+        preview,
+        allowDeletes: false,
+        actor,
       });
-      const changes = previewChangeCount(preview.summary);
+      parts.push(
+        `+${applied.createdVlanIds.length} VLAN(s), +${applied.createdSubnetIds.length} subnet(s), ${applied.updatedVlanIds.length + applied.updatedSubnetIds.length} update(s)`,
+      );
+    }
 
-      const parts: string[] = [];
-      if (changes > 0) {
-        const applied = applyIntegrationNetworkPreview({
-          preview,
-          allowDeletes: false,
-          actor: AUTO_SYNC_ACTOR,
-        });
+    const sanitizationWarnings: string[] = [];
+    const importableDevices = filterImportableDevicesForConnection(
+      connection,
+      sanitizeImportableDevices(
+        inventory.importableDevices ?? [],
+        sanitizationWarnings,
+        false,
+        Boolean(proxmoxRun),
+      ),
+    );
+    const wifiInventory = connection.syncWifi
+      ? sanitizeWifiInventory(
+          inventory.wifi ?? null,
+          sanitizationWarnings,
+        )
+      : null;
+    const virtualSwitches = sanitizeVirtualSwitches(
+      inventory.virtualSwitches ?? [],
+    );
+    const review = proxmoxRun && prepareProxmoxSyncReview(connection.id, labId, proxmoxRun.revision, inventory.proxmoxCoverage);
+    let matches: NonNullable<ReturnType<typeof applyIntegrationDeviceSync>["proxmoxMatches"]> = [];
+    if (
+      importableDevices.length > 0 ||
+      wifiInventory ||
+      virtualSwitches.length > 0
+    ) {
+      const deviceResult = applyIntegrationDeviceSync({
+        labId,
+        importableDevices,
+        wifi: wifiInventory,
+        virtualSwitches,
+        vendor: INTEGRATION_PROVIDER_INFO[connection.provider].vendor,
+        refreshProxmoxLastSeenAt: proxmoxRun?.observedAt,
+        proxmoxBindings: review?.bindings,
+        actor,
+      });
+      if (
+        deviceResult.createdDeviceIds.length > 0 ||
+        deviceResult.createdSsidIds.length > 0
+      ) {
         parts.push(
-          `+${applied.createdVlanIds.length} VLAN(s), +${applied.createdSubnetIds.length} subnet(s), ${applied.updatedVlanIds.length + applied.updatedSubnetIds.length} update(s)`,
+          `+${deviceResult.createdDeviceIds.length} device(s), +${deviceResult.createdSsidIds.length} SSID(s)`,
         );
       }
-
-      const sanitizationWarnings: string[] = [];
-      const importableDevices = filterImportableDevicesForConnection(
-        connection,
-        sanitizeImportableDevices(
-          inventory.importableDevices ?? [],
-          sanitizationWarnings,
-        ),
-      );
-      const wifiInventory = connection.syncWifi
-        ? sanitizeWifiInventory(
-            inventory.wifi ?? null,
-            sanitizationWarnings,
-          )
-        : null;
-      const virtualSwitches = sanitizeVirtualSwitches(
-        inventory.virtualSwitches ?? [],
-      );
-      if (
-        importableDevices.length > 0 ||
-        wifiInventory ||
-        virtualSwitches.length > 0
-      ) {
-        const deviceResult = applyIntegrationDeviceSync({
-          labId,
-          importableDevices,
-          wifi: wifiInventory,
-          virtualSwitches,
-          vendor: INTEGRATION_PROVIDER_INFO[connection.provider].vendor,
-          actor: AUTO_SYNC_ACTOR,
-        });
-        if (
-          deviceResult.createdDeviceIds.length > 0 ||
-          deviceResult.createdSsidIds.length > 0
-        ) {
-          parts.push(
-            `+${deviceResult.createdDeviceIds.length} device(s), +${deviceResult.createdSsidIds.length} SSID(s)`,
-          );
-        }
-        if (deviceResult.skipped.length > 0) {
-          parts.push(`${deviceResult.skipped.length} record(s) skipped`);
+      const refreshed = deviceResult.refreshedLastSeen;
+      matches = deviceResult.proxmoxMatches ?? [];
+      if (refreshed) {
+        parts.push(`Last seen refreshed for ${refreshed.hosts} host(s), ${refreshed.guests} guest(s)`);
+        if (deviceResult.createdPortCount || deviceResult.createdVirtualSwitchIds.length || deviceResult.createdIpAssignmentIds.length) {
+          parts.push(`+${deviceResult.createdPortCount} port(s), +${deviceResult.createdVirtualSwitchIds.length} bridge(s), +${deviceResult.createdIpAssignmentIds.length} IP assignment(s)`);
         }
       }
-      if (sanitizationWarnings.length > 0) {
-        parts.push(`${sanitizationWarnings.length} invalid value(s) skipped`);
+      if (deviceResult.skipped.length > 0) {
+        parts.push(`${deviceResult.skipped.length} record(s) skipped`);
       }
-
-      labMessages.push(
-        `${labId}: ${parts.length > 0 ? parts.join(", ") : "in sync"}`,
-      );
+    }
+    if (sanitizationWarnings.length > 0) {
+      parts.push(`${sanitizationWarnings.length} invalid value(s) skipped`);
+    }
+    if (review) {
+      const evidence = inventory.proxmoxCoverage;
+      const coverage = evidence && { ...evidence, complete: evidence.complete && sanitizationWarnings.length === 0 };
+      const { pending, newlyMissing } = recordProxmoxSyncReview(review, matches, coverage, proxmoxRun.observedAt);
+      if (evidence?.complete && !coverage?.complete) parts.push("Missing-device checks skipped after inventory validation");
+      if (pending || newlyMissing) parts.push(`${pending} device change(s) to review, ${newlyMissing} newly missing device(s)`);
     }
 
-    const status = "ok" as const;
-    const message = labMessages.join(" | ") || "No target labs configured.";
-    recordIntegrationSyncScheduleResult(scheduleId, {
-      status,
-      message,
-      failureCount: 0,
-      pausedUntil: null,
-    });
-    return {
-      scheduleId,
-      connectionId: schedule.connectionId,
-      status,
-      message,
-    };
-  } catch (error) {
-    const failureCount = schedule.failureCount + 1;
-    const backoffMs = Math.min(
-      BACKOFF_BASE_MS * 2 ** (failureCount - 1),
-      BACKOFF_CAP_MS,
+    labMessages.push(
+      `${labId}: ${parts.length > 0 ? parts.join(", ") : "in sync"}`,
     );
-    const pausedUntil = new Date(Date.now() + backoffMs).toISOString();
-    const reason = error instanceof Error ? error.message : "Auto-sync failed.";
-    const message = `${reason} Retrying after ${Math.round(backoffMs / 60000)} minute(s) (failure ${failureCount}).`;
-    recordIntegrationSyncScheduleResult(scheduleId, {
-      status: "error",
-      message,
-      failureCount,
-      pausedUntil,
-    });
-    return {
-      scheduleId,
-      connectionId: schedule.connectionId,
-      status: "error",
-      message,
+  }
+  if (proxmoxRun && inventory.warnings.length > 0) {
+    labMessages.push(`${inventory.warnings.length} Proxmox collection warning(s)`);
+  }
+  if (proxmoxRun && !inventory.proxmoxCoverage?.complete) {
+    labMessages.push("Missing-device checks skipped because Proxmox inventory completeness could not be verified.");
+  }
+  return labMessages.join(" | ") || "No target labs configured.";
+}
+
+async function runIntegrationSyncScheduleUnlocked(
+  scheduleId: string,
+  requestedBy?: string,
+): Promise<IntegrationAutoSyncRunResult> {
+  const schedule = loadIntegrationSyncSchedule(scheduleId);
+  const row = getIntegrationConnectionRow(schedule.connectionId);
+  if (!row) throw new ValidationError("Integration connection not found.", 404);
+
+  const proxmox = row.provider === "proxmox";
+  const revision = proxmox ? integrationPreviewConnectionRevision(row) : null;
+  const labId = String(row.labId);
+  const targetLabs = schedule.labIds.length > 0 ? [...new Set(schedule.labIds)] : [labId];
+  const actor = proxmox && requestedBy ? requestedBy : AUTO_SYNC_ACTOR;
+  const trigger = requestedBy ? "on demand" : "scheduled";
+  const scope = [...new Set([labId, ...targetLabs])];
+  const observedAt = new Date().toISOString();
+
+  function configurationIsCurrent() {
+    if (!revision) return true;
+    const current = getIntegrationConnectionRow(schedule.connectionId);
+    const currentSchedule = getIntegrationSyncScheduleRow(scheduleId);
+    return Boolean(
+      current && integrationPreviewConnectionRevision(current) === revision &&
+      currentSchedule && isDeepStrictEqual(parseIntegrationSyncSchedule(currentSchedule), schedule),
+    );
+  }
+
+  function finish(
+    status: IntegrationAutoSyncRunResult["status"],
+    message: string,
+    state?: { failureCount: number; pausedUntil: string | null },
+  ): IntegrationAutoSyncRunResult {
+    if (state) recordIntegrationSyncScheduleResult(scheduleId, { status, message, ...state });
+    if (proxmox) {
+      writeAuditLogEntry({
+        user: actor,
+        action: "integration.proxmox.sync.run",
+        entityType: "IntegrationSyncSchedule",
+        entityId: scheduleId,
+        labIds: scope,
+        summary: `Proxmox auto-sync ${schedule.name} (${trigger}, ${status}). ${message}`,
+      });
+    }
+    return { scheduleId, connectionId: schedule.connectionId, status, message };
+  }
+
+  const configurationChanged = () =>
+    finish("drift", "The Proxmox connection or schedule changed during collection. Run the current schedule again.");
+  if (proxmox && (!row.enabled || (!requestedBy && !schedule.enabled))) {
+    return finish("drift", "The Proxmox connection or schedule was disabled before collection.");
+  }
+  let applying = false;
+  try {
+    const connection = parseIntegrationConnectionSecrets(row);
+    if (INTEGRATION_PROVIDER_INFO[connection.provider].capabilities.health) throw new ValidationError("External health providers require explicit inventory adoption; automatic sync is unavailable.");
+    const client = getIntegrationClient(connection.provider);
+    if (!client) throw new Error("No client is available for this provider.");
+    if (!connection.authSecret) throw new Error("The connection has no stored secret.");
+
+    const inventory = revision && client.fetchProxmoxAutoSyncInventory
+      ? await client.fetchProxmoxAutoSyncInventory(connection, trackedProxmoxVmids(connection.id, targetLabs, revision))
+      : await client.fetchInventory(connection);
+    const apply = () => {
+      if (!configurationIsCurrent()) return configurationChanged();
+      applying = true;
+      const message = applyScheduledInventory(schedule, connection, inventory, targetLabs, actor,
+        revision ? { observedAt, revision } : undefined);
+      return finish("ok", message, { failureCount: 0, pausedUntil: null });
     };
+    // Publish Proxmox inventory, freshness and the history row together. A
+    // failure within any target lab rolls back the whole apply.
+    return proxmox ? db.transaction(apply)() : apply();
+  } catch (error) {
+    const recordFailure = () => {
+      if (!configurationIsCurrent()) return configurationChanged();
+      const failureCount = schedule.failureCount + 1;
+      const backoffMs = Math.min(BACKOFF_BASE_MS * 2 ** (failureCount - 1), BACKOFF_CAP_MS);
+      const pausedUntil = new Date(Date.now() + backoffMs).toISOString();
+      // Keep provider response text out of durable Proxmox run history.
+      const reason = proxmox
+        ? (applying
+          ? "Proxmox inventory could not be applied. The run was rolled back."
+          : "Proxmox inventory could not be collected. Check the connection and its permissions.")
+        : error instanceof Error ? error.message : "Auto-sync failed.";
+      const message = `${reason} Retrying after ${Math.round(backoffMs / 60000)} minute(s) (failure ${failureCount}).`;
+      return finish("error", message, { failureCount, pausedUntil });
+    };
+    return proxmox ? db.transaction(recordFailure)() : recordFailure();
   }
 }
 
 export async function runIntegrationSyncSchedule(
   scheduleId: string,
+  requestedBy?: string,
 ): Promise<IntegrationAutoSyncRunResult> {
   const schedule = loadIntegrationSyncSchedule(scheduleId);
   return withIntegrationSyncLock(schedule.connectionId, () =>
-    runIntegrationSyncScheduleUnlocked(scheduleId),
+    runIntegrationSyncScheduleUnlocked(scheduleId, requestedBy),
   );
 }
 

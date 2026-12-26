@@ -32,6 +32,7 @@ test("schema61 integration options migration is atomic and defaults to encrypted
   try {
     migrate();
     const old = new Database(file);
+    old.exec("DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;");
     old.exec(`DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options;
       UPDATE schemaVersion SET version=61; INSERT INTO labs(id,name) VALUES('lab','Fixture'); INSERT INTO rooms(id,labId,name) VALUES('room','lab','Room'); INSERT INTO devices(id,labId,hostname,deviceType,roomId) VALUES('one','lab','one','server','room'); INSERT INTO integrationConnections(id,labId,provider,name,baseUrl,authKind,createdAt,updatedAt) VALUES('old','lab','uptime-kuma','Kuma','https://kuma.example','api-key','2026-10-30T00:00:00Z','2026-10-30T00:00:00Z');
       CREATE TRIGGER fixture_integration_options_failure BEFORE UPDATE ON schemaVersion WHEN NEW.version=62 BEGIN SELECT RAISE(ABORT,'fixture failure'); END;`);

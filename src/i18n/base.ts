@@ -1,5 +1,6 @@
 export const en = {
   "Proxmox observations": "Proxmox observations",
+  "Proxmox sync review": "Proxmox sync review",
   "Proxmox VMID": "Proxmox VMID",
   "No linked Proxmox guests.": "No linked Proxmox guests.",
   "Last successful collection": "Last successful collection",

@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const uk = {
   "Proxmox observations": "Спостереження Proxmox",
+  "Proxmox sync review": "Перевірка синхронізації Proxmox",
   "Proxmox VMID": "VMID гостьової системи Proxmox",
   "No linked Proxmox guests.": "Немає прив’язаних гостьових систем Proxmox.",
   "Last successful collection": "Останній успішний збір",

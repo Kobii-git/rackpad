@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const id = {
   "Proxmox observations": "Pengamatan Proxmox",
+  "Proxmox sync review": "Tinjau sinkronisasi Proxmox",
   "Proxmox VMID": "VMID mesin tamu Proxmox",
   "No linked Proxmox guests.": "Tidak ada mesin tamu Proxmox yang tertaut.",
   "Last successful collection": "Pengumpulan terakhir yang berhasil",
