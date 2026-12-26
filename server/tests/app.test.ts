@@ -5942,6 +5942,104 @@ test("monitoring endpoints validate config, persist results, and stay admin-only
   assert.ok(result.lastResult === "online" || result.lastResult === "offline");
 });
 
+test("SNMP port speed observations preserve capacity and never determine monitor availability", async () => {
+  const { decodeObjectIdentifier } = await import("../lib/snmp.js");
+  const headers = { authorization: `Bearer ${await bootstrapAdmin()}` };
+  const deviceResponse = await app.inject({
+    method: "POST", url: "/api/devices", headers,
+    payload: { labId: "lab_home", hostname: "speed-fixture", deviceType: "switch", placement: "room" },
+  });
+  assert.equal(deviceResponse.statusCode, 201);
+  const deviceId = deviceResponse.json().id as string;
+  const portResponse = await app.inject({
+    method: "POST", url: "/api/ports", headers,
+    payload: { deviceId, name: "Speed fixture", kind: "rj45", speed: "2.5G" },
+  });
+  assert.equal(portResponse.statusCode, 201);
+  const portId = portResponse.json().id as string;
+  const speedOid = "1.3.6.1.2.1.31.1.1.1.15.11";
+  const operOid = "1.3.6.1.2.1.2.2.1.8.11";
+  let operStatus = 1;
+  let speed: number | "unsupported" | "malformed" = 100;
+  const requests: string[] = [];
+  const responder = await createSnmpResponder(request => {
+    const oid = decodeObjectIdentifier(parseSnmpRequest(request).oid);
+    requests.push(oid);
+    if (oid === operOid) return buildSnmpIntegerResponse(request, operStatus);
+    if (speed === "unsupported") return buildSnmpExceptionResponse(request, 0x80);
+    if (speed === "malformed") return Buffer.from([0]);
+    return buildSnmpResponse(request, testBerTlv(0x42, readTestTlv(testBerInteger(speed), 0).value));
+  });
+
+  try {
+    const address = responder.address();
+    assert.notEqual(typeof address, "string");
+    if (typeof address === "string") throw new Error("Expected UDP port");
+    const create = await app.inject({
+      method: "POST", url: "/api/device-monitors", headers,
+      payload: {
+        deviceId, name: "Speed fixture", type: "snmp", target: "10.77.0.1", port: address.port,
+        portId, snmpIfIndex: 11, snmpOid: operOid, enabled: true, snmpMatchMode: "any",
+      },
+    });
+    assert.equal(create.statusCode, 200, create.body);
+    const id = create.json().id as string;
+    const run = async () => {
+      requests.length = 0;
+      const response = await app.inject({ method: "POST", url: `/api/device-monitors/${id}/run`, headers });
+      assert.equal(response.statusCode, 200, response.body);
+      assert.equal(response.json().lastResult, "online");
+      assert.ok(response.json().lastCheckAt);
+      return response.json().observedLinkSpeedMbps;
+    };
+
+    for (const negotiated of [100, 1000, 2500]) {
+      speed = negotiated;
+      assert.equal(await run(), negotiated);
+      assert.deepEqual(requests, [operOid, speedOid]);
+    }
+    for (const unavailable of [0, "unsupported", "malformed"] as const) {
+      speed = unavailable;
+      assert.equal(await run(), null);
+      assert.deepEqual(requests, [operOid, speedOid]);
+    }
+    operStatus = 2;
+    assert.equal(await run(), null);
+    assert.deepEqual(requests, [operOid]);
+    operStatus = 1;
+    speed = 1000;
+    assert.equal(await run(), 1000);
+    const exported = await app.inject({ url: "/api/admin/export", headers });
+    assert.equal(exported.statusCode, 200);
+    const snapshot = exported.json();
+    const observation = snapshot.data.deviceMonitors.find((row: { id: string }) => row.id === id);
+    assert.equal(observation.observedLinkSpeedMbps, 1000);
+
+    const patched = await app.inject({
+      method: "PATCH", url: `/api/device-monitors/${id}`, headers, payload: { snmpIfIndex: 12 },
+    });
+    assert.equal(patched.statusCode, 200, patched.body);
+    assert.equal(patched.json().observedLinkSpeedMbps, null);
+    assert.equal(await run(), null);
+    assert.deepEqual(requests, [operOid]);
+
+    const invalid = structuredClone(snapshot);
+    invalid.data.deviceMonitors.find((row: { id: string }) => row.id === id).observedLinkSpeedMbps = -1;
+    const rejected = await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: invalid });
+    assert.equal(rejected.statusCode, 400, rejected.body);
+    assert.deepEqual(db.prepare("SELECT observedLinkSpeedMbps, snmpIfIndex FROM deviceMonitors WHERE id = ?").get(id),
+      { observedLinkSpeedMbps: null, snmpIfIndex: 12 });
+
+    const restored = await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: snapshot });
+    assert.equal(restored.statusCode, 200, restored.body);
+    assert.deepEqual(db.prepare("SELECT observedLinkSpeedMbps, lastCheckAt FROM deviceMonitors WHERE id = ?").get(id),
+      { observedLinkSpeedMbps: 1000, lastCheckAt: observation.lastCheckAt });
+    assert.deepEqual(db.prepare("SELECT speed FROM ports WHERE id = ?").get(portId), { speed: "2.5G" });
+  } finally {
+    await closeUdpServer(responder);
+  }
+});
+
 test("SNMP exception responses stay unknown and never satisfy match modes", async () => {
   const adminToken = await bootstrapAdmin();
   const headers = { authorization: `Bearer ${adminToken}` };
@@ -10519,6 +10617,7 @@ test("Docker, monitor TLS, and duplicate MAC migrations default existing rows sa
     DROP INDEX idx_docker_import_sources_enabled;
     DROP INDEX idx_docker_import_sources_lab_id;
 
+    ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
     DROP TABLE snmpSyncSchedules;
@@ -10660,6 +10759,7 @@ test("storage topology migration upgrades a version-34 database without changing
     DROP TABLE driveSlots;
     DROP TABLE storageDrives;
     DROP TABLE driveBayTemplates;
+    ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
     DROP TABLE snmpSyncSchedules;
@@ -10792,6 +10892,7 @@ test("integration migrations upgrade schema 35 and remap legacy mirror schedules
   initializeDatabase();
   const legacy = new Database(legacyPath);
   legacy.exec(`
+    ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
     DROP TABLE snmpSyncSchedules;
@@ -10900,6 +11001,7 @@ test("integration migrations upgrade schema 35 and remap legacy mirror schedules
     ALTER TABLE portLinks DROP COLUMN label;
     ALTER TABLE portLinks DROP COLUMN visible;
     ALTER TABLE portLinks DROP COLUMN routeWaypoints;
+    ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; ALTER TABLE integrationConnections DROP COLUMN healthPollingEnabled; ALTER TABLE integrationConnections DROP COLUMN healthIntervalSeconds; ALTER TABLE integrationConnections DROP COLUMN healthLastCheckedAt; ALTER TABLE integrationConnections DROP COLUMN healthLastError; DROP TRIGGER floorplan_background_revision; DROP TRIGGER floorplan_marker_insert; DROP TRIGGER floorplan_marker_update; DROP TRIGGER floorplan_marker_delete; DROP TRIGGER floorplan_device_room; DROP TRIGGER floorplan_rack_room; DROP TABLE roomFloorplanMarkers; DROP TABLE roomFloorplans; DROP TRIGGER device_reference_immutable; DROP TRIGGER cable_reference_immutable; DROP INDEX idx_devices_publicReference; DROP INDEX idx_portLinks_publicReference; ALTER TABLE devices DROP COLUMN publicReference; ALTER TABLE portLinks DROP COLUMN publicReference; ALTER TABLE auditLog DROP COLUMN labIds; DROP INDEX IF EXISTS idx_auditLog_entity; ALTER TABLE deviceMonitors DROP COLUMN lastAlertAttemptAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertKind; ALTER TABLE deviceServices DROP COLUMN transportProtocol; ALTER TABLE deviceServices DROP COLUMN networkPort; ALTER TABLE rooms DROP COLUMN headerColor; ALTER TABLE racks DROP COLUMN headerColor; ALTER TABLE devices DROP COLUMN labelPosition; DROP TRIGGER cable_guide_device_delete;
     DROP TRIGGER cable_guide_device_room;
     DROP TRIGGER cable_guide_rack_room;

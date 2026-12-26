@@ -505,6 +505,7 @@ export const ru = {
   "Rear": "Сзади",
   "Face": "Сторона",
   "Speed": "Скорость",
+  "Observed link speed": "Наблюдаемая скорость соединения",
   "Mode": "Режим",
   "Linked to": "Связано с",
   "Select": "Выбрать",

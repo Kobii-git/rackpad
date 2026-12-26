@@ -505,6 +505,7 @@ export const id = {
   "Rear": "Belakang",
   "Face": "Sisi",
   "Speed": "Kecepatan",
+  "Observed link speed": "Kecepatan tautan teramati",
   "Mode": "Modus",
   "Linked to": "Terhubung ke",
   "Select": "Pilih",

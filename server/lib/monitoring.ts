@@ -6,11 +6,13 @@ import { db } from '../db.js'
 import { sendMonitorTransitionAlert } from './alerts.js'
 import type { PendingAlertState } from './notification-state.js'
 import { requestPinnedUrl, resolveRoutableHost } from './net-guard.js'
-import { snmpGet, SNMP_VERSIONS, type SnmpVersion } from './snmp.js'
+import { oidSuffixIndex, snmpGet, SNMP_VERSIONS, type SnmpVersion } from './snmp.js'
+import { readIfHighSpeed } from './snmp-if-mib.js'
 import { resolveMonitorSnmpSession } from './snmp-session.js'
 import { ValidationError } from './validation.js'
 import {
   evaluateSnmpMatch,
+  IF_OPER_STATUS_OID_PREFIX,
   isIfOperStatusOid,
   operStatusToLinkState,
   SNMP_MATCH_MODES,
@@ -20,7 +22,11 @@ import {
 export const MONITOR_TYPES = ['none', 'icmp', 'tcp', 'http', 'https', 'snmp', 'external'] as const
 export type MonitorType = (typeof MONITOR_TYPES)[number]
 export { SNMP_VERSIONS, type SnmpVersion, SNMP_MATCH_MODES, type SnmpMatchMode }
-export type MonitorResult = { result: 'online' | 'offline' | 'unknown'; message: string }
+export type MonitorResult = {
+  result: 'online' | 'offline' | 'unknown'
+  message: string
+  observedLinkSpeedMbps?: number | null
+}
 
 export interface DeviceMonitor extends PendingAlertState {
   id: string
@@ -47,6 +53,7 @@ export interface DeviceMonitor extends PendingAlertState {
   lastAlertAt?: string | null
   lastResult?: string | null
   lastMessage?: string | null
+  observedLinkSpeedMbps?: number | null
 }
 
 
@@ -99,6 +106,7 @@ export function parseMonitor(row: Record<string, unknown>): DeviceMonitor {
     lastAlertAttemptAt: row.lastAlertAttemptAt ? String(row.lastAlertAttemptAt) : null,
     lastResult: row.lastResult ? String(row.lastResult) : null,
     lastMessage: row.lastMessage ? String(row.lastMessage) : null,
+    observedLinkSpeedMbps: row.observedLinkSpeedMbps == null ? null : Number(row.observedLinkSpeedMbps),
   }
 }
 
@@ -181,16 +189,16 @@ export async function runDeviceChecks(deviceId: string) {
 
 async function persistMonitorResult(
   monitor: DeviceMonitor,
-  payload: { checkedAt: string; result: 'online' | 'offline' | 'unknown'; message: string },
+  payload: MonitorResult & { checkedAt: string },
 ) {
   const current = db.prepare('SELECT * FROM deviceMonitors WHERE id=?').get(monitor.id) as Record<string, unknown> | undefined
   if (!current || current.lastCheckAt && String(current.lastCheckAt) > payload.checkedAt) return
   const previous = parseMonitor(current)
   db.prepare(`
     UPDATE deviceMonitors
-    SET lastCheckAt = ?, lastResult = ?, lastMessage = ?
+    SET lastCheckAt = ?, lastResult = ?, lastMessage = ?, observedLinkSpeedMbps = ?
     WHERE id = ?
-  `).run(payload.checkedAt, payload.result, payload.message, monitor.id)
+  `).run(payload.checkedAt, payload.result, payload.message, payload.observedLinkSpeedMbps ?? null, monitor.id)
 
   const currentDevice = db.prepare(`
     SELECT hostname, displayName, managementIp, deviceType, status
@@ -467,6 +475,15 @@ async function snmpCheck(monitor: DeviceMonitor): Promise<MonitorResult> {
   const message = `SNMP ${monitor.target}:${port} ${response.oid} = ${response.value}`
   const matchMode = monitor.snmpMatchMode ?? (expected ? 'equals' : 'any')
   const matched = evaluateSnmpMatch(matchMode, response.value, expected)
+  const ifIndex = oidSuffixIndex(monitor.snmpOid, IF_OPER_STATUS_OID_PREFIX)
+  const observedLinkSpeedMbps =
+    response.value === '1' &&
+    ifIndex != null && ifIndex > 0 && ifIndex <= 0x7fffffff &&
+    oidSuffixIndex(response.oid, IF_OPER_STATUS_OID_PREFIX) === ifIndex &&
+    (monitor.portId || monitor.snmpIfIndex != null) &&
+    (monitor.snmpIfIndex == null || monitor.snmpIfIndex === ifIndex)
+      ? await readIfHighSpeed(session, ifIndex)
+      : null
 
   if (matched) {
     const suffix =
@@ -478,12 +495,14 @@ async function snmpCheck(monitor: DeviceMonitor): Promise<MonitorResult> {
     return {
       result: 'online',
       message: `${message}${suffix || ' (matched expected value).'}`,
+      observedLinkSpeedMbps,
     }
   }
 
   return {
     result: 'offline',
     message: `${message} (expected ${expected || 'match'} via ${matchMode}).`,
+    observedLinkSpeedMbps,
   }
 }
 

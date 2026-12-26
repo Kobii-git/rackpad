@@ -505,6 +505,7 @@ export const nl = {
   "Rear": "Achter",
   "Face": "Zijde",
   "Speed": "Snelheid",
+  "Observed link speed": "Waargenomen verbindingssnelheid",
   "Mode": "Modus",
   "Linked to": "Gekoppeld aan",
   "Select": "Selecteren",

@@ -505,6 +505,7 @@ export const bn = {
   "Rear": "পিছনে",
   "Face": "দিক",
   "Speed": "গতি",
+  "Observed link speed": "পর্যবেক্ষিত লিংকের গতি",
   "Mode": "মোড",
   "Linked to": "সংযুক্ত",
   "Select": "বেছে নিন",

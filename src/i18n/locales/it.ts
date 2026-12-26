@@ -505,6 +505,7 @@ export const it = {
   "Rear": "Posteriore",
   "Face": "Lato",
   "Speed": "Velocità",
+  "Observed link speed": "Velocità di collegamento rilevata",
   "Mode": "Modalità",
   "Linked to": "Collegato a",
   "Select": "Seleziona",

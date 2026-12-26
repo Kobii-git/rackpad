@@ -32,7 +32,7 @@ import {
   updatePortTemplateRecord,
   useStore,
 } from "@/lib/store";
-import { buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
+import { buildObservedPortSpeeds, buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
 import type {
   Device,
   DeviceType,
@@ -520,6 +520,10 @@ export default function PortView() {
   const devicePorts = useMemo(
     () => portsByDeviceId[selectedDeviceId] ?? [],
     [portsByDeviceId, selectedDeviceId],
+  );
+  const observedPortSpeeds = useMemo(
+    () => buildObservedPortSpeeds(deviceMonitors, devicePorts),
+    [deviceMonitors, devicePorts],
   );
   const snmpVerifiedPortIds = useMemo(
     () =>
@@ -1240,6 +1244,7 @@ export default function PortView() {
                       vlansById={vlanById}
                       virtualSwitchesById={virtualSwitchById}
                       snmpVerifiedPortIds={snmpVerifiedPortIds}
+                      observedPortSpeeds={observedPortSpeeds}
                       onSelectPort={selectPort}
                       selectedPortId={selectedPortId}
                     />
@@ -1260,6 +1265,7 @@ export default function PortView() {
                           vlansById={vlanById}
                           virtualSwitchesById={virtualSwitchById}
                           snmpVerifiedPortIds={snmpVerifiedPortIds}
+                          observedPortSpeeds={observedPortSpeeds}
                           onSelectPort={selectPort}
                           selectedPortId={selectedPortId}
                           selectedPortIds={selectedPortIds}
@@ -1290,6 +1296,7 @@ export default function PortView() {
                         vlansById={vlanById}
                         virtualSwitchesById={virtualSwitchById}
                         snmpVerifiedPortIds={snmpVerifiedPortIds}
+                        observedPortSpeeds={observedPortSpeeds}
                         onSelectPort={selectPort}
                         selectedPortId={selectedPortId}
                         selectedPortIds={selectedPortIds}

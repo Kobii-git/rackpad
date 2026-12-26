@@ -14,7 +14,7 @@ import {
 } from '../lib/lab-access.js'
 import { createId } from '../lib/ids.js'
 import { listMonitors, MONITOR_TYPES, parseMonitor, reconcileDeviceMonitorRollup, runDeviceChecks, runMonitorCheck, SNMP_MATCH_MODES, SNMP_VERSIONS } from '../lib/monitoring.js'
-import { discoverIfMibInterfaces, formatSnmpHighSpeedMbps, interfaceMonitorName } from '../lib/snmp-if-mib.js'
+import { discoverIfMibInterfaces, interfaceMonitorName } from '../lib/snmp-if-mib.js'
 import { isValidSnmpRegex, matchPortForInterface } from '../lib/snmp-match.js'
 import { resolveSnmpSessionForTarget, loadMonitorCommunity } from '../lib/snmp-session.js'
 import {
@@ -132,17 +132,6 @@ export const monitoringRoutes: FastifyPluginAsync = async (app) => {
         const matchedPortId = matchPortForInterface(devicePorts, entry)
         if (matchedPortId) {
           db.prepare('UPDATE ports SET snmpIfIndex = ? WHERE id = ?').run(entry.ifIndex, matchedPortId)
-          const speedLabel =
-            entry.highSpeedMbps != null
-              ? formatSnmpHighSpeedMbps(entry.highSpeedMbps)
-              : null
-          if (speedLabel) {
-            db.prepare(`
-              UPDATE ports
-              SET speed = ?
-              WHERE id = ? AND (speed IS NULL OR TRIM(speed) = '')
-            `).run(speedLabel, matchedPortId)
-          }
           linkedPorts.push(matchedPortId)
         }
 
@@ -481,7 +470,8 @@ export const monitoringRoutes: FastifyPluginAsync = async (app) => {
         snmpIfIndex = ?,
         snmpCredentialId = ?,
         intervalMs = ?,
-        enabled = ?
+        enabled = ?,
+        observedLinkSpeedMbps = NULL
       WHERE id = ?
     `).run(
       nextName,
@@ -502,7 +492,8 @@ export const monitoringRoutes: FastifyPluginAsync = async (app) => {
       nextEnabled ? 1 : 0,
       req.params.id,
     )
-    if (nextType === 'external') { probeObservations.delete(req.params.id); resetExternalMonitorResults(undefined,true,req.params.id); }
+    probeObservations.delete(req.params.id)
+    if (nextType === 'external') resetExternalMonitorResults(undefined, true, req.params.id)
     reconcileDeviceMonitorRollup(String(current.deviceId))
 
     return listMonitors(String(current.deviceId)).find((monitor) => monitor.id === req.params.id) ?? null

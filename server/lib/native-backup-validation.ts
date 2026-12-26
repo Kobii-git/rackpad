@@ -51,6 +51,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "ignoreTlsErrors",
     "snmpCommunityEnc",
     ...PENDING_ALERT_FIELDS,
+    "observedLinkSpeedMbps",
   ],
   deviceServices: [
     "id",
@@ -696,6 +697,7 @@ export function validateRackpadSqliteDatabase(
       continue;
     }
     for (const column of requiredColumns) {
+      if (schema.version < 67 && table === "deviceMonitors" && column === "observedLinkSpeedMbps") continue;
       if (schema.version < 65 && table === "vlans" && column === "segmentId") continue;
       if (schema.version < 63 && ((table === "ports" && column === "mtu") ||
           (table === "ipAssignments" && column === "skipDiscovery"))) continue;

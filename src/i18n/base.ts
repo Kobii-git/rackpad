@@ -499,6 +499,7 @@ export const en = {
   "Rear": "Rear",
   "Face": "Face",
   "Speed": "Speed",
+  "Observed link speed": "Observed link speed",
   "Mode": "Mode",
   "Linked to": "Linked to",
   "Select": "Select",

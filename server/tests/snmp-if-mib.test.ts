@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { formatSnmpHighSpeedMbps } from '../lib/snmp-if-mib.js'
+import { isObservedLinkSpeed } from '../lib/snmp-if-mib.js'
 
-test('formatSnmpHighSpeedMbps maps IF-MIB megabit values to port labels', () => {
-  assert.equal(formatSnmpHighSpeedMbps(100), '100M')
-  assert.equal(formatSnmpHighSpeedMbps(1000), '1G')
-  assert.equal(formatSnmpHighSpeedMbps(10000), '10G')
-  assert.equal(formatSnmpHighSpeedMbps(0), null)
+test('IF-MIB link speeds are positive whole Mbps within the Gauge32 range', () => {
+  for (const value of [1, 100, 1000, 2500, 10000, 0xffffffff]) {
+    assert.equal(isObservedLinkSpeed(value), true)
+  }
+  for (const value of [null, 0, -1, 2.5, '2500', 0x100000000]) {
+    assert.equal(isObservedLinkSpeed(value), false)
+  }
 })

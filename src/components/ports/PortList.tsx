@@ -13,6 +13,8 @@ import { StatusDot } from "@/components/shared/StatusDot";
 import { Mono } from "@/components/shared/Mono";
 import { ArrowRight } from "lucide-react";
 import { useI18n } from "@/i18n";
+import type { ObservedPortSpeed } from "@/lib/snmp-port-status";
+import { PortSpeed } from "@/components/ports/PortSpeed";
 import {
   formatPortModeSummary,
   formatPortTypeLabel,
@@ -28,6 +30,7 @@ interface PortListProps {
   vlansById?: Record<string, Vlan>;
   virtualSwitchesById?: Record<string, VirtualSwitch>;
   snmpVerifiedPortIds?: Set<string>;
+  observedPortSpeeds?: ReadonlyMap<string, ObservedPortSpeed>;
   onSelectPort?: (portId: string) => void;
   selectedPortId?: string;
   ipAssignmentsByPort?: ReadonlyMap<string, readonly IpAssignment[]>;
@@ -44,6 +47,7 @@ export function PortList({
   vlansById = {},
   virtualSwitchesById = {},
   snmpVerifiedPortIds,
+  observedPortSpeeds,
   onSelectPort,
   selectedPortId,
   ipAssignmentsByPort,
@@ -293,9 +297,7 @@ export function PortList({
                       </span>
                     </Td>
                     <Td>
-                      <Mono className="text-[var(--text-tertiary)]">
-                        {port.speed ?? t("n/a")}
-                      </Mono>
+                      <PortSpeed capacity={port.speed} observed={observedPortSpeeds?.get(port.id)} />
                     </Td>
                     <Td>
                       <div className="text-xs text-[var(--text-secondary)]">

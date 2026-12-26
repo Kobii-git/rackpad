@@ -505,6 +505,7 @@ export const es = {
   "Rear": "Trasera",
   "Face": "Lado",
   "Speed": "Velocidad",
+  "Observed link speed": "Velocidad de enlace observada",
   "Mode": "Modo",
   "Linked to": "Conectado a",
   "Select": "Seleccionar",

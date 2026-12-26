@@ -505,6 +505,7 @@ export const zhTW = {
   "Rear": "背面",
   "Face": "朝向",
   "Speed": "速率",
+  "Observed link speed": "觀測到的連線速率",
   "Mode": "模式",
   "Linked to": "連接到",
   "Select": "選擇",
