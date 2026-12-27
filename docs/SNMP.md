@@ -66,7 +66,8 @@ The supported v3 combinations are MD5 or SHA (USM SHA-1) authentication,
 with no privacy (`authNoPriv`) or AES128 (`authPriv`). Select the same protocols
 and passwords as the device. The 1.8.3 candidate corrects key localization and
 AES wire encoding; existing stored credentials and `RACKPAD_SECRET_KEY` remain
-unchanged. Cisco IOS-XE hardware acceptance is tracked separately in #152.
+unchanged. [Cisco IOS-XE hardware acceptance](INSTALLATION_ACCEPTANCE.md)
+continues under [#273](https://github.com/Kobii-git/rackpad/issues/273).
 
 Responses must authenticate and match the requested peer, engine, username,
 context and request. Engine discovery alone never establishes trust. A verified

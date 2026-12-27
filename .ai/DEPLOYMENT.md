@@ -9,8 +9,9 @@
 
 The version-aligned first-party native Proxmox LXC assets live under
 `deploy/proxmox/`. Their target is Proxmox VE 9.x `amd64`, Debian 13 by default,
-and Ubuntu 24.04 LTS as an alternative. They remain pre-release until the beta
-and stable roadmap gates pass; Docker is still the supported general path.
+and Ubuntu 24.04 LTS as an alternative. The helper ships with stable releases
+and remains experimental pending real-guest acceptance, soak and a maintainer
+decision. Docker is the supported deployment.
 
 Default Compose uses a read-only root filesystem, `/tmp` tmpfs,
 `no-new-privileges`, init, a healthcheck, and the `rackpad_data:/data` volume.

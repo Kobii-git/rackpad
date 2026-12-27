@@ -41,7 +41,7 @@ Reconsider if discovery can move to a separate least-privilege worker/agent.
 The native helper, update transaction, rollback, and discovery modes have
 isolated contract fixtures but have not yet passed the planned fresh-install,
 cross-version rollback, reboot, and soak gates on Proxmox VE 9.x Debian 13 and
-Ubuntu 24.04 guests. Public documentation keeps the installer pre-release until
+Ubuntu 24.04 guests. Public documentation keeps the helper experimental until
 that evidence exists. Reconsider support claims only after Phases 4-6 of the
 native LXC roadmap pass.
 

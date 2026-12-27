@@ -12,9 +12,8 @@ without cloning the repo, or clone the repo and build it yourself.
 ## Which Install Should I Use?
 
 - **Linux server or VM:** Use Docker and pull the published image.
-- **Proxmox:** Use the documented Docker-in-LXC path. A first-party native LXC
-  candidate is intended for disposable testing, and remains pre-release until its
-  real-guest, update/rollback, soak, and stable gates pass.
+- **Proxmox:** Use Docker inside an LXC. The native helper shipped with
+  stable releases remains experimental and is for disposable testing.
 - **Windows:** Use Docker Desktop with the published image.
 - **Development/source build:** Clone `main` and build locally.
 
@@ -387,11 +386,10 @@ sudo docker compose up --build -d
 
 ## Proxmox Install
 
-Docker inside an LXC remains the supported general path below. The non-Docker
-helper and operator controls are documented in
-[`docs/PROXMOX_NATIVE_LXC.md`](./docs/PROXMOX_NATIVE_LXC.md), including the exact
-experimental beta.5 test procedure. It is not a supported production installer
-until the staged validation and stable-release gates are complete.
+Docker inside an LXC remains the supported path. The
+[native LXC guide](./docs/PROXMOX_NATIVE_LXC.md) covers testing the
+experimental helper with matched release tags. Real-guest acceptance and
+the seven-day soak are still pending.
 
 Recommended layout:
 

@@ -56,6 +56,49 @@ Use **Clear · API key** to remove stored access and disable polling. Logical
 backups retain readings and mappings but omit credentials and restore polling
 disabled. Protect native backups as sensitive data.
 
+## Dataset observations from TrueNAS and other collectors
+
+For a TrueNAS server or another system that can export pool and dataset
+information, use a read-only collector with the
+[machine API](MACHINE_API.md#submit-observations). Configure an ingest token
+for the lab and send a complete `storage.snapshot` to
+`POST /api/v1/labs/{labId}/observations`. The collector reads the NAS.
+Rackpad needs no NAS credentials or filesystem mount for this path.
+
+Replace the device ID, source, timestamp and example values. Use a stable
+disk key across readings and reference it in each pool's `disks` list. A
+source that does not report array parity can send `null`. Keep the entire
+request under 16 KiB. Never truncate a snapshot to make it fit.
+
+```json
+{
+  "kind": "storage.snapshot",
+  "source": "storage-agent",
+  "subjectId": "device-id",
+  "observedAt": "2026-12-27T12:30:00.000Z",
+  "value": {
+    "host": "example-nas",
+    "version": "example",
+    "state": "ONLINE",
+    "health": "healthy",
+    "parity": null,
+    "disks": [{
+      "key": "drive-a", "bay": "1", "device": "sda", "model": "Example",
+      "serial": "example-1", "role": "data", "capacityBytes": 4000000000000,
+      "smart": "PASSED", "temperatureC": 33, "health": "healthy", "state": "ONLINE"
+    }],
+    "pools": [{
+      "name": "tank", "health": "healthy", "disks": ["drive-a"],
+      "datasets": ["tank/media", "tank/backups"]
+    }]
+  }
+}
+```
+
+Use a device without a configured Unraid endpoint. Only newer snapshots
+replace the displayed observation. Lab history retention applies to these
+readings. Rackpad never changes pool membership or NAS configuration.
+
 ### Storage workspace
 
 ![Rackpad Storage drive inventory showing installed, unassigned, and pulled media across devices](./screenshots/storage.png)

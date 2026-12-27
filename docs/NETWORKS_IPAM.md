@@ -105,7 +105,9 @@ Imports are additive by default. For a **complete** DNS zone, add
 Missing leases in those subnets are retired even if `records` is empty.
 Reservations are independent. Complete IPv4 lease snapshots contribute
 to presence history, with technical addresses and discovery exclusions
-filtered out. Two consecutive misses are needed for a disappearance.
+filtered out. Presence events use the inventory subnet's VLAN and the
+device's documented WiFi association. Reported VLANs and SSIDs stay in
+the reconciliation table. Two consecutive misses are needed for a disappearance.
 Never mark individual pages of a larger export as complete.
 
 Each import allows up to 2,000 records, 100 complete subnets and 2 MiB.
