@@ -171,6 +171,24 @@ test("normalized observation retries, conflicts, provenance and subject validati
   assert.equal(count("storageSources WHERE deviceId='d'"), 0);
 });
 
+test("a second key for the same observation remains bound even after a conflict", async () => {
+  const { token } = await issue(["ingest"]);
+  const url = labPath + "/observations";
+  const body = observation();
+  const accepted = await call("POST", url, token, body, "first");
+  assert.equal(accepted.statusCode, 201);
+  const duplicate = await call("POST", url, token, body, "second");
+  assert.equal(duplicate.statusCode, 409);
+  assert.equal(duplicate.json().conflictWith, accepted.json().id);
+  const retry = await call("POST", url, token, body, "second");
+  assert.equal(retry.statusCode, 409);
+  assert.equal(retry.json().id, duplicate.json().id);
+  const different = { ...body, observedAt: new Date(Date.parse(body.observedAt) - 1000).toISOString() };
+  assert.equal((await call("POST", url, token, different, "second")).statusCode, 409);
+  assert.equal(count("machineObservations WHERE conflictWith IS NULL"), 1);
+  assert.equal(count("machineObservations WHERE conflictWith IS NOT NULL"), 2);
+});
+
 test("inventory proposals require independent apply permission and reject drift without partial changes", async () => {
   const proposer = await issue(["propose"]);
   const approver = await issue(["read","apply"],"approval");

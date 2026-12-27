@@ -82,8 +82,8 @@ export function ingestObservation(actor: MachinePrincipal, key: unknown, input: 
       WHERE labId=? AND source=? AND kind=? AND subjectId=? AND observedAt=? AND
       json_extract(value,'$.ipAddress') IS ? AND conflictWith IS NULL LIMIT 1`)
       .get(labId, source, kind, subjectId, observedAt, ip) as Prior | undefined;
-    if (!prior && sameTime?.payloadDigest === payloadDigest)
-      return { id: sameTime.id, replay: true, conflictWith: null };
+    // Only an exact retry under the original key is a replay. Retain any
+    // second key as a conflict so it cannot be reused for unrelated data.
     const id = createId("obs");
     const conflictWith = prior?.id ?? sameTime?.id ?? null;
     db.prepare(`INSERT INTO machineObservations

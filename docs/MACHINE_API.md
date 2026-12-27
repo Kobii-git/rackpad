@@ -84,9 +84,10 @@ minutes of clock skew into the future. Supply the subject ID from inventory.
 | `storage.snapshot` | Device without a configured Unraid endpoint | Full host snapshot with identity, state, health, parity, disks, pools and datasets. See OpenAPI for the field definitions. Only a newer reading updates the Storage overview. These readings expire under the lab’s history policy. |
 | `storage.health` | Drive | `health` of `healthy`, `degraded`, `failed` or `unknown` and optional `temperatureC` |
 
-A new value returns HTTP 201 with its ID. A replay returns 200 and `replay`
-set to true. Different content under the same key, or a different reading
-for the same source, subject, kind and timestamp, returns 409. DHCP also
+A new value returns HTTP 201 with its ID. Retrying the same value with its
+original key returns 200 and `replay` set to true. Reusing a key for
+different content or sending a second key for the same source, subject,
+kind and timestamp returns 409, even if the value is identical. DHCP also
 matches by address. Rackpad preserves the conflicting observation separately
 with `conflictWith` pointing to the original. Review these in **Admin →
 Service tokens → Conflicts**. Observation ingestion does not directly change
