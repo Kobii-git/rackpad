@@ -35,6 +35,7 @@ import { StorageTopologyPanel } from "@/components/storage/StorageTopologyPanel"
 import { DeviceComputePanel } from "@/components/compute/DeviceComputePanel";
 import { DevicePhysicalLayoutPanel } from "@/components/rack/DevicePhysicalLayoutPanel";
 import { SnmpCredentialsPanel } from "@/components/shared/SnmpCredentialsPanel";
+import { portAddresses } from "@/lib/port-addresses";
 import { SnmpSyncPanel } from "@/components/shared/SnmpSyncPanel";
 import { SnmpPortBindings } from "@/components/shared/SnmpPortBindings";
 import { api } from "@/lib/api";
@@ -650,24 +651,10 @@ export default function DeviceDetail() {
   const deviceIps = device?.id
     ? ipAssignments.filter((assignment) => assignment.deviceId === device.id)
     : [];
-  const ipAssignmentsByPort = useMemo(() => {
-    const portIds = new Set(devicePorts.map((port) => port.id));
-    const assignmentsByPort = new Map<string, IpAssignment[]>();
-    for (const assignment of ipAssignments) {
-      const { portId, deviceId, integrity } = assignment;
-      if (
-        !portId ||
-        !portIds.has(portId) ||
-        (deviceId && deviceId !== device?.id) ||
-        (integrity && integrity.state !== "ok")
-      ) continue;
-
-      const portAssignments = assignmentsByPort.get(portId);
-      if (portAssignments) portAssignments.push(assignment);
-      else assignmentsByPort.set(portId, [assignment]);
-    }
-    return assignmentsByPort;
-  }, [device?.id, devicePorts, ipAssignments]);
+  const ipAssignmentsByPort = useMemo(
+    () => portAddresses(devicePorts, ipAssignments, device?.id),
+    [device?.id, devicePorts, ipAssignments],
+  );
   const hostSharedAssignment =
     device?.managementIp && device.parentDeviceId
       ? ipAssignments.find(

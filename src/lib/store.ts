@@ -3868,6 +3868,7 @@ export async function deleteNetworkSegment(id: string) {
 
 export async function createVlanRecord(
   input: Omit<Vlan, "id" | "labId" | "segmentName">,
+  source: "import" | "manual" = "import",
 ): Promise<Vlan> {
   const created = await api.createVlan({
     labId: state.lab.id,
@@ -3884,10 +3885,10 @@ export async function createVlanRecord(
   }));
 
   void recordAudit(
-    "vlan.import",
+    source === "manual" ? "vlan.create" : "vlan.import",
     "Vlan",
     created.id,
-    `Imported VLAN ${created.vlanId} (${created.name})`,
+    `${source === "manual" ? "Created" : "Imported"} VLAN ${created.vlanId} (${created.name})`,
   );
 
   return created;

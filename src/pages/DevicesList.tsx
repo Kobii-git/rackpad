@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/Input";
 import { Badge } from "@/components/ui/Badge";
 import { Mono } from "@/components/shared/Mono";
 import { SortableHeader } from "@/components/shared/SortableHeader";
+import { ChoiceFilter } from "@/components/shared/ChoiceFilter";
 import { StatusDot } from "@/components/shared/StatusDot";
 import { DeviceTypeIcon } from "@/components/shared/DeviceTypeIcon";
 import {
@@ -20,7 +21,6 @@ import {
 import type {
   Device,
   DeviceStatus,
-  DeviceType,
   Port,
   Rack,
   Room,
@@ -128,14 +128,11 @@ export default function DevicesList() {
   const deviceMonitors = useStore((s) => s.deviceMonitors);
   const canEdit = canEditInventory(currentUser);
   const [query, setQuery] = useState("");
-  const [hostId, setHostId] = useState("");
   const guestHosts = useMemo(() => {
     const ids = new Set(devices.filter(device => ["vm", "container"].includes(deviceTypeBase(device.deviceType, deviceTypes)))
       .map(device => device.parentDeviceId));
     return devices.filter(device => ids.has(device.id)).sort((a, b) => a.hostname.localeCompare(b.hostname));
   }, [devices, deviceTypes]);
-  const hostFilter = guestHosts.some(host => host.id === hostId) ? hostId : "";
-  const [type, setType] = useState<DeviceType | null>(null);
   const [sort, setSort] = useState<SortState<SortKey>>({
     key: "hostname",
     direction: "asc",
@@ -158,11 +155,10 @@ export default function DevicesList() {
     null,
   );
   const [duplicateMacError, setDuplicateMacError] = useState("");
-  const typeParam = searchParams.get("type");
-  const requestedStatus = searchParams.get("status");
-  const statusParam = DEVICE_STATUS_OPTIONS.find(
-    (status) => status === requestedStatus,
-  ) ?? null;
+  const hostFilter = useMemo(() => searchParams.getAll("host").filter(id => guestHosts.some(host => host.id === id)), [guestHosts, searchParams]);
+  const types = useMemo(() => searchParams.getAll("type"), [searchParams]);
+  const statuses = useMemo(() => DEVICE_STATUS_OPTIONS.filter(status =>
+    searchParams.getAll("status").includes(status)), [searchParams]);
   const placementParam = searchParams.get("placement");
   const macParam = searchParams.get("mac");
   const ipParam = searchParams.get("ip");
@@ -170,15 +166,6 @@ export default function DevicesList() {
   const showDuplicateMacs = macParam === "duplicates";
   const showIpMismatches = ipParam === "mismatch";
 
-  useEffect(() => {
-    if (typeParam && typeParam !== type) {
-      setType(typeParam);
-      return;
-    }
-    if (!typeParam && type !== null) {
-      setType(null);
-    }
-  }, [type, typeParam]);
 
   const rackById = useMemo(() => {
     return racks.reduce<Record<string, Rack>>((acc, rack) => {
@@ -299,10 +286,10 @@ export default function DevicesList() {
   const filtered = useMemo(() => {
     return devices
       .filter((device) => {
-        if (hostFilter && (device.parentDeviceId !== hostFilter ||
+        if (hostFilter.length && (!device.parentDeviceId || !hostFilter.includes(device.parentDeviceId) ||
           !["vm", "container"].includes(deviceTypeBase(device.deviceType, deviceTypes)))) return false;
-        if (type && device.deviceType !== type) return false;
-        if (statusParam && device.status !== statusParam) return false;
+        if (types.length && !types.includes(device.deviceType)) return false;
+        if (statuses.length && !statuses.includes(device.status)) return false;
         if (showUnplacedOnly && !isUnplacedDevice(device)) return false;
         if (showDuplicateMacs && !visibleDuplicateMacDeviceIds.has(device.id))
           return false;
@@ -351,11 +338,11 @@ export default function DevicesList() {
     rackById,
     roomById,
     sort,
-    statusParam,
+    statuses,
     showUnplacedOnly,
     showDuplicateMacs,
     showIpMismatches,
-    type,
+    types,
     visibleDuplicateMacDeviceIds,
   ]);
   const selectedDeviceCount = selectedDeviceIds.size;
@@ -551,15 +538,11 @@ export default function DevicesList() {
     }
   }
 
-  function setTypeFilter(nextType: DeviceType | null) {
-    setType(nextType);
-    const nextParams = new URLSearchParams(searchParams);
-    if (nextType) {
-      nextParams.set("type", nextType);
-    } else {
-      nextParams.delete("type");
-    }
-    setSearchParams(nextParams);
+  function setChoices(key: "type" | "status" | "host", values: string[]) {
+    const next = new URLSearchParams(searchParams);
+    next.delete(key);
+    for (const value of new Set(values)) next.append(key, value);
+    setSearchParams(next);
   }
 
   function setPlacementFilter(unplacedOnly: boolean) {
@@ -572,15 +555,6 @@ export default function DevicesList() {
     setSearchParams(nextParams);
   }
 
-  function setStatusFilter(status: DeviceStatus | null) {
-    const nextParams = new URLSearchParams(searchParams);
-    if (status) {
-      nextParams.set("status", status);
-    } else {
-      nextParams.delete("status");
-    }
-    setSearchParams(nextParams);
-  }
 
   function setDuplicateMacFilter(duplicatesOnly: boolean) {
     const nextParams = new URLSearchParams(searchParams);
@@ -657,9 +631,9 @@ export default function DevicesList() {
       <div className="flex-1 space-y-4 overflow-y-auto rk-page-pad">
         <div className="flex flex-wrap gap-2">
           <button
-            onClick={() => setTypeFilter(null)}
+            onClick={() => setChoices("type", [])}
             className="rk-filter-pill"
-            data-active={type === null}
+            data-active={!types.length}
           >
             <span className="font-mono text-[10px] uppercase tracking-wider">
               {t("All")}
@@ -708,9 +682,10 @@ export default function DevicesList() {
             return (
               <button
                 key={entry.id}
-                onClick={() => setTypeFilter(entry.id)}
+                onClick={() => setChoices("type", types.includes(entry.id) ? types.filter(id => id !== entry.id) : [...types, entry.id])}
                 className="rk-filter-pill"
-                data-active={type === entry.id}
+                aria-pressed={types.includes(entry.id)}
+                data-active={types.includes(entry.id)}
               >
                 <DeviceTypeIcon type={entry.id} className="size-3" />
                 <span className="font-mono text-[10px] uppercase tracking-wider capitalize">
@@ -738,25 +713,13 @@ export default function DevicesList() {
             />
           </div>
           {guestHosts.length > 0 && (
-            <Select ariaLabel={t("Host")} value={hostFilter} onChange={setHostId}>
-              <option value="">{t("Host")} · {t("All")}</option>
-              {guestHosts.map(host => <option key={host.id} value={host.id}>{host.hostname}</option>)}
-            </Select>
+            <ChoiceFilter label={t("Host")} all={`${t("Host")} · ${t("All")}`}
+              values={hostFilter} onChange={values => setChoices("host", values)}
+              options={guestHosts.map(host => ({ value: host.id, label: host.hostname }))} />
           )}
-          <Select
-            ariaLabel={t("Status")}
-            value={statusParam ?? ""}
-            onChange={(value) =>
-              setStatusFilter((value || null) as DeviceStatus | null)
-            }
-          >
-            <option value="">{t("All")} {t("Status")}</option>
-            {DEVICE_STATUS_OPTIONS.map((status) => (
-              <option key={status} value={status}>
-                {t(statusLabel[status] as never)}
-              </option>
-            ))}
-          </Select>
+          <ChoiceFilter label={t("Status")} all={`${t("All")} ${t("Status")}`}
+            values={statuses} onChange={values => setChoices("status", values)}
+            options={DEVICE_STATUS_OPTIONS.map(status => ({ value: status, label: t(statusLabel[status] as never) }))} />
           <Mono
             data-testid="device-filter-count"
             className="whitespace-nowrap text-[10px] uppercase tracking-wider text-[var(--color-fg-subtle)]"

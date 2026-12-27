@@ -5055,11 +5055,14 @@ test("documentation images open safely with mouse and keyboard", async ({
 });
 
 test("networks can reuse VLAN numbers across named Layer 2 segments", async ({ page, request }) => {
+  test.setTimeout(60_000);
   await authenticate(page);
+  const setup = page.getByRole("region", { name: "Network setup" });
   await page.goto("/networks");
   const headerActions = page.getByRole("button", { name: "Actions", exact: true });
   const manager = page.getByRole("button", { name: "Network segments", exact: true });
   const segmentIds: string[] = [];
+  let bareVlan: string | undefined;
   const networks: Array<{ vlan: { id: string }; subnet: { id: string } }> = [];
   const headers = { authorization: `Bearer ${token}` };
   try {
@@ -5085,10 +5088,10 @@ test("networks can reuse VLAN numbers across named Layer 2 segments", async ({ p
       await headerActions.click();
       await page.getByRole("button", { name: "Add network", exact: true }).click();
       await page.keyboard.press("Escape");
-      await page.getByLabel("VLAN ID", { exact: true }).first().fill("3977");
-      await page.getByLabel("Name", { exact: true }).first().fill("Segmented access");
+      await setup.getByLabel("VLAN ID", { exact: true }).fill("3977");
+      await setup.getByLabel("Name", { exact: true }).fill("Segmented access");
       await page.getByLabel("Subnet CIDR", { exact: true }).fill(`198.18.${index + 10}.0/24`);
-      await page.getByRole("combobox", { name: "Network segment", exact: true }).nth(1).selectOption({ label: name });
+      await setup.getByRole("combobox", { name: "Network segment", exact: true }).selectOption({ label: name });
       const created = page.waitForResponse((response) =>
         response.url().endsWith("/api/networks") && response.request().method() === "POST",
       );
@@ -5104,13 +5107,35 @@ test("networks can reuse VLAN numbers across named Layer 2 segments", async ({ p
     await filter.selectOption({ label: "Browser segment east" });
     await expect(page.getByRole("row", { name: /3977.*Browser segment east/ })).toBeVisible();
     await expect(page.getByRole("row", { name: /3977.*Browser segment west/ })).toHaveCount(0);
+    await filter.selectOption({ label: "Browser segment west" });
+    await expect(page.getByRole("row", { name: /3977.*Browser segment/ })).toHaveCount(2);
+    await page.getByRole("searchbox", { name: "Filter · Name", exact: true }).fill("west");
+    await expect(page.getByRole("row", { name: /3977.*Browser segment/ })).toHaveCount(1);
+    await page.getByRole("searchbox", { name: "Filter · Subnets", exact: true }).fill("198.18.11");
+    await expect(page.getByRole("row", { name: /3977.*Browser segment/ })).toHaveCount(0);
+    await page.getByRole("button", { name: "Clear filter", exact: true }).click();
+    await page.getByRole("button", { name: "Clear filter · Browser segment west" }).click();
     await page.getByRole("button", { name: /^Search/ }).click();
     await page.getByPlaceholder("Search commands").fill("Browser segment west");
     await page.getByRole("button", { name: /VLAN 3977.*Browser segment west/ }).click();
     await expect(page).toHaveURL(new RegExp(`vlanId=${networks[0].vlan.id}`));
     await expect(filter).toHaveValue("all");
     await expect(page.getByRole("heading", { name: /198\.18\.10\.0\/24/ })).toBeVisible();
+    await headerActions.click();
+    await page.getByRole("button", { name: "Add network", exact: true }).click();
+    await page.keyboard.press("Escape");
+    await page.getByRole("button", { name: "VLAN only", exact: true }).click();
+    await expect(page.getByLabel("Subnet CIDR", { exact: true })).toHaveCount(0);
+    await setup.getByLabel("VLAN ID", { exact: true }).fill("3988");
+    await setup.getByLabel("Name", { exact: true }).fill("Layer two only");
+    const saved = page.waitForResponse(response => response.url().endsWith("/api/vlans") && response.request().method() === "POST");
+    await page.getByRole("button", { name: "Create", exact: true }).click();
+    const result = await saved;
+    expect(result.status()).toBe(201);
+    bareVlan = (await result.json()).id;
+    await expect(page.getByRole("row", { name: /3988.*Layer two only/ })).toContainText("Needs subnet");
   } finally {
+    if (bareVlan) await request.delete(`/api/vlans/${bareVlan}`, { headers });
     for (const network of networks) {
       await request.delete(`/api/subnets/${network.subnet.id}`, { headers });
       await request.delete(`/api/vlans/${network.vlan.id}`, { headers });
@@ -5460,6 +5485,10 @@ test("unmanaged status is selectable, bulk editable, filterable, and reported", 
       exact: true,
     });
     await statusFilter.selectOption("unmanaged");
+    await expect(statusFilter).toHaveValue("unmanaged");
+    await statusFilter.selectOption("offline");
+    await expect(page.getByRole("button", { name: /Clear filter · Unmanaged/i })).toBeVisible();
+    await page.getByRole("button", { name: /Clear filter · Offline/i }).click();
     await expect(statusFilter).toHaveValue("unmanaged");
     for (const hostname of hostnames) {
       await expect(page.getByText(hostname, { exact: true })).toBeVisible();

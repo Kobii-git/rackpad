@@ -24,7 +24,14 @@ forcing a VLAN record.
 Name separate Layer 2 access networks under **Networks → Network segments**.
 Select the segment when adding a tagged network or editing a VLAN. Each segment
 can use the same VLAN numbers independently. Use the segment filter to browse
-the associated VLANs and subnets.
+the associated VLANs and subnets. Select more segments to include them, then
+remove individual choices or select **All segments**. Each column in **All VLANs**
+also has a filter. Choose **Add network → VLAN only** to record a VLAN before
+assigning a subnet.
+
+In **Devices**, combine hosts, statuses and device types. Choices within a filter
+are alternatives. A device must match each active filter. **Ports** lists assigned
+addresses and the selected port's properties link each address to its subnet.
 
 Existing VLANs and VLANs created by unscoped imports or range allocation use the
 default segment. VLAN ranges plan capacity for the default segment. SNMP and
