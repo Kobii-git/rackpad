@@ -130,7 +130,8 @@ function WirelessTables({ snapshot }: { snapshot: GwnWirelessSnapshot }) {
           return (
             <TabsContent key={tab} value={tab}>
               {count === 0 ? <p className="text-sm text-[var(--text-secondary)]">{t("No results")}</p> : (
-                <div className="max-h-80 overflow-auto">
+                <div className="max-h-80 overflow-auto" role="region" tabIndex={0}
+                  aria-label={showClients ? t("Clients") : t("Radios")}>
                   <table className="w-full whitespace-nowrap text-start text-xs" aria-label={showClients ? t("Clients") : t("Radios")}>
                     <thead className="sticky top-0 bg-[var(--color-bg)]">
                       <tr>{headers.map(header => <th key={header} scope="col" className="p-2 text-start">{header}</th>)}</tr>

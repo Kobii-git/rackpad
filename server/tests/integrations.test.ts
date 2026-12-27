@@ -144,7 +144,7 @@ test("GWN inventory is scoped, signed and reviewable, with replaceable Wi-Fi obs
       hash(`&appID=100&secretKey=${secret}&timestamp=${ts}&${hash(options.body!)}&`));
     const body = JSON.parse(options.body!);
     if (url.pathname === "/oapi/v1.0.0/network/list") {
-      return ok({ retCode: 0, data: { result: [{ id: body.pageNum === 1 ? 11 : 12, networkName: "Network " + body.pageNum }],
+      return ok({ retCode: 0, data: { result: [{ id: body.pageNum === 1 ? 12 : 11, networkName: "Network " + body.pageNum }],
         total: 2, pageNum: body.pageNum, pages: 2 } });
     }
     assert.equal(Number(body.networkId), 12);
@@ -153,6 +153,12 @@ test("GWN inventory is scoped, signed and reviewable, with replaceable Wi-Fi obs
     if (url.pathname === "/oapi/v1.0.0/ap/list")
       return result([{ networkId: 12, mac: apMac, ip: "10.10.1.2", name: "Office AP", versionFirmware: "1.2",
         apType: "GWN7672", status: 1, channel: 6, channel5g: 36 }]);
+    if (mode === "large" && url.pathname === "/oapi/v1.0.0/ssid/list") {
+      const rows = Array.from({ length: body.pageNum === 3 ? 1 : 100 }, (_, i) => ({
+        id: body.pageNum * 100 + i, ssidName: "SSID " + body.pageNum + "-" + i, vlanId: "2891",
+      }));
+      return ok({ retCode: 0, data: { result: rows, total: 201, pageNum: body.pageNum, pages: 3 } });
+    }
     if (url.pathname === "/oapi/v1.0.0/ssid/list")
       return result([{ id: 80, ssidName: "Office SSID", vlanId: "2891", securityMode: 3 }]);
     assert.equal(url.pathname, "/oapi/v1.0.0/client/list");
@@ -165,6 +171,14 @@ test("GWN inventory is scoped, signed and reviewable, with replaceable Wi-Fi obs
   const changedId = await post("discover-scopes", { connectionId: connection.id, authId: "101" });
   assert.equal(changedId.statusCode, 400);
   assert.equal(calls, 0);
+  const scopes = db.prepare("UPDATE integrationConnections SET scopeRefs=? WHERE id=?");
+  scopes.run('["99"]', connection.id);
+  assert.equal((await post(endpoint + "/inventory")).statusCode, 502);
+  const recovered = await post("discover-scopes", { connectionId: connection.id });
+  assert.equal(recovered.statusCode, 200, recovered.body);
+  assert.equal(recovered.json().scopes[0].id, "12");
+  assert.equal((await post(endpoint + "/test")).statusCode, 502);
+  scopes.run('["12"]', connection.id);
   const checked = await post(endpoint + "/test");
   assert.equal(checked.statusCode, 200, checked.body);
   assert.equal(checked.json().result.version, "1.2");
@@ -183,6 +197,9 @@ test("GWN inventory is scoped, signed and reviewable, with replaceable Wi-Fi obs
   assert.equal(snapshot.clients[0].mac, "02:00:00:00:00:11");
   assert.equal(snapshot.clients[0].band, "5 GHz");
   assert.ok(validateRackpadSqliteDatabase(db, "GWN"));
+  db.exec("SAVEPOINT damaged; DROP TRIGGER gwn_source_change;");
+  assert.throws(() => validateRackpadSqliteDatabase(db, "GWN"), /invalid wireless observations/);
+  db.exec("ROLLBACK TO damaged; RELEASE damaged;");
   db.prepare("INSERT INTO labs(id,name) VALUES ('different','Different')").run();
   const other = await createUserAndLogin(token, { username: "other-reader", displayName: "Reader",
     password: "synthetic-reader-password", role: "viewer", labAccess: [{ labId: "different", role: "viewer" }] });
@@ -198,6 +215,15 @@ test("GWN inventory is scoped, signed and reviewable, with replaceable Wi-Fi obs
   const schedule = await post("schedules", { connectionId: connection.id, name: "Daily", cron: "0 2 * * *", labIds: [labId] });
   assert.equal(schedule.statusCode, 201, schedule.body);
   const run = () => post("schedules/" + schedule.json().id + "/run");
+  mode = "large";
+  const tooMany = await post(endpoint + "/inventory");
+  assert.equal(tooMany.statusCode, 502);
+  assert.match(tooMany.json().error, /200 SSIDs/);
+  const skipped = await run();
+  assert.equal(skipped.json().result.status, "error");
+  assert.match(skipped.json().result.message, /200 SSIDs/);
+  assert.deepEqual(await current(), [snapshot]);
+  assert.equal(db.prepare("SELECT 1 FROM devices WHERE macAddress=?").get(apMac), undefined);
   mode = "empty";
   for (let i = 0; i < 2; i++) {
     const sync = await run();
