@@ -1,6 +1,7 @@
 import { externalHealthRoutes } from "./routes/external-health.js";
 import { proxmoxObservationRoutes } from "./routes/proxmox-observations.js";
 import { floorplanRoutes } from "./routes/floorplans.js";
+import { logicalCanvasRoutes } from "./routes/logical-canvas.js";
 import Fastify from "fastify";
 import { publicReferenceRoutes } from "./routes/public-references.js";
 import cors from "@fastify/cors";
@@ -446,6 +447,7 @@ export async function createApp() {
   await app.register(externalHealthRoutes, { prefix: "/api/integrations/connections" });
   await app.register(proxmoxObservationRoutes, { prefix: "/api/integrations/connections" });
   await app.register(floorplanRoutes, { prefix: "/api/floorplans" });
+  await app.register(logicalCanvasRoutes, { prefix: "/api/logical-canvas" });
   await app.register(publicReferenceRoutes, { prefix: "/api/references" });
   await app.register(cablesRoutes, { prefix: "/api/port-links" });
   await app.register(vlansRoutes, { prefix: "/api/vlans" });

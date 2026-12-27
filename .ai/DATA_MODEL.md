@@ -293,6 +293,13 @@ Compute renders groups under the existing parent device, scoped to the saved
 Docker source. Logical and native backups preserve the pair. Legacy links
 upgrade with both fields null and acquire a group from their next observation.
 
+Schema 73 adds `logicalCanvasPositions`. Each pin has exactly one unique owner
+in `devices`, `vlans` or `wifiSsids`. Its lab follows that record and deletion
+cascades. The authenticated canvas routes check lab scope and compare the
+expected coordinates before an audited move or reset. Sync and automatic
+placement never write pins. Logical and native backups validate ownership and
+bounded integer coordinates. Older inventories start with no pins.
+
 Schema 72 adds per-lab `availabilityPolicy`, per-device
 `availabilityMaintenance`, ordered `availabilityEvents`, hourly
 `monitorAvailability` and `deviceAvailability`, and latest `discoveryPresence`

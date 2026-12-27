@@ -1,5 +1,8 @@
-// Shared by every fixture that reconstructs schema 70 or older.
+// Apply later migrations in reverse order when constructing legacy fixtures.
+export const DOWNGRADE_TO_73 = "";
 export const DOWNGRADE_TO_70 = `
+  ${DOWNGRADE_TO_73}
+  DROP TABLE logicalCanvasPositions;
   DROP TRIGGER availability_move;
   DROP TRIGGER availability_event;
   DROP TRIGGER availability_created;

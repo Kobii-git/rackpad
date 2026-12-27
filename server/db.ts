@@ -1803,6 +1803,19 @@ const SCHEMA_MIGRATIONS = [
     `,
   },
   { version: 72, sql: AVAILABILITY_SCHEMA },
+  {
+    version: 73,
+    sql: `
+      CREATE TABLE logicalCanvasPositions (
+        deviceId TEXT UNIQUE REFERENCES devices(id) ON DELETE CASCADE,
+        vlanId TEXT UNIQUE REFERENCES vlans(id) ON DELETE CASCADE,
+        ssidId TEXT UNIQUE REFERENCES wifiSsids(id) ON DELETE CASCADE,
+        x INTEGER NOT NULL CHECK(typeof(x) = 'integer' AND x BETWEEN -1000000 AND 1000000),
+        y INTEGER NOT NULL CHECK(typeof(y) = 'integer' AND y BETWEEN -1000000 AND 1000000),
+        CHECK((deviceId IS NOT NULL) + (vlanId IS NOT NULL) + (ssidId IS NOT NULL) = 1)
+      );
+    `,
+  },
 ] as const;
 
 const applySchema = db.transaction(() => {

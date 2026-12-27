@@ -7,6 +7,7 @@ import { storedInventoryOptions, storedNetwork } from "./docker-observations.js"
 import { DOCKER_STACK_CHECK_SQL } from "./docker-stack.js";
 import { validateDocumentationPdf } from "./documentation-pdf.js";
 import { validateStoredFloorplans } from "./floorplans.js";
+import { validateStoredCanvas } from "./logical-canvas.js";
 import { validatePublicReferenceRows } from "./public-references.js";
 import { parsePendingAlertState, PENDING_ALERT_FIELDS } from './notification-state.js';
 import { optionalHeaderColor, optionalLabelPosition } from "./presentation.js";
@@ -415,6 +416,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
   ],
   rooms: ["id", "labId", "name", "description", "location", "notes", "headerColor"],
   roomFloorplans: ["roomId", "backgroundImageId", "revision", "updatedAt"],
+  logicalCanvasPositions: ["deviceId", "vlanId", "ssidId", "x", "y"],
   roomFloorplanMarkers: ["id", "roomId", "deviceId", "rackId", "x", "y", "label", "updatedAt"],
   schemaVersion: ["id", "version", "updatedAt"],
   snmpCredentials: [
@@ -737,6 +739,11 @@ export function validateRackpadSqliteDatabase(
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Docker stack schema.`);
   }
+  if (schema.version < 73 && database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name = 'logicalCanvasPositions' COLLATE NOCASE",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy logical canvas schema.`);
+  }
   if (schema.version < 71 && database.prepare(`
     SELECT 1 FROM pragma_table_info('dockerContainerLinks') WHERE name = 'networkObservations' COLLATE NOCASE
     UNION ALL SELECT 1 FROM pragma_table_info('dockerImportSources') WHERE name = 'inventoryOptions' COLLATE NOCASE
@@ -759,6 +766,7 @@ export function validateRackpadSqliteDatabase(
     if (schema.version < 65 && table === "networkSegments") continue;
     if (schema.version < 66 && table === "proxmoxObservations") continue;
     if (schema.version < 67 && table === "proxmoxSyncRecords") continue;
+    if (schema.version < 73 && table === "logicalCanvasPositions") continue;
     if (schema.version < 61 && ["integrationRecordBindings","integrationLatestReadings","externalMonitorMappings"].includes(table)) continue;
     if (schema.version < 60 && (table === "roomFloorplans" || table === "roomFloorplanMarkers")) continue;
     if (schema.version === 50 && (table === "deviceStackMembers" || table === "deviceStackMemberMacs")) continue;
@@ -909,6 +917,10 @@ export function validateRackpadSqliteDatabase(
   }
   if (schema.version >= 72 && !validAvailabilityScope(database)) {
     throw new RackpadSqliteValidationError(`${label} contains invalid availability history.`);
+  }
+  if (schema.version >= 73) {
+    try { validateStoredCanvas(database); }
+    catch { throw new RackpadSqliteValidationError(`${label} contains invalid logical canvas positions.`); }
   }
   const foreignKeyFailures = database.pragma("foreign_key_check") as unknown[];
   if (foreignKeyFailures.length > 0) {

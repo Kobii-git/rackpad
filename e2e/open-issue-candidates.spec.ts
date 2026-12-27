@@ -989,3 +989,80 @@ test("Proxmox sync review shows field changes and missing devices with manual li
     await request.delete(`/api/integrations/connections/${id}`, { headers });
   }
 });
+
+test("logical canvas keeps owner positions across refreshes and leaves rack layouts available", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const headers = await authenticate(page, request);
+  const name = "canvas-" + crypto.randomUUID().slice(0, 8);
+  const ids: string[] = [];
+  let documentId: string | undefined;
+  try {
+    for (const deviceType of ["server", "vm"]) {
+      const response = await request.post("/api/devices", {
+        headers, data: {
+          labId: "lab_home", deviceType, hostname: name + "-" + deviceType, status: "offline",
+          placement: ids.length ? "virtual" : "room", parentDeviceId: ids[0],
+        },
+      });
+      expect(response.status()).toBe(201);
+      ids.push((await response.json()).id);
+    }
+    const doc = await request.post("/api/documentation", {
+      headers, data: { labId: "lab_home", title: name + " manual" },
+    });
+    expect(doc.status()).toBe(201);
+    documentId = (await doc.json()).id;
+    const link = await request.post("/api/documentation/" + documentId + "/device-links", {
+      headers, data: { deviceId: ids[1] },
+    });
+    expect(link.status()).toBe(201);
+    await page.goto("/visualizer");
+    const picker = page.getByLabel("Visualizer layout", { exact: true });
+    await picker.selectOption("logical");
+    const canvas = page.getByRole("region", { name: "Logical canvas" });
+    const guest = canvas.getByRole("button", { name: new RegExp(name + "-vm · VM") });
+    await canvas.getByLabel("Search", { exact: true }).fill(name);
+    await expect(guest).toBeVisible();
+    await canvas.getByRole("button", { name: "Collapse group " + name + "-server" }).click();
+    await expect(guest).toHaveCount(0);
+    await canvas.getByRole("button", { name: "Expand group " + name + "-server" }).click();
+    await expect(guest).toBeVisible();
+    await canvas.getByRole("button", { name: "Zoom out" }).click();
+    await canvas.getByRole("button", { name: "Fit" }).click();
+    const saved = () => page.waitForResponse(r => r.request().method() === "PUT" && r.url().endsWith("/api/logical-canvas/lab_home"));
+    const drag = saved();
+    await guest.hover();
+    const bounds = (await guest.boundingBox())!;
+    const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+    await page.mouse.down();
+    await page.mouse.move(x + 48, y + 90, { steps: 8 });
+    await page.mouse.up();
+    expect((await drag).status()).toBe(204);
+    const read = async () => (await (await request.get("/api/logical-canvas/lab_home", { headers })).json())
+      .positions.find((p: { id: string }) => p.id === ids[1]);
+    const first = await read();
+    expect(first.kind).toBe("device");
+    await guest.click();
+    await expect(canvas.getByRole("link", { name: "Open device" })).toHaveAttribute("href", "/devices/" + ids[1]);
+    await expect(canvas.getByRole("link", { name: name + " manual" })).toHaveAttribute("href", "/documentation?pageId=" + documentId);
+    await expect(canvas.getByText("Needs attention", { exact: true })).toBeVisible();
+    await page.reload();
+    await canvas.getByLabel("Search", { exact: true }).fill(name);
+    await expect(guest).toBeVisible();
+    const keyboard = saved();
+    await guest.press("Alt+ArrowRight");
+    expect((await keyboard).status()).toBe(204);
+    expect(await read()).toEqual({ ...first, x: first.x + 20 });
+    await guest.click();
+    const reset = saved();
+    await canvas.getByRole("button", { name: "Reset position" }).click();
+    expect((await reset).status()).toBe(204);
+    expect(await read()).toBeUndefined();
+    await picker.selectOption("rack");
+    await expect(picker).toHaveValue("rack");
+    await expect(canvas).toHaveCount(0);
+  } finally {
+    if (documentId) await request.delete("/api/documentation/" + documentId, { headers });
+    for (const id of ids.reverse()) await request.delete("/api/devices/" + id, { headers });
+  }
+});

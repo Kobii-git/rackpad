@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import {
   ArrowDown,
@@ -84,7 +84,66 @@ const EMPTY_ORDER_SETTINGS: VisualizerOrderSettings = {
   devicesByGroup: {},
 };
 
+const LogicalCanvas = lazy(() => import("./visualizer/LogicalCanvas"));
+
 export default function VisualizerView() {
+  const [params, setParams] = useSearchParams();
+  const labId = useStore((s) => s.lab.id);
+  const { t } = useI18n();
+  if (params.get("view") !== "logical" || params.has("tracePortId")) {
+    return <PhysicalVisualizer />;
+  }
+  return (
+    <>
+      <TopBar
+        title={t("Visualizer")}
+        subtitle={t("Logical canvas")}
+        actions={
+          <LayoutPicker value="logical" onPhysical={(value) => {
+            writeString(LAYOUT_MODE_STORAGE_KEY, value);
+            const next = new URLSearchParams(params);
+            next.delete("view");
+            setParams(next);
+          }} />
+        }
+      />
+      <LogicalCanvas key={labId} />
+    </>
+  );
+}
+
+function LayoutPicker({ value, onPhysical }: {
+  value: VisualizerLayoutMode | "logical";
+  onPhysical: (layout: VisualizerLayoutMode) => void;
+}) {
+  const { t } = useI18n();
+  const [params, setParams] = useSearchParams();
+  return (
+    <select
+      value={value}
+      onChange={(event) => {
+        if (event.target.value !== "logical") {
+          onPhysical(event.target.value as VisualizerLayoutMode);
+          return;
+        }
+        const next = new URLSearchParams(params);
+        next.delete("tracePortId");
+        next.set("view", "logical");
+        setParams(next);
+      }}
+      className="rk-control h-8 w-36 px-2 text-xs text-[var(--text-primary)]"
+      aria-label={t("Visualizer layout")}
+    >
+      <option value="grouped">{t("Grouped")}</option>
+      <option value="pyramid">{t("Pyramid")}</option>
+      <option value="diagram">{t("Diagram")}</option>
+      <option value="rack">{t("Rack cabling")}</option>
+      <option value="logical">{t("Logical canvas")}</option>
+    </select>
+  );
+}
+
+function PhysicalVisualizer() {
   const { t } = useI18n();
   const [searchParams] = useSearchParams();
   const consumedTracePortRef = useRef<string | undefined>(undefined);
@@ -532,21 +591,13 @@ export default function VisualizerView() {
         actions={
           <div className="flex items-center gap-2">
             <HoverDetailsSettings />
-            <select
+            <LayoutPicker
               value={layoutMode}
-              onChange={(event) => {
-                const next = event.target.value as VisualizerLayoutMode;
+              onPhysical={(next) => {
                 setLayoutMode(next);
                 writeString(LAYOUT_MODE_STORAGE_KEY, next);
               }}
-              className="rk-control h-8 w-36 px-2 text-xs text-[var(--text-primary)]"
-              aria-label={t("Visualizer layout")}
-            >
-              <option value="grouped">{t("Grouped")}</option>
-              <option value="pyramid">{t("Pyramid")}</option>
-              <option value="diagram">{t("Diagram")}</option>
-              <option value="rack">{t("Rack cabling")}</option>
-            </select>
+            />
             {layoutMode === "diagram" && (
               <select
                 value={diagramNodeStyle}

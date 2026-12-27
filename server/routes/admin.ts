@@ -9,6 +9,7 @@ import { validateExternalHealthRows } from "../lib/integrations/external-health-
 import { requireFreshExternalReadings } from "../lib/integrations/external-health.js";
 import { INTEGRATION_PROVIDERS, INTEGRATION_PROVIDER_INFO, type IntegrationProvider } from "../lib/integrations/types.js";
 import { validateFloorplanRows } from "../lib/floorplans.js";
+import { validateCanvasPositions } from "../lib/logical-canvas.js";
 import { validatePublicReferenceRows } from "../lib/public-references.js";
 import { backfillAuditScopes, parseAuditLabIds } from "../lib/audit-scope.js";
 import { parsePendingAlertState } from '../lib/notification-state.js';
@@ -329,6 +330,7 @@ const exportBackupSnapshot = db.transaction(
         integrationLatestReadings: db.prepare("SELECT * FROM integrationLatestReadings ORDER BY connectionId,providerRecordId,readingKey").all(),
         externalMonitorMappings: db.prepare("SELECT * FROM externalMonitorMappings ORDER BY monitorId").all(),
         roomFloorplans: db.prepare("SELECT * FROM roomFloorplans ORDER BY roomId").all(),
+        logicalCanvasPositions: db.prepare("SELECT * FROM logicalCanvasPositions ORDER BY deviceId, vlanId, ssidId").all(),
         roomFloorplanMarkers: db.prepare("SELECT * FROM roomFloorplanMarkers ORDER BY id").all(),
         auditLog: db
           .prepare("SELECT * FROM auditLog ORDER BY ts DESC, id DESC")
@@ -1304,6 +1306,11 @@ const restoreBackupSnapshot = db.transaction(
     const integrationLatestReadings = normalizeArrayRecordArray(data.integrationLatestReadings ?? [], "data.integrationLatestReadings");
     const externalMonitorMappings = normalizeArrayRecordArray(data.externalMonitorMappings ?? [], "data.externalMonitorMappings");
     const roomFloorplans = normalizeArrayRecordArray(data.roomFloorplans ?? [], "data.roomFloorplans");
+    const logicalCanvasPositions = normalizeArrayRecordArray(
+      Number(snapshot.schemaVersion ?? 0) < 73 && data.logicalCanvasPositions === undefined
+        ? [] : data.logicalCanvasPositions,
+      "data.logicalCanvasPositions",
+    );
     const roomFloorplanMarkers = normalizeArrayRecordArray(data.roomFloorplanMarkers ?? [], "data.roomFloorplanMarkers");
     const labs = normalizeArrayRecordArray(data.labs, "data.labs");
     const rooms = normalizeArrayRecordArray(data.rooms ?? [], "data.rooms");
@@ -1690,6 +1697,7 @@ const restoreBackupSnapshot = db.transaction(
     }
     validateExternalHealthRows({ connections: integrationConnections, devices, monitors: deviceMonitors, bindings: integrationRecordBindings, readings: integrationLatestReadings, mappings: externalMonitorMappings });
     validateFloorplanRows({ rooms, racks, devices, referenceImages, roomFloorplans, roomFloorplanMarkers });
+    validateCanvasPositions(logicalCanvasPositions, { devices, vlans, wifiSsids });
     validatePublicReferenceRows(devices, "device");
     validatePublicReferenceRows(portLinks, "cable");
     const backupDeviceIds = new Set(devices.map((row) => String(row.id ?? "")));
@@ -1766,6 +1774,7 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM appSettings;
     DELETE FROM auditLog;
     DELETE FROM roomFloorplans;
+    DELETE FROM logicalCanvasPositions;
     DELETE FROM roomFloorplanMarkers;
     DELETE FROM referenceImages;
     DELETE FROM deviceImages;
@@ -3042,6 +3051,10 @@ const restoreBackupSnapshot = db.transaction(
         row.color ?? null,
       );
     }
+    const insertCanvasPosition = db.prepare("INSERT INTO logicalCanvasPositions (deviceId, vlanId, ssidId, x, y) VALUES (?, ?, ?, ?, ?)");
+    for (const row of logicalCanvasPositions) {
+      insertCanvasPosition.run(row.deviceId ?? null, row.vlanId ?? null, row.ssidId ?? null, row.x, row.y);
+    }
     for (const row of wifiAccessPoints) {
       insertWifiAccessPoint.run(
         row.deviceId,
@@ -3216,6 +3229,7 @@ const restoreBackupSnapshot = db.transaction(
         deviceImages: deviceImages.length,
         referenceImages: referenceImages.length,
         roomFloorplans: roomFloorplans.length,
+        logicalCanvasPositions: logicalCanvasPositions.length,
         roomFloorplanMarkers: roomFloorplanMarkers.length,
         deviceServices: deviceServices.length,
         portTemplates: portTemplates.length,

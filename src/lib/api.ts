@@ -1,4 +1,5 @@
 import type { ExternalHealthView } from "./types";
+import type { CanvasData, CanvasMove } from "../pages/visualizer/logical-model";
 import type {
   AvailabilityHistoryData,
   AlertSettings,
@@ -579,6 +580,15 @@ export interface ReferenceLookupResult {
 }
 
 export const api = {
+  getLogicalCanvas(labId: string, signal?: AbortSignal) {
+    return request<CanvasData>(`/logical-canvas/${encodeURIComponent(labId)}`, { signal });
+  },
+  moveLogicalNode(labId: string, move: CanvasMove) {
+    return request<void>(`/logical-canvas/${encodeURIComponent(labId)}`, {
+      method: "PUT",
+      body: JSON.stringify(move),
+    });
+  },
   getFloorplan(roomId: string) {
     return request<RoomFloorplan>(`/floorplans/${encodeURIComponent(roomId)}`);
   },

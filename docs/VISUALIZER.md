@@ -1,8 +1,8 @@
 # Visualizer
 
-The Visualizer is Rackpad's read-only physical topology workspace. It renders
-existing inventory records as grouped rack and room zones, then overlays the
-documented cable paths between ports.
+The Visualizer shows documented cable paths between physical racks and rooms.
+Its **Logical canvas** layout also lets lab editors arrange hosts, guests,
+network devices, VLANs and SSIDs on a shared map.
 
 Open Rackpad -> `Visualizer`.
 
@@ -30,7 +30,43 @@ elevations with cables attached to their exact physical ports.
 
 ![Rackpad rack cabling visualizer](./screenshots/visualizer-rack-cabling.png)
 
-## What It Shows
+## Logical canvas
+
+Open **Visualizer → Visualizer layout → Logical canvas**. On compact screens,
+open **Actions** to reach the layout picker. Switch back to any physical layout
+to inspect port paths. Moving cards leaves rack placement and cabling intact.
+
+- Drag the background to pan. Scroll to zoom or use **Zoom in**, **Zoom out**
+  and **Fit**. Filters and the viewport are local to the open view.
+- As a lab editor or administrator, drag a card or focus it and press
+  **Alt + arrow keys** to pin its position. Other browsers see saved positions
+  on refresh. Positions follow the inventory record across renames and syncs.
+  Selecting **Reset position** returns just that card to automatic placement.
+  If another editor moved it first, use **Refresh** before retrying.
+  Viewers can explore without changing the saved layout.
+- Choose **Host**, **Room**, **Rack**, **VLAN** or **SSID** in **Group by**.
+  Select a group name to focus on it and **All** to leave that group. The
+  chevron folds its members. Folding a host also hides nested guests.
+  Host counts describe direct children. SSID counts include associated
+  clients, excluding the radios that broadcast the network.
+- Search by name, hostname, management address or tag. Use the checkboxes
+  to hide device kinds or unmanaged equipment. Docker imports and Proxmox LXC
+  records identify managed containers. For manually documented containers,
+  use the `docker` or `lxc` tag. Unclassified containers remain **Container**.
+  Use the `iot` tag for connected appliances.
+- Open a card for status, monitor counts, visible relationships and links to
+  the device and its documentation. **Live status** refreshes status and
+  positions every 30 seconds while the tab is visible. Offline and warning
+  devices and failing monitors get an attention indicator.
+
+Host links come from recorded parent devices. Cable links require a documented
+port connection. Radio, client, VLAN and SSID relationships show membership.
+Sharing a room or network never creates a cable. **Inferred links** starts off.
+Where an inference source is available, its suggestions use dashed lines and an
+**Inferred** label. Recorded relationships take priority, including a cable
+explicitly hidden in the inventory.
+
+## Physical layouts
 
 - Rack-mounted equipment grouped in the left rack-elevation zone, with racks
   separated into their assigned Rooms.
@@ -45,10 +81,10 @@ elevations with cables attached to their exact physical ports.
 - Full-height rack elevations that always show every U position, even when the
   rack is mostly empty.
 
-The visualizer does not infer hidden links. Add devices, ports, rack placement,
+Physical layouts do not infer hidden links. Add devices, ports, rack placement,
 rooms, IPAM subnets, monitor targets, and cables first for the richest view.
 
-## Controls
+## Physical layout controls
 
 - `Health` recolors device stripes by monitor rollup: green online, amber warning, red down, neutral unknown.
 - `Trace mode` lets you click two ports and highlights the documented L1 path between them.
@@ -111,12 +147,12 @@ rooms, IPAM subnets, monitor targets, and cables first for the richest view.
 - Shift-click type chips to multi-select device types.
 - Device names stay at 12 screen pixels while zooming and sit at the upper-right
   of the device by default. **Edit device → Device name position** selects the
-  upper-left or upper-right corner for that device across every canvas, Racks and
+  upper-left or upper-right corner for that device across physical canvases, Racks and
   Studio, including SVG/PNG exports. This is shared inventory metadata, saved
   independently of templates and device rotation. Long names truncate; hovering
   or focusing the device reveals its hostname, device type, distinct display name,
   manufacturer, model, management IP, MAC and placement when available, across
-  classic racks, Studio and all Visualizer layouts. Rack placement includes start U.
+  classic racks, Studio and physical Visualizer layouts. Rack placement includes start U.
   **Hover details** in the Racks / Rooms and Visualizer actions selects the fields,
   including optional specs. Preferences belong to the signed-in user in this browser;
   Reset restores defaults. Unavailable browser storage keeps changes in memory.
@@ -132,7 +168,7 @@ rooms, IPAM subnets, monitor targets, and cables first for the richest view.
   selected room, face, and cable-type filter.
 - Click an empty area to clear the current selection.
 
-## Keyboard Shortcuts
+## Physical layout keyboard shortcuts
 
 - `/` focuses Visualizer search.
 - `Enter` selects the top search match.
@@ -241,7 +277,7 @@ or imperial length, including conversions between `mm`, `cm`, `m`, `km`, `in`,
 remain visible as an expression rather than being partially or incorrectly
 calculated.
 
-## Empty States
+## Physical layout empty states
 
 - If no devices exist, the Visualizer shows links to `Racks` and `Cables`.
 - If devices exist but no cables are documented, the devices still render and a dismissible banner explains how to add links.
@@ -249,9 +285,8 @@ calculated.
 
 ## Current Limits
 
-- The Visualizer is a topology map, not an editor.
-- It does not scan the network or infer cables automatically.
-- It stays on the physical view for now; L2/L3, WiFi, Compute, snapshots, and exports are separate passes.
+- Edit inventory records, port links and rack geometry in their own workspaces.
+- The Visualizer does not scan the network or create cables automatically.
 - SVG rendering is intended for current homelab and small lab datasets. Very large deployments may need future virtualization.
 
 ## Room and rack header colors
