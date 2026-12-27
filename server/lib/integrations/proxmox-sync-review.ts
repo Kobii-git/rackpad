@@ -156,11 +156,12 @@ export function recordProxmoxSyncReview(
     const device = read.get(deviceId, labId) as DeviceFields | undefined;
     if (!ref || !device) continue;
     const old = previousByDevice.get(deviceId);
+    matchedIds.add(deviceId);
+    if (!coverage?.complete && old?.missingSince) continue;
     const sourceKey = old?.sourceKey ?? (coverage?.complete ? coverage.records.get(ref) ?? null : null);
     const sourceId = sourceKey ? old?.sourceId ?? coverage?.sourceId ?? null : null;
     const changes = changesForDevice(source, device);
-    const dismissedChanges = old?.dismissedChanges === changes ? changes : "[]";
-    matchedIds.add(deviceId);
+    const dismissedChanges = old && (!coverage?.complete || old.dismissedChanges === changes) ? old.dismissedChanges : "[]";
     if (!old && !sourceKey && changes === "[]") continue;
     write.run({ connectionId, labId, deviceId, revision, sourceId, sourceKey, observedAt, changes, dismissedChanges });
     if (changes === "[]" || changes === dismissedChanges) continue;
@@ -184,9 +185,9 @@ export function recordProxmoxSyncReview(
   for (const row of previous) {
     if (matchedIds.has(row.deviceId)) continue;
     let missing = row.missingSince;
-    if (row.sourceKey && row.sourceId === coverage?.sourceId) {
+    if (coverage?.complete && row.sourceKey && row.sourceId === coverage.sourceId) {
       if (presentKeys.has(row.sourceKey)) missing = null;
-      else if (coverage.complete && !missing) {
+      else if (!missing) {
         missing = observedAt;
         newlyMissing++;
       }

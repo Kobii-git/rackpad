@@ -1363,6 +1363,31 @@ test("Proxmox confirmation is administrator controlled and preserves verified bi
   assert.equal(audit.user, "admin");
   assert.deepEqual(JSON.parse(audit.labIds), [lab]);
   assert.match(audit.summary, /cpuCores 4 → 8/);
+
+  // The switch to automatic confirmation cannot undo a prior dismissal
+  // when an intermediate sync reports identity but no hardware fields.
+  const withoutSpecs = (name: string) => ({ ...host(name, 4), metadata: undefined });
+  setProxmoxAutoSyncInventory(() => snapshot(false, [host("pve1", 8), withoutSpecs("pve2")]));
+  assert.equal((await run()).status, "ok");
+  setProxmoxAutoSyncInventory(() => snapshot());
+  assert.equal((await run()).status, "ok");
+  assert.equal(read("second"), 4);
+  assert.ok(!(await reviews()).some(row => row.deviceId === "second"));
+
+  // A partial sighting cannot make the first verified return eligible
+  // for automatic updates.
+  setProxmoxAutoSyncInventory(() => snapshot(true, [host("pve2", 12)]));
+  assert.equal((await run()).status, "ok");
+  const missing = () => db.prepare("SELECT missingSince FROM proxmoxSyncRecords WHERE deviceId='first'").pluck().get();
+  assert.ok(missing());
+  setProxmoxAutoSyncInventory(() => snapshot(false, [withoutSpecs("pve1"), host("pve2", 12)]));
+  assert.equal((await run()).status, "ok");
+  assert.ok(missing());
+  setProxmoxAutoSyncInventory(() => snapshot(true, [host("pve1", 16), host("pve2", 12)]));
+  assert.equal((await run()).status, "ok");
+  assert.equal(missing(), null);
+  assert.equal(read("first"), 8);
+  assert.ok((await reviews()).some(row => row.deviceId === "first"));
   assert.equal((await patch({ options: { autoConfirmProxmoxChanges: false } })).statusCode, 200);
   setProxmoxAutoSyncInventory(() => snapshot(true, [host("pve1", 16)]));
   assert.equal((await run()).status, "ok");

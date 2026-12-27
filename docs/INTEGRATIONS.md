@@ -316,7 +316,9 @@ for that same identity. Rackpad leaves new, returning, disputed or ambiguous
 matches for review. It also skips automatic confirmation when a reviewed
 field changed during collection, another Proxmox connection has a binding
 for the device, or a saved VM observation conflicts with the match.
-A dismissed proposal stays dismissed while the values match.
+A dismissed proposal stays dismissed while the values match. An incomplete
+collection cannot clear a previous dismissal or a missing flag. A returning
+device needs a complete observation before later runs may apply edits automatically.
 Neither mode removes missing devices or changes notes, ports or cables.
 
 Filter **Audit** by `integration.proxmox.sync.policy` for setting changes
