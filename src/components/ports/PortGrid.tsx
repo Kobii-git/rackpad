@@ -175,6 +175,7 @@ function PortSection({
                 devicesById={devicesById}
                 vlansById={vlansById}
                 virtualSwitchesById={virtualSwitchesById}
+                snmpVerifiedPortIds={snmpVerifiedPortIds}
                 observedSpeed={observedPortSpeeds?.get(port.id)}
                 onSelect={onSelectPort}
                 selected={selectedPortId === port.id}

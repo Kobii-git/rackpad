@@ -1921,6 +1921,8 @@ export const id = {
   "Lab name": "Nama laboratorium",
   "left half": "kiri setengah",
   "linked IP range": "rentang IP yang ditautkan",
+  "Review SNMP port bindings": "Tinjau pengaitan port SNMP",
+  "Apply changes to this interface and all monitors listed below.": "Terapkan perubahan pada antarmuka ini dan semua monitor di bawah.",
   "Linked port": "Pelabuhan tertaut",
   "loose": "longgar",
   "Loose / room": "Longgar / ruangan",

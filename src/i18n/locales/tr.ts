@@ -1921,6 +1921,8 @@ export const tr = {
   "Lab name": "Laboratuvar adı",
   "left half": "sol yarım",
   "linked IP range": "bağlantılı IP aralığı",
+  "Review SNMP port bindings": "SNMP bağlantı noktası eşlemelerini incele",
+  "Apply changes to this interface and all monitors listed below.": "Değişiklikleri bu arayüze ve aşağıda listelenen tüm izleyicilere uygula.",
   "Linked port": "Bağlantılı bağlantı noktası",
   "loose": "gevşek",
   "Loose / room": "Gevşek / oda",

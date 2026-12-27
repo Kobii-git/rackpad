@@ -58,53 +58,68 @@ export function evaluateSnmpMatch(
   return actual === expectedValue
 }
 
-export function normalizePortLabel(value: string) {
+function normalizePortLabel(value: string) {
   return value
     .trim()
     .toLowerCase()
-    .replace(/^ge-?/i, '')
-    .replace(/^gi-?/i, '')
-    .replace(/^eth-?/i, '')
-    .replace(/^port-?/i, '')
-    .replace(/[^a-z0-9]/g, '')
+    .replace(/^(?:gigabitethernet|ethernet|ge|gi|eth|port)[\s-]*(?=\d)/, '')
+    .replace(/[^a-z0-9/.]/g, '')
+}
+
+type MatchablePort = { id: string; name: string; snmpIfIndex?: number | null }
+
+function uniqueUnboundPort(ports: MatchablePort[]) {
+  const [port] = ports
+  return ports.length === 1 && port && port.snmpIfIndex == null ? port.id : null
 }
 
 export function matchPortForInterface(
-  ports: Array<{ id: string; name: string; snmpIfIndex?: number | null }>,
+  ports: MatchablePort[],
   entry: DiscoveredSnmpInterface,
 ) {
-  const byIndex = ports.find((port) => port.snmpIfIndex === entry.ifIndex)
-  if (byIndex) return byIndex.id
+  const byIndex = ports.filter((port) => port.snmpIfIndex === entry.ifIndex)
+  if (byIndex.length > 0) return byIndex.length === 1 ? byIndex[0]!.id : null
 
-  const candidates = [
-    entry.name,
-    entry.alias,
-    entry.descr,
-    `eth${entry.ifIndex}`,
-    `port${entry.ifIndex}`,
-    String(entry.ifIndex),
-  ]
-    .filter((value): value is string => !!value?.trim())
-    .map(normalizePortLabel)
-
-  for (const port of ports) {
-    const normalizedPortName = normalizePortLabel(port.name)
-    if (!normalizedPortName) continue
-    if (candidates.some((candidate) => candidate === normalizedPortName)) {
-      return port.id
-    }
-    if (
-      candidates.some(
-        (candidate) =>
-          candidate.length >= 2 &&
-          (normalizedPortName.includes(candidate) || candidate.includes(normalizedPortName)),
-      )
-    ) {
-      return port.id
-    }
+  const names = [entry.name?.trim() ?? '', entry.descr.trim()].filter(Boolean)
+  if (names.some((name) => /^(?:vlan(?:[\s_-]*interface)?|loopback|lo|port[\s_-]*channel|lag|bond|tunnel)[\s_-]*\d*$/i.test(name))) {
+    return null
   }
 
-  return null
+  const labels = new Set(names.map(normalizePortLabel).filter(Boolean))
+  const exact = ports.filter((port) => labels.has(normalizePortLabel(port.name)))
+  if (exact.length > 0) return uniqueUnboundPort(exact)
+
+  // Omada's single-switch slot label is a physical number. Its ifIndex is not.
+  const numbers = new Set(names.flatMap((name) => {
+    const match = /^(?:two|ten)-gigabitethernet\s*1\/0\/([1-9]\d*)$/i.exec(name)
+    return match ? [match[1]] : []
+  }))
+  if (numbers.size > 0) {
+    if (numbers.size !== 1) return null
+    return uniqueUnboundPort(ports.filter((port) => {
+      const match = /^port[\s-]*([1-9]\d*)$/i.exec(port.name.trim())
+      return match != null && numbers.has(match[1])
+    }))
+  }
+
+  const alias = normalizePortLabel(entry.alias ?? '')
+  if (!alias) return null
+  return uniqueUnboundPort(ports.filter((port) => normalizePortLabel(port.name) === alias))
+}
+
+export function matchPortsForInterfaces(ports: MatchablePort[], interfaces: DiscoveredSnmpInterface[]) {
+  const byIndex = new Map<number, string>()
+  const countsByPort = new Map<string, number>()
+  for (const entry of interfaces) {
+    const id = matchPortForInterface(ports, entry)
+    if (!id) continue
+    byIndex.set(entry.ifIndex, id)
+    countsByPort.set(id, (countsByPort.get(id) ?? 0) + 1)
+  }
+  for (const [ifIndex, id] of byIndex) {
+    if (countsByPort.get(id) !== 1) byIndex.delete(ifIndex)
+  }
+  return byIndex
 }
 
 export const IF_OPER_STATUS_OID_PREFIX = '1.3.6.1.2.1.2.2.1.8'

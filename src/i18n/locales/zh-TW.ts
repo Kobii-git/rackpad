@@ -1921,6 +1921,8 @@ export const zhTW = {
   "Lab name": "實驗室名稱",
   "left half": "左半邊",
   "linked IP range": "連結的IP範圍",
+  "Review SNMP port bindings": "檢查 SNMP 連接埠繫結",
+  "Apply changes to this interface and all monitors listed below.": "將變更套用至此介面和下方列出的所有監視器。",
   "Linked port": "連結埠",
   "loose": "寬鬆的",
   "Loose / room": "寬鬆/機房",

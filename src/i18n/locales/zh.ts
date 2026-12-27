@@ -1921,6 +1921,8 @@ export const zh = {
   "Lab name": "实验室名称",
   "left half": "左半边",
   "linked IP range": "链接的IP范围",
+  "Review SNMP port bindings": "检查 SNMP 端口绑定",
+  "Apply changes to this interface and all monitors listed below.": "将更改应用于此接口和下方列出的所有监视器。",
   "Linked port": "链接端口",
   "loose": "游离",
   "Loose / room": "游离/机房",

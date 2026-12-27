@@ -1919,6 +1919,8 @@ export const en = {
   "Lab name": "Lab name",
   "left half": "left half",
   "linked IP range": "linked IP range",
+  "Review SNMP port bindings": "Review SNMP port bindings",
+  "Apply changes to this interface and all monitors listed below.": "Apply changes to this interface and all monitors listed below.",
   "Linked port": "Linked port",
   "loose": "loose",
   "Loose / room": "Loose / room",

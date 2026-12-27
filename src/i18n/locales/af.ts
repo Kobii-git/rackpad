@@ -1921,6 +1921,8 @@ export const af = {
   "Lab name": "Lab naam",
   "left half": "linker helfte",
   "linked IP range": "gekoppelde IP-reeks",
+  "Review SNMP port bindings": "Hersien SNMP-poortkoppelings",
+  "Apply changes to this interface and all monitors listed below.": "Pas veranderinge toe op hierdie koppelvlak en al die monitors hieronder.",
   "Linked port": "Gekoppelde poort",
   "loose": "los",
   "Loose / room": "Los / kamer",

@@ -82,6 +82,20 @@ reported value depends on the device's IF-MIB implementation. A down interface
 or an unavailable speed reading clears the observation without affecting the
 availability check. Discover/import leaves the configured capacity alone.
 
+Discovery prefers an existing `ifIndex` binding, then looks for a unique port
+label. On single-switch Omada interfaces such as `two-gigabitEthernet 1/0/11`,
+it can match the physical number to `Port 11`. Ambiguous matches and logical
+interfaces without an explicit binding remain unlinked.
+
+To repair an earlier import, open **Monitoring → Review SNMP port bindings**.
+Select an ifIndex and compare the stored port with each listed ifOperStatus
+monitor. Choose its physical port and apply the change, or choose **None** to
+unlink it. This updates the stored binding and the listed monitors together.
+If a port is already assigned, move or clear its old index first. For example,
+if Port 1 holds the index for Port 28, move that index to Port 28 before
+linking the first interface. Repeat for each affected interface. No discovery,
+monitor deletion or automatic reassignment of other interfaces is needed.
+
 ## Traps
 
 The UDP trap receiver is disabled by default. Set `SNMP_TRAP_ENABLED=1` to start it.

@@ -279,6 +279,7 @@ define({ kind: "lab-write" }, [
   "POST /api/device-monitors/run/:deviceId",
   "POST /api/device-monitors/snmp/discover-interfaces",
   "POST /api/device-monitors/snmp/import-interfaces",
+  "POST /api/device-monitors/snmp/port-binding",
   "POST /api/device-services",
   "POST /api/devices",
   "POST /api/devices/:id/stack-members",

@@ -1921,6 +1921,8 @@ export const uk = {
   "Lab name": "Назва лабораторії",
   "left half": "ліва половина",
   "linked IP range": "пов'язаний діапазон IP",
+  "Review SNMP port bindings": "Переглянути прив’язки портів SNMP",
+  "Apply changes to this interface and all monitors listed below.": "Застосувати зміни до цього інтерфейсу та всіх перелічених нижче моніторів.",
   "Linked port": "Зв'язаний порт",
   "loose": "пухкий",
   "Loose / room": "Вільно/кімн",

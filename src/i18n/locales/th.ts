@@ -1921,6 +1921,8 @@ export const th = {
   "Lab name": "ชื่อแล็บ",
   "left half": "ครึ่งซ้าย",
   "linked IP range": "ช่วง IP ที่เชื่อมโยง",
+  "Review SNMP port bindings": "ตรวจสอบการผูกพอร์ต SNMP",
+  "Apply changes to this interface and all monitors listed below.": "ใช้การเปลี่ยนแปลงกับอินเทอร์เฟซนี้และตัวตรวจสอบทั้งหมดด้านล่าง",
   "Linked port": "พอร์ตที่เชื่อมโยง",
   "loose": "หลวม",
   "Loose / room": "หลวม/ห้อง",

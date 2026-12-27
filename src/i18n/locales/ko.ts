@@ -1921,6 +1921,8 @@ export const ko = {
   "Lab name": "연구실 이름",
   "left half": "왼쪽 절반",
   "linked IP range": "연결된 IP 범위",
+  "Review SNMP port bindings": "SNMP 포트 바인딩 검토",
+  "Apply changes to this interface and all monitors listed below.": "이 인터페이스와 아래 나열된 모든 모니터에 변경 사항을 적용합니다.",
   "Linked port": "연결된 포트",
   "loose": "느슨한",
   "Loose / room": "루즈/룸",

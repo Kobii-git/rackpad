@@ -1921,6 +1921,8 @@ export const fa = {
   "Lab name": "نام آزمایشگاه",
   "left half": "نیمه باقی مانده",
   "linked IP range": "محدوده IP مرتبط",
+  "Review SNMP port bindings": "بررسی اتصال‌های درگاه SNMP",
+  "Apply changes to this interface and all monitors listed below.": "تغییرات را روی این رابط و همهٔ پایشگرهای زیر اعمال کنید.",
   "Linked port": "پورت متصل",
   "loose": "شل",
   "Loose / room": "شل / اتاق",

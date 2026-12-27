@@ -1865,6 +1865,19 @@ export const api = {
     });
   },
 
+  setSnmpPortBinding(body: {
+    deviceId: string;
+    ifIndex: number;
+    portId: string | null;
+    expectedPortIds: string[];
+    expectedMonitorPorts: Record<string, string | null>;
+  }) {
+    return request<void>("/device-monitors/snmp/port-binding", {
+      method: "POST",
+      body: JSON.stringify(body),
+    });
+  },
+
   importSnmpInterfaceMonitors(body: {
     monitorId?: string;
     deviceId: string;

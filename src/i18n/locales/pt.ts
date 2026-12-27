@@ -1921,6 +1921,8 @@ export const pt = {
   "Lab name": "Nome do laboratório",
   "left half": "metade esquerda",
   "linked IP range": "intervalo de IP vinculado",
+  "Review SNMP port bindings": "Rever associações de portas SNMP",
+  "Apply changes to this interface and all monitors listed below.": "Aplique as alterações a esta interface e a todos os monitores abaixo.",
   "Linked port": "Porta vinculada",
   "loose": "solto",
   "Loose / room": "Solto / quarto",

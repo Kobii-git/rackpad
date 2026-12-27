@@ -36,6 +36,7 @@ import { DeviceComputePanel } from "@/components/compute/DeviceComputePanel";
 import { DevicePhysicalLayoutPanel } from "@/components/rack/DevicePhysicalLayoutPanel";
 import { SnmpCredentialsPanel } from "@/components/shared/SnmpCredentialsPanel";
 import { SnmpSyncPanel } from "@/components/shared/SnmpSyncPanel";
+import { SnmpPortBindings } from "@/components/shared/SnmpPortBindings";
 import { api } from "@/lib/api";
 import { buildObservedPortSpeeds, buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
 import { selectComputeInventory } from "@/lib/compute";
@@ -2426,6 +2427,11 @@ export default function DeviceDetail() {
                 )}
 
                 {canManageMonitoring && device?.labId && (
+                  <SnmpPortBindings key={device.id} deviceId={device.id} ports={devicePorts}
+                    monitors={deviceMonitorList} onApplied={async () => { await loadAll(true); }} />
+                )}
+
+                {canManageMonitoring && device?.labId && (
                   <SnmpSyncPanel
                     deviceId={device.id}
                     labId={device.labId}
@@ -2559,7 +2565,7 @@ export default function DeviceDetail() {
                   </div>
                 )}
 
-                <div className="grid gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
+                <div className="grid items-start gap-4 lg:grid-cols-[280px_minmax(0,1fr)]">
                   <div className="space-y-2">
                     {deviceMonitorList.length === 0 ? (
                       <div className="rounded-[var(--radius-sm)] border border-dashed border-[var(--color-line)] bg-[var(--color-bg)] px-3 py-4 text-sm text-[var(--color-fg-subtle)]">
@@ -3060,64 +3066,64 @@ export default function DeviceDetail() {
                         />
                       </div>
                     </div>
-                  </div>
-                </div>
 
-                {monitorError && (
-                  <div className="rounded-[var(--radius-sm)] border border-[var(--color-err)]/30 bg-[var(--color-err)]/10 px-3 py-2 text-sm text-[var(--color-err)]">
-                    {monitorError}
-                  </div>
-                )}
-
-                {!canManageMonitoring && (
-                  <div className="rounded-[var(--radius-sm)] border border-[var(--color-info)]/30 bg-[var(--color-info-bg)] px-3 py-2 text-sm text-[var(--color-info)]">
-                    {t(
-                      "Only administrators can create, edit, delete, or run active monitor targets.",
+                    {monitorError && (
+                      <div className="rounded-[var(--radius-sm)] border border-[var(--color-err)]/30 bg-[var(--color-err)]/10 px-3 py-2 text-sm text-[var(--color-err)]">
+                        {monitorError}
+                      </div>
                     )}
-                  </div>
-                )}
 
-                <div className="flex items-center justify-end gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => void handleRunMonitor()}
-                    disabled={
-                      !canManageMonitoring ||
-                      monitorRunning ||
-                      !selectedMonitor ||
-                      !selectedMonitor.enabled ||
-                      selectedMonitor.type === "none"
-                    }
-                  >
-                    <ShieldCheck className="size-3.5" />
-                    {monitorRunning ? t("Running...") : t("Run now")}
-                  </Button>
-                  {canManageMonitoring && selectedMonitor && (
-                    <Button
-                      variant="destructive"
-                      size="sm"
-                      onClick={() => void handleDeleteMonitor()}
-                      disabled={monitorDeleting}
-                    >
-                      <Trash2 className="size-3.5" />
-                      {monitorDeleting ? t("Deleting...") : t("Delete target")}
-                    </Button>
-                  )}
-                  {canManageMonitoring && (
-                    <Button
-                      size="sm"
-                      onClick={() => void handleSaveMonitor()}
-                      disabled={monitorSaving}
-                    >
-                      <Save className="size-3.5" />
-                      {monitorSaving
-                        ? t("Saving...")
-                        : selectedMonitor
-                          ? t("Save target")
-                          : t("Create target")}
-                    </Button>
-                  )}
+                    {!canManageMonitoring && (
+                      <div className="rounded-[var(--radius-sm)] border border-[var(--color-info)]/30 bg-[var(--color-info-bg)] px-3 py-2 text-sm text-[var(--color-info)]">
+                        {t(
+                          "Only administrators can create, edit, delete, or run active monitor targets.",
+                        )}
+                      </div>
+                    )}
+
+                    <div className="flex flex-wrap items-center justify-end gap-2">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={() => void handleRunMonitor()}
+                        disabled={
+                          !canManageMonitoring ||
+                          monitorRunning ||
+                          !selectedMonitor ||
+                          !selectedMonitor.enabled ||
+                          selectedMonitor.type === "none"
+                        }
+                      >
+                        <ShieldCheck className="size-3.5" />
+                        {monitorRunning ? t("Running...") : t("Run now")}
+                      </Button>
+                      {canManageMonitoring && selectedMonitor && (
+                        <Button
+                          variant="destructive"
+                          size="sm"
+                          onClick={() => void handleDeleteMonitor()}
+                          disabled={monitorDeleting}
+                        >
+                          <Trash2 className="size-3.5" />
+                          {monitorDeleting ? t("Deleting...") : t("Delete target")}
+                        </Button>
+                      )}
+                      {canManageMonitoring && (
+                        <Button
+                          size="sm"
+                          onClick={() => void handleSaveMonitor()}
+                          disabled={monitorSaving}
+                        >
+                          <Save className="size-3.5" />
+                          {monitorSaving
+                            ? t("Saving...")
+                            : selectedMonitor
+                              ? t("Save target")
+                              : t("Create target")}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
                 </div>
               </CardBody>
             </Card>

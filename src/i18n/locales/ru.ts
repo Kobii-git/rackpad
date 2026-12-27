@@ -1921,6 +1921,8 @@ export const ru = {
   "Lab name": "Название лаборатории",
   "left half": "левая половина",
   "linked IP range": "связанный диапазон IP-адресов",
+  "Review SNMP port bindings": "Проверить привязки портов SNMP",
+  "Apply changes to this interface and all monitors listed below.": "Применить изменения к этому интерфейсу и всем перечисленным ниже мониторам.",
   "Linked port": "Связанный порт",
   "loose": "свободный",
   "Loose / room": "Свободный/комнатный",

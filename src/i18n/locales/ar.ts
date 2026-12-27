@@ -1921,6 +1921,8 @@ export const ar = {
   "Lab name": "اسم المختبر",
   "left half": "النصف الأيسر",
   "linked IP range": "نطاق IP المرتبط",
+  "Review SNMP port bindings": "مراجعة ارتباطات منافذ SNMP",
+  "Apply changes to this interface and all monitors listed below.": "طبّق التغييرات على هذه الواجهة وجميع أدوات المراقبة المدرجة أدناه.",
   "Linked port": "منفذ مرتبط",
   "loose": "فضفاض",
   "Loose / room": "فضفاضة / غرفة",
