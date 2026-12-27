@@ -6,6 +6,33 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+### Added
+
+- Docker and Portainer sources can discover new containers on a selected
+  host. Compute groups containers by Compose project or Swarm stack.
+- Port views show observed SNMP link speed alongside configured capacity.
+  Monitoring lets operators review and repair existing interface bindings.
+- MCP clients can propose device addressing and hardware updates. The token
+  owner reviews the changes in Rackpad, including inherited addresses,
+  duplicate MAC warnings and existing IPAM allocations.
+
+### Changed
+
+- Proxmox sync records observations and audit history, shows proposed edits
+  and keeps missing devices available for review.
+- Upgrades from 1.10.0 advance the database from schema 66 to 70. Keep a
+  pre-upgrade snapshot paired with its original image for rollback.
+
+### Fixed
+
+- Scheduled Docker imports preserve device identity across unambiguous
+  same-name replacements. Malformed responses leave inventory unchanged.
+  Missing containers remain offline until they return or an operator removes them.
+- Omada interface matching distinguishes physical ports. Both port-grid rows
+  show SNMP indicators, guest NIC editors offer the parent host’s bridges,
+  and monitor actions stay with the form.
+- Routine monitoring updates no longer invalidate pending MCP proposals.
+
 ## [1.10.0]
 
 ### Added
