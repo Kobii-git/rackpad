@@ -11405,7 +11405,7 @@ test("scheduled Docker sync relinks recreated containers and imports new ones on
     Labels: name === "worker" ? { "com.docker.compose.project": "storefront" } :
       name === "gateway" ? { "com.docker.stack.namespace": "edge" } : {},
   });
-  let snapshot = [row("old-worker", "worker"), row("gateway-v1", "gateway")];
+  let snapshot: unknown[] = [row("old-worker", "worker"), row("gateway-v1", "gateway")];
   setDockerHttpJsonFetcherForTests(async (url) => {
     assert.equal(url.toString(), `${endpoint}/containers/json?all=1`);
     return snapshot;
@@ -11495,6 +11495,15 @@ test("scheduled Docker sync relinks recreated containers and imports new ones on
     });
     assert.equal((await importContainer("new-worker", "duplicate-worker")).statusCode, 409);
     assert.deepEqual(links.all(source.id), currentLinks);
+
+    const savedInventory = () => db.prepare(`
+      SELECT l.*, d.status AS deviceStatus, d.specs, d.lastSeen FROM dockerContainerLinks l
+      JOIN devices d ON d.id = l.deviceId WHERE l.sourceId = ? ORDER BY l.deviceId
+    `).all(source.id);
+    const beforePartial = savedInventory();
+    snapshot = [row("new-untracked", "untracked"), { Id: "new-worker" }];
+    await tickUntil("error", /incomplete/);
+    assert.deepEqual(savedInventory(), beforePartial);
 
     snapshot = [row("new-worker", "worker", "example/worker:2")];
     await tickUntil("ok", /0 recreated, 0 imported, 1 missing/);

@@ -51,6 +51,19 @@ test("Docker inventory uses canonical names and rejects duplicate container IDs"
   assert.throws(() => parseDockerContainersJson([SAMPLE_RESPONSE[0], SAMPLE_RESPONSE[0]]), /duplicate id/);
 });
 
+test("Docker rejects an entire incomplete list before reconciling any container", () => {
+  const valid = SAMPLE_RESPONSE[0]!;
+  for (const invalid of [
+    { Id: "only-id" }, { ...valid, Names: [] }, { ...valid, Names: [null] },
+    { ...valid, Image: " " }, { ...valid, Image: {} }, { ...valid, State: "" },
+    { ...valid, State: "unknown" }, { ...valid, Status: {} },
+  ]) {
+    assert.throws(() => parseDockerContainersJson([SAMPLE_RESPONSE[1], invalid]), /incomplete/i);
+  }
+  assert.deepEqual(parseDockerContainersJson([]), []);
+  assert.equal(parseDockerContainersJson([{ id: "api", name: "worker", image: "demo", state: "created" }])[0].status, "created");
+});
+
 test("Docker inventory accepts bounded stack labels and ignores unrelated or malformed labels", () => {
   const parse = (Labels: unknown) => parseDockerContainersJson([{ ...SAMPLE_RESPONSE[0], Labels }])[0];
   const compose = { "com.docker.compose.project": "store-front_2", "internal.value": "unused" };

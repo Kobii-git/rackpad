@@ -37,7 +37,7 @@ Imported containers store:
 
 - API tokens are encrypted with `RACKPAD_SECRET_KEY` before they are persisted.
 - Sync reads container inventory from saved Docker and Portainer endpoints. It writes inventory updates only in Rackpad.
-- A failed or malformed inventory response leaves the source’s devices as they were.
+- A failed request or incomplete container record leaves every device and group on that source unchanged. Rackpad requires a unique ID, a name, an image and a recognized Docker state on every row. A successful empty list means the engine reports no containers and marks tracked containers missing.
 - Container deletion stays manual in Rackpad.
 - Mounting the Docker socket gives Rackpad access to the host Docker API. Rackpad only calls read-only container-list endpoints for this feature, but the Docker socket itself is a privileged interface.
 

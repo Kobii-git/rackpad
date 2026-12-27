@@ -48,6 +48,7 @@ const DOCKER_SOCKET_PREFIX = "unix://";
 const DOCKER_HTTP_TIMEOUT_MS = 10_000;
 const DOCKER_HTTP_MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 const DOCKER_CONTAINER_NAME = /^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,119}$/;
+const DOCKER_STATES = new Set(["created", "running", "paused", "restarting", "removing", "exited", "dead"]);
 
 export interface DockerContainerLink {
   deviceId: string;
@@ -274,16 +275,23 @@ export function parseDockerContainersJson(
       return DOCKER_CONTAINER_NAME.test(label) ? [label] : [];
     }));
     const name = canonicalNames.size === 1 ? [...canonicalNames][0] : id;
-    const image =
-      String(row.Image ?? row.image ?? "unknown").trim() || "unknown";
-    const state =
-      String(row.State ?? row.state ?? "unknown").trim() || "unknown";
-    const status = String(row.Status ?? row.status ?? state).trim() || state;
+    const rawImage = row.Image ?? row.image;
+    const image = typeof rawImage === "string" ? rawImage.trim() : "";
+    const rawState = row.State ?? row.state;
+    const state = typeof rawState === "string" ? rawState.trim().toLowerCase() : "";
+    const rawStatus = row.Status ?? row.status ?? state;
 
     if (!id || id.length > 120 || seenIds.has(id)) {
       throw new ValidationError(`containers[${index}] has a missing, invalid, or duplicate id.`);
     }
     seenIds.add(id);
+    // Reconciliation interprets absent IDs as missing. Never filter invalid
+    // rows or substitute placeholder observations in an incomplete snapshot.
+    if (!image || !DOCKER_STATES.has(state) || typeof rawStatus !== "string" ||
+        ![...names, reportedName].some(value => typeof value === "string" && value.trim().replace(/^\//, ""))) {
+      throw new ValidationError(`Docker inventory is incomplete at containers[${index}].`);
+    }
+    const status = rawStatus.trim() || state;
 
     const rawLabels = row.Labels ?? row.labels;
     const labels = rawLabels && typeof rawLabels === "object" && !Array.isArray(rawLabels)
