@@ -19,6 +19,18 @@ const deviceFieldLabels: Record<McpDeviceField, TranslationKey> = {
   specs: "Specs",
 };
 
+function ProposalWarning({ warning }: { warning: string }) {
+  const { t } = useI18n();
+  const duplicate = /^Duplicate MAC address ([0-9a-f:]{17}) on (\d+) devices in this lab\.$/i.exec(warning);
+  if (duplicate) {
+    return <p role="alert">{t("Duplicate MAC addresses")} · <code>{duplicate[1]}</code> · {t("Devices")} {duplicate[2]}</p>;
+  }
+  if (warning === "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.") {
+    return <p role="alert">{t("Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.")}</p>;
+  }
+  return <p role="alert">{warning}</p>;
+}
+
 function DeviceUpdateReview({ updates }: { updates: McpDeviceUpdate[] }) {
   const { t } = useI18n();
   return (
@@ -180,13 +192,7 @@ export default function McpPage() {
                   </pre>
                 </>
               )}
-              {review.summary.warnings.map((warning) => (
-                <p key={warning} role="alert">
-                  {warning === "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM."
-                    ? t("Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.")
-                    : warning}
-                </p>
-              ))}
+              {review.summary.warnings.map((warning) => <ProposalWarning key={warning} warning={warning} />)}
               {!!review.summary.existingIpamAddresses?.length && (
                 <p>{t("IPs allocated")} · {review.summary.existingIpamAddresses.join(", ")}</p>
               )}

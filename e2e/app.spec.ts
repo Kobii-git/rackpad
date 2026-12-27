@@ -6803,6 +6803,13 @@ test("MCP token UI shows credentials once and reviews an SDK proposal", async ({
     expect(await after.json()).toMatchObject({ managementIp: "192.0.2.52", memoryGb: 32, specs: "Before update" });
     const updateReplay = await request.post(`/api/mcp-proposals/${updateDraft.id}/apply`, { headers });
     expect(updateReplay.status()).toBe(404);
+    const duplicate = await client.callTool({ name: "propose_inventory", arguments: {
+      labId: "lab_home", devices: [{ key: "peer", hostname: `${hostname}-peer`, deviceType: "server", macAddress: "020000000051" }],
+    } });
+    expect(duplicate.isError).toBeUndefined();
+    await page.goto(JSON.parse((duplicate.content[0] as { text: string }).text).reviewLink);
+    await expect(page.getByRole("alert").filter({ hasText: "Duplicate MAC addresses" }))
+      .toContainText("02:00:00:00:00:51 · Devices 2");
   } finally {
     await client.close();
     if (deviceId) await request.delete(`/api/devices/${deviceId}`, { headers });
