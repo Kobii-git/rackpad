@@ -371,8 +371,9 @@ OIDC users must reset passwords in the identity provider.
 ## Install With Docker
 
 Use the [installation guide](./INSTALL.md) for the canonical Linux, Windows,
-Proxmox, source-build, backup, update, and recovery procedures. Stable installations
-can pin a published version; `latest` follows stable and `beta` follows testing.
+Proxmox, source-build, backup, update, and recovery procedures. Pin a published
+version for a specific release. The `latest` image also follows successful
+builds from `main`. Use `beta` for testing.
 The normal deployment uses one hardened container and a persistent SQLite volume.
 
 ## Linux test deploy

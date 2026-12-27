@@ -65,14 +65,28 @@ echo "http://${CT_IP}:3000"
 
 The version must match `$tag`, the active path must be
 `/opt/rackpad_releases/<tag>`, and the service must be active. Check the
-HTTP surfaces from both the guest and a machine that will use Rackpad:
+HTTP endpoints from the guest and from a machine that will use Rackpad.
+Keep the same host shell for subsequent checks. The readiness function
+allows up to a minute for HTTP after each service start. Stop the test
+and investigate if a check fails.
 
 ```bash
-pct exec "$CTID" -- curl -fsS http://127.0.0.1:3000/api/health
+wait_for_rackpad_guest() {
+  timeout 60s bash -c '
+    until pct exec "$1" -- curl -fsS --max-time 3 "http://127.0.0.1:$2/api/health" >/dev/null; do
+      sleep 2
+    done
+  ' _ "$CTID" "$1"
+}
+wait_for_rackpad_guest 3000
 pct exec "$CTID" -- curl -fsS http://127.0.0.1:3000/api/auth/status
-pct exec "$CTID" -- bash -lc 'curl -fsS http://127.0.0.1:3000/ | grep -q '\''id="root"'\'''
-pct exec "$CTID" -- bash -lc 'curl -fsS http://127.0.0.1:3000/api/imports/proxmox-collector | head -n 1'
-pct exec "$CTID" -- bash -lc 'curl -fsS http://127.0.0.1:3000/api/imports/hyperv-collector | head -n 1'
+pct exec "$CTID" -- bash -s <<'CHECK'
+set -euo pipefail
+base=http://127.0.0.1:3000
+curl -fsS "$base/" | grep 'id="root"' >/dev/null
+curl -fsS "$base/api/imports/proxmox-collector" | grep '^#!/usr/bin/env bash' >/dev/null
+curl -fsS "$base/api/imports/hyperv-collector" | grep '^param(' >/dev/null
+CHECK
 curl -fsS "http://${CT_IP}:3000/api/health"
 ```
 
@@ -124,9 +138,10 @@ Test a custom port and restore the default:
 ```bash
 pct exec "$CTID" -- sed -i 's/^PORT=3000$/PORT=3100/' /etc/rackpad/rackpad.env
 pct exec "$CTID" -- systemctl restart rackpad
-pct exec "$CTID" -- curl -fsS http://127.0.0.1:3100/api/health
+wait_for_rackpad_guest 3100
 pct exec "$CTID" -- sed -i 's/^PORT=3100$/PORT=3000/' /etc/rackpad/rackpad.env
 pct exec "$CTID" -- systemctl restart rackpad
+wait_for_rackpad_guest 3000
 ```
 
 In **Users -> Backup and release state**, create a native SQLite snapshot and
@@ -140,6 +155,7 @@ pct exec "$CTID" -- runuser -u rackpad -- env \
   DATABASE_PATH=/opt/rackpad_data/rackpad.db \
   node /opt/rackpad/dist-server/cli/restore-native-backup.js --source "$SNAPSHOT"
 pct exec "$CTID" -- systemctl start rackpad
+wait_for_rackpad_guest 3000
 pct exec "$CTID" -- systemctl is-active rackpad
 ```
 
@@ -149,8 +165,8 @@ the new password, and reboot the guest.
 
 ```bash
 pct reboot "$CTID"
+wait_for_rackpad_guest 3000
 pct exec "$CTID" -- systemctl is-active rackpad
-pct exec "$CTID" -- curl -fsS http://127.0.0.1:3000/api/health
 ```
 
 ## Upgrade and rollback
@@ -330,6 +346,12 @@ systemctl is-active rackpad
 The restore command validates the source and replacement database. Keep the
 pre-restore recovery file it reports until acceptance checks pass.
 
+On builds with the machine API, the restore CLI clears service tokens,
+proposals, webhook subscriptions and queued deliveries, including when
+restoring a raw SQLite file. Issue new service credentials and configure
+webhooks again. Builds with GWN clear its credentials and current wireless
+observations. Re-enter the controller secret and collect a new snapshot.
+
 Reset a local user's password interactively while Rackpad is stopped:
 
 ```bash
@@ -375,23 +397,25 @@ recorded in `active-target`.
 Use a fresh native LXC. Do not install over `/opt/rackpad` from an existing
 Compose deployment, because the installer deliberately refuses that collision.
 
-1. In the Docker instance, create both a portable JSON export and a protected
-   copy of its SQLite database. Record the existing `RACKPAD_SECRET_KEY`
-   securely without printing it into logs.
-2. Stop the old Compose deployment and leave its LXC and volume intact. Do not
-   run the old and new instances against the same data.
+1. In the Docker instance, create a portable JSON export. Preserve the
+   existing `RACKPAD_SECRET_KEY` securely without printing it into logs.
+2. Stop the old Compose deployment before taking a protected, consistent
+   copy of the database volume, including any SQLite sidecar files. Leave
+   the old LXC and volume intact. Keep the two instances on separate data.
 3. Install the matching Rackpad version in a fresh native LXC through the
    [tagged test procedure](#fresh-installation). Put the original secret into
    `/etc/rackpad/rackpad.env` with its existing `root:rackpad` ownership and
    `0640` mode.
-4. Choose one transfer path:
-   - Copy a stopped, validated SQLite database to a protected temporary path and
-     use the offline native restore CLI. This preserves the complete stored
-     state and requires the original secret to decrypt encrypted values.
-   - Import the portable JSON backup through **Users -> Backup and release
-     state**. This is safer across differing versions but intentionally redacts
-     Discord webhooks, Telegram bot tokens, SMTP passwords, and Docker source
-     tokens; re-enter those credentials after import.
+4. Choose one transfer path.
+   - Place a consistent SQLite snapshot at a protected temporary path and
+     use the [offline restore CLI](#backup-restore-and-password-reset).
+     Keep the original secret for encrypted settings that survive restore.
+   - Import the portable JSON backup through **Users → Backup and release
+     state**. Re-enter redacted credentials, including Discord webhooks,
+     Telegram bot tokens, SMTP passwords and Docker source tokens.
+
+   With either path, follow the service token, webhook and GWN
+   reconfiguration steps above when those features are present.
 5. Start the native instance and verify admin sign-in, inventory, images and
    documents, integrations, monitoring, discovery, backup creation, and both
    collector downloads.
