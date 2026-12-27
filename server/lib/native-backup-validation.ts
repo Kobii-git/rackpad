@@ -1,3 +1,4 @@
+import { AVAILABILITY_COLUMNS, validAvailabilityScope } from "./availability-schema.js";
 import { isDeepStrictEqual } from "node:util";
 import { validateStoredProxmoxObservations } from "./integrations/proxmox-observation-model.js";
 import { validateStoredProxmoxSyncRecords } from "./integrations/proxmox-sync-review-model.js";
@@ -16,6 +17,7 @@ import { parseAuditLabIds } from "./audit-scope.js";
 import { CURRENT_SCHEMA_VERSION } from "../schema-version.js";
 
 export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
+  ...AVAILABILITY_COLUMNS,
   appSettings: ["key", "value", "updatedAt"],
   auditLog: ["id", "ts", "user", "action", "entityType", "entityId", "summary", "labIds"],
   deviceImages: [
@@ -170,6 +172,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "lastMessage",
     "createdAt",
     "updatedAt",
+    "neighborInterface",
   ],
   dockerContainerLinks: [
     "deviceId",
@@ -740,10 +743,18 @@ export function validateRackpadSqliteDatabase(
   `).get()) {
     throw new RackpadSqliteValidationError(label + " has inconsistent legacy Docker inventory schema.");
   }
+  if (schema.version < 72 && (database.prepare(
+    "SELECT 1 FROM pragma_table_info('discoveryScanSchedules') WHERE name = 'neighborInterface'",
+  ).get() || Object.keys(AVAILABILITY_COLUMNS).some(table => database.prepare(
+    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE",
+  ).get(table)))) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy availability schema.`);
+  }
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
   )) {
+    if (schema.version < 72 && Object.hasOwn(AVAILABILITY_COLUMNS, table)) continue;
     if (schema.version < 64 && table === "documentationAttachments") continue;
     if (schema.version < 65 && table === "networkSegments") continue;
     if (schema.version < 66 && table === "proxmoxObservations") continue;
@@ -765,6 +776,7 @@ export function validateRackpadSqliteDatabase(
       continue;
     }
     for (const column of requiredColumns) {
+      if (schema.version < 72 && table === "discoveryScanSchedules" && column === "neighborInterface") continue;
       if (schema.version < 68 && table === "deviceMonitors" && column === "observedLinkSpeedMbps") continue;
       if (schema.version < 71 && table === "dockerContainerLinks" && column === "networkObservations") continue;
       if (schema.version < 71 && table === "dockerImportSources" && column === "inventoryOptions") continue;
@@ -894,6 +906,9 @@ export function validateRackpadSqliteDatabase(
     } catch {
       throw new RackpadSqliteValidationError(label + " contains invalid Docker inventory data.");
     }
+  }
+  if (schema.version >= 72 && !validAvailabilityScope(database)) {
+    throw new RackpadSqliteValidationError(`${label} contains invalid availability history.`);
   }
   const foreignKeyFailures = database.pragma("foreign_key_check") as unknown[];
   if (foreignKeyFailures.length > 0) {

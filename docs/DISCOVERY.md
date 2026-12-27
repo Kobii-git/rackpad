@@ -12,10 +12,40 @@ Open `Discovery` and choose one of these targets:
 - all IPAM subnets
 - a manually entered CIDR
 
-Rackpad uses ICMP reachability and best-effort enrichment from reverse DNS,
+By default, Rackpad uses ICMP reachability and best-effort enrichment from reverse DNS,
 neighbor tables, `arp-scan`, or `nmap` when those are available in the runtime.
 Gateway, DNS, reserved, infrastructure, imported, and dismissed rows are kept
 out of the normal active queue where possible.
+
+## Passive ARP on Linux
+
+An administrator can select one IPv4 subnet configured in the active lab and
+enter the **Passive ARP interface** for a manual scan or a schedule. Use the
+interface name visible inside Rackpad, for example `eth0.42` for a VLAN
+subinterface. The selected CIDR must be inside that interface's IPv4 network.
+Leave this field blank for standard ICMP discovery. `DISCOVERY_MAC_SCAN_MODE=off`
+disables passive ARP.
+
+Passive mode reads complete Ethernet entries from `/proc/net/arp` only. It
+sends no ICMP, ARP or DNS requests and requires no privilege or network
+configuration changes. A container sees its own network namespace. The cache
+can be stale or incomplete, especially in a bridged container. A cache entry
+is evidence of recent presence, not an availability check. An unavailable
+interface or incomplete read fails the scan without switching to active probes.
+
+Open **Monitoring → Availability history** for observed IP, MAC, subnet VLAN,
+known Wi-Fi association, source and first/last observation times. A unique MAC
+identifies address changes within the same lab, subnet and source. Otherwise
+the IP identifies a snapshot row. Only same-lab inventory can supply a device
+link. Two complete scans without a prior address produce a disappearance
+event. Repeated misses produce no further events until the host returns.
+Reserved exclusions and technical addresses do not generate absence events.
+The inbox still requires review before import.
+
+The authenticated scan and schedule APIs accept optional `neighborInterface`.
+For example, add `"neighborInterface": "eth0.42"` to the body with `labId` and
+`cidr`. See [availability history](./SERVICES_AND_ALERTS.md#availability-history)
+for the read API, retention and notifications.
 
 ## Excluding a reserved address
 

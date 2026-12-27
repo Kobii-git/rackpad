@@ -1,5 +1,23 @@
 // Shared by every fixture that reconstructs schema 70 or older.
 export const DOWNGRADE_TO_70 = `
+  DROP TRIGGER availability_move;
+  DROP TRIGGER availability_event;
+  DROP TRIGGER availability_created;
+  DROP TRIGGER availability_removed;
+  DROP TRIGGER availability_ip;
+  DROP TRIGGER availability_vlan;
+  DROP TRIGGER availability_ssid;
+  DROP TRIGGER availability_associated;
+  DROP TRIGGER availability_disassociated;
+  DROP TRIGGER availability_docker;
+  DROP TRIGGER availability_guest;
+  DROP TABLE availabilityPolicy;
+  DROP TABLE availabilityMaintenance;
+  DROP TABLE availabilityEvents;
+  DROP TABLE monitorAvailability;
+  DROP TABLE deviceAvailability;
+  DROP TABLE discoveryPresence;
+  ALTER TABLE discoveryScanSchedules DROP COLUMN neighborInterface;
   ALTER TABLE dockerContainerLinks DROP COLUMN networkObservations;
   ALTER TABLE dockerImportSources DROP COLUMN inventoryOptions;
 `;

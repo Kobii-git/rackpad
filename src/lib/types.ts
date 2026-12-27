@@ -1272,6 +1272,7 @@ export type DiscoveryScanJobStatus =
   "queued" | "running" | "completed" | "failed";
 
 export interface DiscoveryScanJob {
+  neighborInterface?: string | null;
   id: ID;
   labId: ID;
   cidr: string;
@@ -1290,6 +1291,7 @@ export interface DiscoveryScanJobResponse {
 }
 
 export interface DiscoveryScanSchedule {
+  neighborInterface?: string | null;
   id: ID;
   labId: ID;
   name?: string | null;
@@ -1510,4 +1512,39 @@ export interface ExternalHealthView {
   readings: Array<{providerRecordId:string;recordName:string;key:string;label:string;value:string|number|boolean|null;unit:string|null;health:string;reportedHealth:string;observedAt:string;stale:boolean;collectionError:string|null}>;
   bindings: Array<{id:string;providerRecordId:string;deviceId:string;sourceIdentity:string}>;
   monitors: Array<DeviceMonitor & {bindingId:string|null;readingKey:string;alertOnDegraded:boolean}>;
+}
+
+export interface AvailabilityStats {
+  deviceId: string;
+  hostname: string;
+  monitorId?: string;
+  name?: string;
+  enabled?: boolean;
+  lastCheckAt: string | null;
+  lastResult: string | null;
+  stats: { hours: number; uptime: number | null; up: number; down: number; unknown: number; downMs: number }[];
+}
+
+interface AvailabilityAddress {
+  deviceId: string | null;
+  source: string;
+  firstSeen: string | null;
+  lastSeen: string | null;
+  ipAddress: string | null;
+  macAddress: string | null;
+  vlanId: string | null;
+  ssidId: string | null;
+}
+
+export interface AvailabilityHistoryData {
+  policy: { retentionDays: number; notifyInventory: boolean; lastPrunedAt: string | null; prunedCount: number };
+  maintenance: { deviceId: string; startsAt: string; endsAt: string }[];
+  devices: AvailabilityStats[];
+  monitors: AvailabilityStats[];
+  events: (AvailabilityAddress & {
+    id: string; kind: string; label: string; beforeValue: string | null; afterValue: string | null;
+    occurredAt: string; suppressed: number; notificationState: string;
+  })[];
+  next: number | null;
+  presence: (AvailabilityAddress & { identity: string; cidr: string; misses: number })[];
 }

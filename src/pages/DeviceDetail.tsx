@@ -1,3 +1,4 @@
+import { AvailabilityHistory } from "@/components/shared/AvailabilityHistory";
 import { serviceNavigationUrl } from "@/lib/service-url";
 import { StackMembersPanel } from "@/components/devices/StackMembersPanel";
 import { deviceTypeLineage } from "@/lib/device-types";
@@ -2411,6 +2412,11 @@ export default function DeviceDetail() {
                       );
                     }}
                   />
+                )}
+
+                {device?.labId && (
+                  <AvailabilityHistory key={`${device.labId}:${device.id}:${currentUser?.id}`}
+                    labId={device.labId} deviceId={device.id} canEdit={canManageMonitoring} />
                 )}
 
                 {canManageMonitoring && device?.labId && (

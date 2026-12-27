@@ -292,3 +292,15 @@ stack label on the existing link. Missing containers retain the last group.
 Compute renders groups under the existing parent device, scoped to the saved
 Docker source. Logical and native backups preserve the pair. Legacy links
 upgrade with both fields null and acquire a group from their next observation.
+
+Schema 72 adds per-lab `availabilityPolicy`, per-device
+`availabilityMaintenance`, ordered `availabilityEvents`, hourly
+`monitorAvailability` and `deviceAvailability`, and latest `discoveryPresence`
+per lab, CIDR, source and identity. Schedules have a nullable
+`neighborInterface`. Inventory triggers emit transitions inside the originating
+transaction. Event device IDs survive inventory removal. Rollups cascade
+with subjects and moving a device clears its rollups, presence links and
+maintenance. Lab deletion cascades all history. Cleanup defaults to 30 days
+and is configurable per lab for 1–90 days. Logical restore discards synthetic
+rebuild events and pending inventory notifications. Legacy snapshots start
+with empty history and retain ICMP schedules.

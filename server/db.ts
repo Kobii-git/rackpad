@@ -1,3 +1,4 @@
+import { AVAILABILITY_SCHEMA } from "./lib/availability-schema.js";
 import path from "node:path";
 import { backfillAuditScopes } from "./lib/audit-scope.js";
 import { fileURLToPath } from "node:url";
@@ -1801,6 +1802,7 @@ const SCHEMA_MIGRATIONS = [
       ALTER TABLE dockerContainerLinks ADD COLUMN networkObservations TEXT;
     `,
   },
+  { version: 72, sql: AVAILABILITY_SCHEMA },
 ] as const;
 
 const applySchema = db.transaction(() => {

@@ -1,3 +1,4 @@
+import { availabilityHistory, availabilityPolicy, pruneAvailability } from "../lib/availability.js";
 import { isDeepStrictEqual } from 'node:util'
 import { probeObservations } from "../lib/monitor-observations.js";
 import { externalSourceIdentity, resetExternalMonitorResults } from "../lib/integrations/external-health.js";
@@ -5,7 +6,7 @@ import { writeAuditLogEntry } from '../lib/audit-log.js';
 import { withAuditedDeletion } from '../lib/audited-deletion.js';
 import type { FastifyPluginAsync, FastifyRequest, FastifyReply } from 'fastify'
 import { db } from '../db.js'
-import { requireAuth } from '../lib/auth.js'
+import { requireAdmin, requireAuth } from '../lib/auth.js'
 import {
   appendLabFilter,
   assertLabRead,
@@ -31,6 +32,7 @@ import {
   optionalInteger,
   optionalString,
   requiredString,
+  requiredInteger,
   ensureHostTarget,
   ValidationError,
 } from '../lib/validation.js'
@@ -51,6 +53,66 @@ function getMonitorLabRow(monitorId: string) {
 }
 
 export const monitoringRoutes: FastifyPluginAsync = async (app) => {
+  app.get('/history', async (req, reply) => {
+    if (!requireAuth(req, reply)) return
+    const query = asObject(req.query)
+    const labId = requiredString(query, 'labId')
+    if (!assertLabRead(req, reply, labId)) return
+    const filter = { labId, deviceId: optionalString(query, 'deviceId') ?? null,
+      monitorId: optionalString(query, 'monitorId') ?? null,
+      before: optionalInteger(query, 'before', { min: 1, max: Number.MAX_SAFE_INTEGER }) ?? null }
+    const history = availabilityHistory(filter)
+    writeAuditLogEntry({ user: req.authUser.username, action: 'availability.read', entityType: 'Lab',
+      entityId: labId, labIds: [labId], summary: 'Read availability history.' })
+    return history
+  })
+
+  app.post('/history/settings', async (req, reply) => {
+    if (!requireAdmin(req, reply)) return
+    const body = asObject(req.body)
+    const labId = requiredString(body, 'labId')
+    if (!assertLabWrite(req, reply, labId)) return
+    if (!db.prepare('SELECT id FROM labs WHERE id=?').get(labId)) throw new ValidationError('Lab not found.', 404)
+    const retentionDays = requiredInteger(body, 'retentionDays', { min: 1, max: 90 })
+    const notify = optionalBoolean(body, 'notifyInventory') ?? availabilityPolicy(labId).notifyInventory
+    return db.transaction(() => {
+      db.prepare(`INSERT INTO availabilityPolicy (labId,retentionDays,notifyInventory) VALUES (?,?,?)
+        ON CONFLICT(labId) DO UPDATE SET retentionDays=excluded.retentionDays,notifyInventory=excluded.notifyInventory`)
+        .run(labId, retentionDays, Number(notify))
+      if (!notify) db.prepare("UPDATE availabilityEvents SET notificationState='skipped' WHERE labId=? AND notificationState='pending'").run(labId)
+      const count = pruneAvailability(labId)
+      writeAuditLogEntry({ user: req.authUser!.username, action: 'availability.settings', entityType: 'Lab',
+        entityId: labId, labIds: [labId], summary: `Retention ${retentionDays} days, inventory alerts ${notify ? 'on' : 'off'}, pruned ${count} rows.` })
+      return availabilityPolicy(labId)
+    })()
+  })
+
+  app.post('/history/maintenance', async (req, reply) => {
+    if (!requireAuth(req, reply)) return
+    const body = asObject(req.body)
+    const deviceId = requiredString(body, 'deviceId')
+    const device = getDeviceLabRow(deviceId)
+    if (!assertLabWriteFromRow(req, reply, device) || !device) return
+    const now = Date.now()
+    const from = optionalString(body, 'startsAt')
+    const start = from ? Date.parse(from) : now
+    const end = body.endsAt === null ? null : Date.parse(requiredString(body, 'endsAt'))
+    if (end !== null && (!Number.isFinite(start) || !Number.isFinite(end) || end <= Math.max(start, now) ||
+      end - start > 90 * 86400000 || end > now + 365 * 86400000)) {
+      throw new ValidationError('Invalid maintenance window. Use a future end and at most 90 days.')
+    }
+    db.transaction(() => {
+      if (end === null) db.prepare('DELETE FROM availabilityMaintenance WHERE deviceId=?').run(deviceId)
+      else db.prepare(`INSERT INTO availabilityMaintenance(labId,deviceId,startsAt,endsAt) VALUES (?,?,?,?)
+        ON CONFLICT(deviceId) DO UPDATE SET startsAt=excluded.startsAt, endsAt=excluded.endsAt`)
+        .run(device.labId, deviceId, new Date(start).toISOString(), new Date(end).toISOString())
+      writeAuditLogEntry({ user: req.authUser!.username, action: 'availability.maintenance', entityType: 'Device',
+        entityId: deviceId, labIds: [device.labId], summary: end === null ? 'Cleared maintenance.' :
+          `Scheduled maintenance ${new Date(start).toISOString()} to ${new Date(end).toISOString()}.` })
+    })()
+    return { ok: true }
+  })
+
   app.post('/snmp/port-binding', async (req, reply) => {
     if (!requireAuth(req, reply)) return
     const body = asObject(req.body)

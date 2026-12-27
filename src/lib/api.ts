@@ -1,5 +1,6 @@
 import type { ExternalHealthView } from "./types";
 import type {
+  AvailabilityHistoryData,
   AlertSettings,
   AdminIntegrityReport,
   AppUser,
@@ -349,7 +350,7 @@ export type DiscoveredDevicePatch = Nullable<
   >
 >;
 export type DiscoveryScanSchedulePatch = Nullable<
-  Pick<DiscoveryScanSchedule, "name" | "cidr" | "intervalMs" | "enabled">
+  Pick<DiscoveryScanSchedule, "name" | "cidr" | "neighborInterface" | "intervalMs" | "enabled">
 >;
 export type WifiControllerPatch = Nullable<
   Pick<
@@ -1838,6 +1839,22 @@ export const api = {
     });
   },
 
+  getAvailabilityHistory(params: { labId: string; deviceId?: string; monitorId?: string; before?: number }) {
+    return request<AvailabilityHistoryData>("/device-monitors/history", undefined, params);
+  },
+
+  setAvailabilityPolicy(body: { labId: string; retentionDays: number; notifyInventory: boolean }) {
+    return request<AvailabilityHistoryData["policy"]>("/device-monitors/history/settings", {
+      method: "POST", body: JSON.stringify(body),
+    });
+  },
+
+  setMaintenance(body: { deviceId: string; startsAt?: string; endsAt: string | null }) {
+    return request<{ ok: boolean }>("/device-monitors/history/maintenance", {
+      method: "POST", body: JSON.stringify(body),
+    });
+  },
+
   getDeviceMonitors(params?: { deviceId?: string }) {
     return request<DeviceMonitor[]>("/device-monitors", undefined, params);
   },
@@ -2307,7 +2324,7 @@ export const api = {
     return request<DiscoveredDevice[]>("/discovery", undefined, params);
   },
 
-  scanDiscoveredDevices(body: { labId: string; cidr: string }) {
+  scanDiscoveredDevices(body: { labId: string; cidr: string; neighborInterface?: string | null }) {
     return request<DiscoveryScanJobResponse>("/discovery/scan", {
       method: "POST",
       body: JSON.stringify(body),

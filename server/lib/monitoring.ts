@@ -1,3 +1,4 @@
+import { recordAvailability } from "./availability.js";
 import { probeObservations } from "./monitor-observations.js";
 import { externalMonitorResult } from "./integrations/external-health.js";
 import { spawn } from 'node:child_process'
@@ -23,6 +24,7 @@ export const MONITOR_TYPES = ['none', 'icmp', 'tcp', 'http', 'https', 'snmp', 'e
 export type MonitorType = (typeof MONITOR_TYPES)[number]
 export { SNMP_VERSIONS, type SnmpVersion, SNMP_MATCH_MODES, type SnmpMatchMode }
 export type MonitorResult = {
+  degraded?: boolean
   result: 'online' | 'offline' | 'unknown'
   message: string
   observedLinkSpeedMbps?: number | null
@@ -194,12 +196,6 @@ async function persistMonitorResult(
   const current = db.prepare('SELECT * FROM deviceMonitors WHERE id=?').get(monitor.id) as Record<string, unknown> | undefined
   if (!current || current.lastCheckAt && String(current.lastCheckAt) > payload.checkedAt) return
   const previous = parseMonitor(current)
-  db.prepare(`
-    UPDATE deviceMonitors
-    SET lastCheckAt = ?, lastResult = ?, lastMessage = ?, observedLinkSpeedMbps = ?
-    WHERE id = ?
-  `).run(payload.checkedAt, payload.result, payload.message, payload.observedLinkSpeedMbps ?? null, monitor.id)
-
   const currentDevice = db.prepare(`
     SELECT hostname, displayName, managementIp, deviceType, status
     FROM devices
@@ -209,9 +205,18 @@ async function persistMonitorResult(
     | undefined
   if (!currentDevice) return
 
-  syncMonitorPortState(monitor, payload.result)
+  db.transaction(() => {
+    db.prepare(`
+      UPDATE deviceMonitors
+      SET lastCheckAt = ?, lastResult = ?, lastMessage = ?, observedLinkSpeedMbps = ?
+      WHERE id = ?
+    `).run(payload.checkedAt, payload.result, payload.message, payload.observedLinkSpeedMbps ?? null, monitor.id)
 
-  refreshDeviceMonitorRollup(monitor.deviceId, currentDevice.status, payload.checkedAt)
+    syncMonitorPortState(monitor, payload.result)
+
+    refreshDeviceMonitorRollup(monitor.deviceId, currentDevice.status, payload.checkedAt)
+    recordAvailability(previous, payload)
+  })()
 
   await sendMonitorTransitionAlert(previous.lastResult, previous.lastAlertAt, {
     deviceId: monitor.deviceId,

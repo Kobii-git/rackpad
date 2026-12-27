@@ -248,7 +248,7 @@ export function externalMonitorResult(monitorId: string, now = Date.now()) {
     (row.health === "degraded" && row.alertOnDegraded)
       ? ("offline" as const)
       : ("online" as const);
-  return { result, message: `External health: ${row.health}.` };
+  return { result, degraded: row.health === "degraded", message: `External health: ${row.health}.` };
 }
 export function recordExternalCollectionFailure(
   connectionId: string,

@@ -4391,8 +4391,10 @@ export async function refreshDiscoveryInventory(isActive: () => boolean) {
 export async function scanDiscoveredSubnet(
   cidr: string,
   onJobUpdate?: (job: DiscoveryScanJob) => void,
+  neighborInterface?: string,
 ): Promise<DiscoveryScanResult> {
   const { job } = await api.scanDiscoveredDevices({
+    neighborInterface,
     labId: state.lab.id,
     cidr,
   });
@@ -4413,6 +4415,7 @@ export async function scanDiscoveredSubnet(
 }
 
 export async function createDiscoveryScanSchedule(input: {
+  neighborInterface?: string;
   name?: string | null;
   cidr: string;
   intervalMs: number;
