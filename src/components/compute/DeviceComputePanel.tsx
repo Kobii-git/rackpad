@@ -1,6 +1,7 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { Cpu, ExternalLink, Network } from "lucide-react";
+import { ComputeGuestGroups, useDockerStackMembers } from "./ComputeGuestGroups";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
 import {
@@ -22,6 +23,7 @@ export function DeviceComputePanel({ deviceId }: { deviceId: string }) {
   const { t } = useI18n();
   const devices = useStore((state) => state.devices);
   const deviceTypes = useStore((state) => state.deviceTypes);
+  const dockerMembers = useDockerStackMembers();
   const ports = useStore((state) => state.ports);
   const virtualSwitches = useStore((state) => state.virtualSwitches);
   const inventory = useMemo(
@@ -82,41 +84,45 @@ export function DeviceComputePanel({ deviceId }: { deviceId: string }) {
                 {t("Guest members")}: 0
               </div>
             ) : (
-              guests.map((guest) => (
-                <Link
-                  key={guest.id}
-                  to={`/devices/${guest.id}`}
-                  className="block rounded-[var(--radius-sm)] border border-[var(--border-default)] p-3 transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]"
-                  data-testid={`compute-guest-${guest.id}`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="min-w-0 break-words font-medium">
-                      {guest.displayName || guest.hostname}
-                    </span>
-                    <Badge tone={guest.status === "online" ? "ok" : "neutral"}>
-                      {t(statusLabel[guest.status] as TranslationKey)}
-                    </Badge>
-                  </div>
-                  <div className="mt-2 text-xs text-[var(--text-secondary)]">
-                    {localizedDeviceTypeIdLabel(
-                      guest.deviceType,
-                      deviceTypes,
-                      t,
-                    )}
-                  </div>
-                  <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-[10px] text-[var(--text-muted)]">
-                    <span>
-                      {t("CPU")}: {guest.cpuCores ?? "—"}
-                    </span>
-                    <span>
-                      {t("Memory GB")}: {guest.memoryGb ?? "—"}
-                    </span>
-                    <span>
-                      {t("Storage GB")}: {guest.storageGb ?? "—"}
-                    </span>
-                  </div>
-                </Link>
-              ))
+              <ComputeGuestGroups
+                guests={guests}
+                members={dockerMembers}
+                renderGuest={(guest) => (
+                  <Link
+                    key={guest.id}
+                    to={`/devices/${guest.id}`}
+                    className="block rounded-[var(--radius-sm)] border border-[var(--border-default)] p-3 transition-colors hover:bg-[var(--surface-hover)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent-primary)]"
+                    data-testid={`compute-guest-${guest.id}`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="min-w-0 break-words font-medium">
+                        {guest.displayName || guest.hostname}
+                      </span>
+                      <Badge tone={guest.status === "online" ? "ok" : "neutral"}>
+                        {t(statusLabel[guest.status] as TranslationKey)}
+                      </Badge>
+                    </div>
+                    <div className="mt-2 text-xs text-[var(--text-secondary)]">
+                      {localizedDeviceTypeIdLabel(
+                        guest.deviceType,
+                        deviceTypes,
+                        t,
+                      )}
+                    </div>
+                    <div className="mt-2 grid grid-cols-3 gap-2 font-mono text-[10px] text-[var(--text-muted)]">
+                      <span>
+                        {t("CPU")}: {guest.cpuCores ?? "—"}
+                      </span>
+                      <span>
+                        {t("Memory GB")}: {guest.memoryGb ?? "—"}
+                      </span>
+                      <span>
+                        {t("Storage GB")}: {guest.storageGb ?? "—"}
+                      </span>
+                    </div>
+                  </Link>
+                )}
+              />
             )}
           </CardBody>
         </Card>

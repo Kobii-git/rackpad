@@ -129,7 +129,7 @@ test("native recovery preserves Proxmox observations and accepts a schema 65 sna
     fixture(legacy, "schema 65", 65);
     const legacyWriter = new Database(legacy);
     try {
-      legacyWriter.exec("DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;");
+      legacyWriter.exec("ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;");
       legacyWriter.exec("DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations;");
     } finally {
       legacyWriter.close();
@@ -217,7 +217,7 @@ test("native recovery preserves Proxmox sync review and migrates schema 66", asy
 
     fixture(legacy, "schema 66", 66);
     const legacyWriter = new Database(legacy);
-    legacyWriter.exec("DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;");
+    legacyWriter.exec("ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;");
     legacyWriter.close();
     await restoreNativeBackup({ source: legacy, active });
     const upgraded = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", "await import('./server/db.ts')"], {
@@ -269,7 +269,7 @@ test("native recovery preserves SNMP link speeds and migrates schema 67 without 
 
     const old = new Database(source);
     try {
-      old.exec("ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps; UPDATE schemaVersion SET version = 67;");
+      old.exec("ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps; UPDATE schemaVersion SET version = 67;");
     } finally {
       old.close();
     }
@@ -288,6 +288,104 @@ test("native recovery preserves SNMP link speeds and migrates schema 67 without 
     } finally {
       migrated.close();
     }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("native recovery preserves Docker stacks and auto-import hosts and migrates older links", async () => {
+  const directory = temporaryRestoreDirectory();
+  const active = path.join(directory, "active.db");
+  const source = path.join(directory, "docker-source.db");
+  try {
+    fixture(active, "before");
+    fixture(source, "docker auto-import");
+    const writer = new Database(source);
+    writer.exec(`
+      INSERT INTO labs (id, name) VALUES ('docker', 'Docker lab'), ('other', 'Other lab');
+      INSERT INTO devices (id, labId, hostname, deviceType)
+      VALUES ('docker-host', 'docker', 'docker-host', 'server'), ('other-host', 'other', 'other-host', 'server');
+      INSERT INTO dockerImportSources (id, labId, name, endpoint, createdAt, updatedAt, autoImportHostDeviceId)
+      VALUES ('docker-source', 'docker', 'Docker', 'https://docker.example.test',
+        '2026-12-01T10:00:00.000Z', '2026-12-01T10:00:00.000Z', 'docker-host');
+      INSERT INTO devices (id, labId, hostname, deviceType, placement, parentDeviceId)
+      VALUES ('container-one', 'docker', 'container-one', 'container', 'virtual', 'docker-host');
+      INSERT INTO dockerContainerLinks (
+        deviceId, sourceId, containerId, containerName, image, state, status, createdAt, updatedAt, stackKind, stackName
+      ) VALUES ('container-one', 'docker-source', 'container-v1', 'container-one', 'example/one', 'running', 'Up',
+        '2026-12-01T10:00:00.000Z', '2026-12-01T10:00:00.000Z', 'compose', 'fixture-project');
+    `);
+    writer.close();
+
+    await restoreNativeBackup({ source, active });
+    const restored = new Database(active);
+    try {
+      const target = restored.prepare("SELECT autoImportHostDeviceId FROM dockerImportSources WHERE id = 'docker-source'");
+      assert.deepEqual(target.get(), { autoImportHostDeviceId: "docker-host" });
+      assert.deepEqual(restored.prepare("SELECT stackKind, stackName FROM dockerContainerLinks").get(), {
+        stackKind: "compose", stackName: "fixture-project",
+      });
+      assert.throws(() => restored.exec("UPDATE dockerContainerLinks SET stackKind = NULL"), /CHECK constraint failed/);
+      restored.exec("UPDATE devices SET labId = 'other' WHERE id = 'docker-host'");
+      assert.deepEqual(target.get(), { autoImportHostDeviceId: null });
+    } finally {
+      restored.close();
+    }
+
+    for (const version of [68, 69]) {
+      const legacy = path.join(directory, `schema-${version}.db`);
+      copyFileSync(source, legacy);
+      const legacyWriter = new Database(legacy);
+      try {
+        legacyWriter.exec(`
+          ALTER TABLE dockerContainerLinks DROP COLUMN stackName;
+          ALTER TABLE dockerContainerLinks DROP COLUMN stackKind;
+        `);
+        if (version === 68) {
+          legacyWriter.exec(`
+            DROP TRIGGER docker_auto_import_host_lab_change;
+            ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId;
+          `);
+        }
+        legacyWriter.prepare("UPDATE schemaVersion SET version = ?").run(version);
+      } finally {
+        legacyWriter.close();
+      }
+      await restoreNativeBackup({ source: legacy, active });
+      const upgraded = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", "await import('./server/db.ts')"], {
+        encoding: "utf8",
+        env: { ...process.env, DATABASE_PATH: active },
+      });
+      assert.equal(upgraded.status, 0, upgraded.stderr);
+      const migrated = new Database(active, { readonly: true });
+      try {
+        assert.deepEqual(migrated.prepare("SELECT version FROM schemaVersion").get(), { version: CURRENT_SCHEMA_VERSION });
+        assert.deepEqual(migrated.prepare("SELECT deviceId, containerId, stackKind, stackName FROM dockerContainerLinks").get(), {
+          deviceId: "container-one", containerId: "container-v1", stackKind: null, stackName: null,
+        });
+        assert.deepEqual(migrated.prepare("SELECT autoImportHostDeviceId FROM dockerImportSources").get(), {
+          autoImportHostDeviceId: version === 68 ? null : "docker-host",
+        });
+      } finally {
+        migrated.close();
+      }
+    }
+
+    const invalid = new Database(source);
+    invalid.pragma("ignore_check_constraints = ON");
+    invalid.exec("UPDATE dockerContainerLinks SET stackName = 'invalid/name'");
+    invalid.close();
+    await assert.rejects(restoreNativeBackup({ source, active }), /SQLite integrity|invalid Docker stack/i);
+    assert.equal(marker(active), "docker auto-import");
+
+    const otherLab = new Database(source);
+    otherLab.exec(`
+      UPDATE dockerContainerLinks SET stackName = 'fixture-project';
+      UPDATE dockerImportSources SET autoImportHostDeviceId = 'other-host' WHERE id = 'docker-source';
+    `);
+    otherLab.close();
+    await assert.rejects(restoreNativeBackup({ source, active }), /Docker auto-import host outside its source lab/);
+    assert.equal(marker(active), "docker auto-import");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

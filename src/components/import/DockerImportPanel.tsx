@@ -171,6 +171,7 @@ export function DockerImportPanel() {
     setSuccess("");
     try {
       const result = await syncDockerContainerStatuses({ labId: lab.id });
+      await loadSources();
       setSuccess(
         t("Updated {count} Docker container status(es).", {
           count: String(result.updated),
@@ -194,7 +195,7 @@ export function DockerImportPanel() {
 
   async function handleSourceUpdate(
     source: DockerImportSource,
-    patch: { enabled?: boolean; verifyTls?: boolean },
+    patch: { enabled?: boolean; verifyTls?: boolean; autoImportHostDeviceId?: string | null },
   ) {
     if (!canEdit) return;
     setSourceSavingId(source.id);
@@ -421,6 +422,9 @@ export function DockerImportPanel() {
                   <Mono className="block truncate text-[10px] text-[var(--text-tertiary)]">
                     {source.endpoint}
                   </Mono>
+                  {source.lastSyncMessage && (
+                    <p className="text-xs text-[var(--text-secondary)]">{source.lastSyncMessage}</p>
+                  )}
                 </div>
                 <Badge tone={source.enabled ? "ok" : "neutral"}>
                   {source.enabled ? t("Enabled") : t("Disabled")}
@@ -453,6 +457,22 @@ export function DockerImportPanel() {
                     {t("Verify TLS certificate")}
                   </label>
                 )}
+                <label className="flex items-center gap-2 text-xs text-[var(--text-secondary)]">
+                  {t("Auto-import host")}
+                  <select
+                    className="rk-control"
+                    value={source.autoImportHostDeviceId ?? ""}
+                    disabled={!canEdit || sourceSavingId === source.id}
+                    onChange={(event) => void handleSourceUpdate(source, {
+                      autoImportHostDeviceId: event.target.value || null,
+                    })}
+                  >
+                    <option value="">{t("Disabled")}</option>
+                    {hostDevices.map((device) => (
+                      <option key={device.id} value={device.id}>{device.hostname}</option>
+                    ))}
+                  </select>
+                </label>
                 <Button
                   variant="outline"
                   size="sm"

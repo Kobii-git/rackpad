@@ -88,6 +88,105 @@ test("port views distinguish observed link speed from configured capacity", asyn
   }
 });
 
+test("Docker auto-import host can be selected and cleared on a saved source", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const response = await request.post("/api/devices", {
+    headers,
+    data: { labId: "lab_home", hostname: "scheduled-docker-test-host", deviceType: "server" },
+  });
+  expect(response.status()).toBe(201);
+  const host = await response.json() as { id: string };
+  const source = {
+    id: "e2e-docker-source", labId: "lab_home", name: "Fixture Docker source",
+    endpoint: "https://docker.example.test", hasToken: false, enabled: true, verifyTls: true,
+    autoImportHostDeviceId: null as string | null,
+    lastSyncMessage: "Synced 1 container(s), 1 recreated, 1 imported, 0 missing, 0 skipped.",
+  };
+  const saved: Array<string | null> = [];
+  try {
+    await page.route("**/api/imports/docker/sources?*", route => route.fulfill({ json: [source] }));
+    await page.route(`**/api/imports/docker/sources/${source.id}`, async route => {
+      expect(route.request().method()).toBe("PATCH");
+      source.autoImportHostDeviceId = route.request().postDataJSON().autoImportHostDeviceId;
+      saved.push(source.autoImportHostDeviceId);
+      await route.fulfill({ json: source });
+    });
+    await page.goto("/imports");
+    const control = page.getByLabel("Auto-import host");
+    await expect(control).toHaveValue("");
+    await expect(page.getByText(source.lastSyncMessage)).toBeVisible();
+    await control.selectOption(host.id);
+    await expect.poll(() => saved).toEqual([host.id]);
+    await expect(control).toBeEnabled();
+    await expect(control).toHaveValue(host.id);
+    await control.selectOption("");
+    await expect.poll(() => saved).toEqual([host.id, null]);
+    await expect(control).toHaveValue("");
+  } finally {
+    await request.delete(`/api/devices/${host.id}`, { headers });
+  }
+});
+
+test("Docker stacks group containers by host and saved source in Compute", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const ids: string[] = [];
+  const createDevice = async (
+    hostname: string,
+    deviceType: string,
+    parentDeviceId?: string,
+  ) => {
+    const response = await request.post("/api/devices", {
+      headers,
+      data: { labId: "lab_home", hostname, deviceType, parentDeviceId,
+        placement: parentDeviceId ? "virtual" : undefined },
+    });
+    expect(response.status(), await response.text()).toBe(201);
+    const { id } = await response.json() as { id: string };
+    ids.push(id);
+    return id;
+  };
+
+  try {
+    const host = await createDevice("stack-fixture-host", "server");
+    const otherHost = await createDevice("stack-fixture-host-two", "server");
+    const web = await createDevice("shop-web-1", "container", host);
+    const db = await createDevice("shop-db-1", "container", host);
+    const worker = await createDevice("shop-worker-1", "container", host);
+    const proxy = await createDevice("shop-proxy-1", "container", host);
+    const cache = await createDevice("shop-cache-1", "container", otherHost);
+    await createDevice("fixture-standalone", "container", host);
+    await page.route("**/api/imports/docker/stacks?labId=lab_home", route => route.fulfill({
+      json: [
+        { deviceId: web, sourceId: "docker-a", sourceName: "Engine A", kind: "compose", name: "shop" },
+        { deviceId: db, sourceId: "docker-a", sourceName: "Engine A", kind: "compose", name: "shop" },
+        { deviceId: worker, sourceId: "docker-b", sourceName: "Engine B", kind: "compose", name: "shop" },
+        { deviceId: proxy, sourceId: "docker-a", sourceName: "Engine A", kind: "swarm", name: "shop" },
+        { deviceId: cache, sourceId: "docker-a", sourceName: "Engine A", kind: "compose", name: "shop" },
+      ],
+    }));
+
+    await page.goto("/compute");
+    const stack = page.getByRole("region", { name: "shop", exact: true });
+    await expect(stack).toHaveCount(4);
+    const project = stack.filter({ has: page.getByRole("link", { name: "shop-web-1" }) });
+    await expect(project.getByRole("link", { name: "shop-db-1" })).toBeVisible();
+    await expect(project.getByRole("link")).toHaveCount(2);
+    await expect(stack.filter({ hasText: "Docker Compose · Engine B" }).getByRole("link", { name: "shop-worker-1" })).toBeVisible();
+    await expect(stack.filter({ hasText: "Docker Swarm · Engine A" }).getByRole("link", { name: "shop-proxy-1" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "fixture-standalone" })).toBeVisible();
+    await expect(stack.getByRole("link", { name: "fixture-standalone" })).toHaveCount(0);
+
+    await page.goto(`/devices/${host}?tab=compute`);
+    const panel = page.getByTestId("device-compute-panel");
+    await expect(panel.getByRole("region", { name: "shop", exact: true })).toHaveCount(3);
+    await expect(panel.getByRole("link", { name: "shop-web-1" })).toHaveAttribute("href", `/devices/${web}`);
+    await expect(panel.getByRole("link", { name: "shop-cache-1" })).toHaveCount(0);
+    await expect(panel.getByRole("link", { name: "fixture-standalone" })).toBeVisible();
+  } finally {
+    for (const id of ids.reverse()) await request.delete(`/api/devices/${id}`, { headers });
+  }
+});
+
 test("template naming makes built-in duplication and custom rename discoverable", async ({
   page,
   request,
