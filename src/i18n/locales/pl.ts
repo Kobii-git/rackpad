@@ -1921,6 +1921,8 @@ export const pl = {
   "Lab name": "Nazwa laboratorium",
   "left half": "lewa połowa",
   "linked IP range": "połączony zakres adresów IP",
+  "Review SNMP port bindings": "Sprawdź powiązania portów SNMP",
+  "Apply changes to this interface and all monitors listed below.": "Zastosuj zmiany do tego interfejsu i wszystkich monitorów wymienionych poniżej.",
   "Linked port": "Połączony port",
   "loose": "luźne",
   "Loose / room": "Luźno / pokój",

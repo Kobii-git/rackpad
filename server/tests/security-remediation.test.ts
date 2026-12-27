@@ -181,6 +181,66 @@ test('canonical HTTPS callback sets a Secure cookie despite an untrusted HTTP pe
   assert.equal(new URL(String(response.headers.location)).searchParams.get('redirect_uri'), 'https://rackpad.example/api/auth/oidc/callback')
 })
 
+test('reviewing legacy Omada bindings repairs monitors and discovery without moving other interfaces', async () => {
+  const { matchPortsForInterfaces } = await import('../lib/snmp-match.js')
+  const deviceId = (await createDevice()).id
+  const addPort = async (deviceId: string, name: string) => {
+    const result = await app.inject({ method: 'POST', url: '/api/ports', headers: admin(), payload: { deviceId, name, kind: 'rj45' } })
+    assert.equal(result.statusCode, 201, result.body)
+    return result.json().id as string
+  }
+  const interfaces = Array.from({ length: 28 }, (_, i) => ({
+    ifIndex: 49153 + i,
+    descr: `${i < 24 ? 'two' : 'ten'}-gigabitEthernet 1/0/${i + 1}`,
+    operStatusOid: `1.3.6.1.2.1.2.2.1.8.${49153 + i}`,
+  }))
+  const ports: string[] = []
+  const monitors: string[] = []
+  for (const entry of interfaces) {
+    ports.push(await addPort(deviceId, `Port ${ports.length + 1}`))
+    const response = await app.inject({ method: 'POST', url: '/api/device-monitors', headers: admin(), payload: {
+      deviceId, name: entry.descr, type: 'snmp', target: '10.0.0.50', enabled: false,
+      portId: ports[0], snmpIfIndex: entry.ifIndex, snmpOid: entry.operStatusOid,
+    } })
+    assert.equal(response.statusCode, 200, response.body)
+    monitors.push(response.json().id)
+  }
+  db.prepare('UPDATE ports SET snmpIfIndex = 49180 WHERE id = ?').run(ports[0])
+  db.prepare('UPDATE deviceMonitors SET lastCheckAt = CURRENT_TIMESTAMP, observedLinkSpeedMbps = 1000 WHERE deviceId = ?').run(deviceId)
+  const current = () => db.prepare('SELECT id, name, snmpIfIndex FROM ports WHERE deviceId = ?').all(deviceId) as
+    Array<{ id: string; name: string; snmpIfIndex: number | null }>
+  const readMonitor = (i: number) => db.prepare('SELECT portId, observedLinkSpeedMbps FROM deviceMonitors WHERE id = ?').get(monitors[i])
+  const change = (i: number, portId: string | null, overrides = {}, headers = admin()) => app.inject({
+    method: 'POST', url: '/api/device-monitors/snmp/port-binding', headers,
+    payload: { deviceId, ifIndex: interfaces[i]!.ifIndex, portId, expectedPortIds: i === 27 ? [ports[0]] : [],
+      expectedMonitorPorts: { [monitors[i]!]: ports[0] }, ...overrides },
+  })
+  assert.equal(matchPortsForInterfaces(current(), interfaces).get(49180), ports[0])
+  const otherLab = await app.inject({ method: 'POST', url: '/api/labs', headers: admin(), payload: { name: 'Private' } })
+  assert.equal(otherLab.statusCode, 201)
+  assert.equal((await app.inject({ method: 'POST', url: '/api/device-monitors/snmp/port-binding', payload: { deviceId } })).statusCode, 401)
+  assert.equal((await change(27, ports[27]!, {}, await createViewer(otherLab.json().id))).statusCode, 403)
+  assert.equal((await change(27, ports[27]!, {}, await createViewer())).statusCode, 403)
+  assert.equal((await change(27, await addPort((await createDevice()).id, 'Other'))).statusCode, 400)
+  assert.equal((await change(0, ports[0]!)).statusCode, 409)
+  assert.equal((await change(27, ports[27]!, { expectedMonitorPorts: {} })).statusCode, 409)
+  assert.deepEqual(readMonitor(27), { portId: ports[0], observedLinkSpeedMbps: 1000 })
+  assert.equal((await change(27, ports[27]!)).statusCode, 204)
+  assert.equal((await change(27, null)).statusCode, 409)
+  assert.deepEqual(readMonitor(27), { portId: ports[27], observedLinkSpeedMbps: null })
+  assert.deepEqual(readMonitor(0), { portId: ports[0], observedLinkSpeedMbps: 1000 })
+  const matches = matchPortsForInterfaces(current(), interfaces)
+  for (const [i, entry] of interfaces.entries()) {
+    assert.equal(matches.get(entry.ifIndex), ports[i])
+    if (i < 27) assert.equal((await change(i, ports[i]!)).statusCode, 204)
+    assert.deepEqual(readMonitor(i), { portId: ports[i], observedLinkSpeedMbps: null })
+  }
+  assert.equal((await change(0, null, { expectedPortIds: [ports[0]] })).statusCode, 204)
+  assert.deepEqual(readMonitor(0), { portId: null, observedLinkSpeedMbps: null })
+  assert.equal(current().find(port => port.id === ports[0])!.snmpIfIndex, null)
+  assert.equal(current().find(port => port.id === ports[27])!.snmpIfIndex, 49180)
+})
+
 test('SNMP communities are encrypted, redacted, and write-only across partial updates', async () => {
   const device = await createDevice()
   const response = await app.inject({ method: 'POST', url: '/api/device-monitors', headers: admin(), payload: { deviceId: device.id, type: 'snmp', target: '10.0.0.50', snmpOid: '1.3.6.1.2.1.2.2.1.8.1', snmpCommunity: 'synthetic-community', enabled: false } })

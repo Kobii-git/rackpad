@@ -1921,6 +1921,8 @@ export const nl = {
   "Lab name": "Naam laboratorium",
   "left half": "linker helft",
   "linked IP range": "gekoppeld IP-bereik",
+  "Review SNMP port bindings": "SNMP-poortkoppelingen controleren",
+  "Apply changes to this interface and all monitors listed below.": "Pas de wijzigingen toe op deze interface en alle onderstaande monitors.",
   "Linked port": "Gekoppelde poort",
   "loose": "los",
   "Loose / room": "Los / kamer",

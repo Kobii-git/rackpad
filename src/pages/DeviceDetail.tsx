@@ -36,6 +36,7 @@ import { DeviceComputePanel } from "@/components/compute/DeviceComputePanel";
 import { DevicePhysicalLayoutPanel } from "@/components/rack/DevicePhysicalLayoutPanel";
 import { SnmpCredentialsPanel } from "@/components/shared/SnmpCredentialsPanel";
 import { SnmpSyncPanel } from "@/components/shared/SnmpSyncPanel";
+import { SnmpPortBindings } from "@/components/shared/SnmpPortBindings";
 import { api } from "@/lib/api";
 import { buildObservedPortSpeeds, buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
 import { selectComputeInventory } from "@/lib/compute";
@@ -2423,6 +2424,11 @@ export default function DeviceDetail() {
                       );
                     }}
                   />
+                )}
+
+                {canManageMonitoring && device?.labId && (
+                  <SnmpPortBindings key={device.id} deviceId={device.id} ports={devicePorts}
+                    monitors={deviceMonitorList} onApplied={async () => { await loadAll(true); }} />
                 )}
 
                 {canManageMonitoring && device?.labId && (

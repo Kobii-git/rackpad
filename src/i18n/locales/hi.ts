@@ -1921,6 +1921,8 @@ export const hi = {
   "Lab name": "लैब का नाम",
   "left half": "आधा बायां",
   "linked IP range": "लिंक की गई आईपी रेंज",
+  "Review SNMP port bindings": "SNMP पोर्ट मैपिंग की समीक्षा करें",
+  "Apply changes to this interface and all monitors listed below.": "इस इंटरफ़ेस और नीचे दिए गए सभी मॉनिटर पर बदलाव लागू करें।",
   "Linked port": "लिंक्ड पोर्ट",
   "loose": "ढीला",
   "Loose / room": "ढीला/कमरा",

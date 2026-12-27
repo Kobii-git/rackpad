@@ -132,6 +132,23 @@ test("both rows show SNMP markers and monitor actions stay inside the form", asy
     const lastTargetBox = (await targets.last().boundingBox())!;
     expect(editorBox.y + editorBox.height).toBeLessThan(lastTargetBox.y + lastTargetBox.height);
 
+    const bindings = page.locator("details").filter({ hasText: "Review SNMP port bindings" });
+    await bindings.locator("summary").click();
+    await bindings.getByLabel("ifIndex").selectOption("2");
+    await expect(bindings).toContainText("Fixture target 2 → Fixture jack 2");
+    await bindings.getByLabel("Select a port").selectOption({ label: "Fixture jack 3" });
+    await bindings.getByRole("button", { name: "Apply changes" }).click();
+    await expect(bindings).toContainText("Ports · Fixture jack 3");
+    await expect(bindings).toContainText("Fixture target 2 → Fixture jack 3");
+    await page.reload();
+    await bindings.locator("summary").click();
+    await bindings.getByLabel("ifIndex").selectOption("2");
+    await expect(bindings).toContainText("Fixture target 2 → Fixture jack 3");
+    await bindings.getByLabel("Select a port").selectOption({ label: "None" });
+    await bindings.getByRole("button", { name: "Apply changes" }).click();
+    await expect(bindings).toContainText("Fixture target 2 → None");
+    await expect(bindings).toContainText("Ports · None");
+    await targets.first().click();
     await page.setViewportSize({ width: 390, height: 844 });
     const save = editor.getByRole("button", { name: "Save target", exact: true });
     await save.scrollIntoViewIfNeeded();

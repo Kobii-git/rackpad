@@ -1921,6 +1921,8 @@ export const ja = {
   "Lab name": "研究室名",
   "left half": "左半分",
   "linked IP range": "リンクされた IP 範囲",
+  "Review SNMP port bindings": "SNMP ポートの割り当てを確認",
+  "Apply changes to this interface and all monitors listed below.": "このインターフェースと以下のすべてのモニターに変更を適用します。",
   "Linked port": "リンクポート",
   "loose": "ゆるい",
   "Loose / room": "ゆったり/ゆとり",

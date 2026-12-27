@@ -1921,6 +1921,8 @@ export const he = {
   "Lab name": "שם המעבדה",
   "left half": "חצי שמאל",
   "linked IP range": "טווח IP מקושר",
+  "Review SNMP port bindings": "בדיקת שיוכי יציאות SNMP",
+  "Apply changes to this interface and all monitors listed below.": "יש להחיל את השינויים על הממשק הזה ועל כל המנטרים המפורטים להלן.",
   "Linked port": "יציאה מקושרת",
   "loose": "משוחרר",
   "Loose / room": "רופף / חדר",

@@ -1921,6 +1921,8 @@ export const bn = {
   "Lab name": "ল্যাবের নাম",
   "left half": "বাম অর্ধেক",
   "linked IP range": "সংযুক্ত আইপি পরিসীমা",
+  "Review SNMP port bindings": "SNMP পোর্ট সংযোগ পর্যালোচনা করুন",
+  "Apply changes to this interface and all monitors listed below.": "এই ইন্টারফেস এবং নিচের তালিকার সব মনিটরে পরিবর্তন প্রয়োগ করুন।",
   "Linked port": "সংযুক্ত পোর্ট",
   "loose": "আলগা",
   "Loose / room": "ঢিলা/ঘর",

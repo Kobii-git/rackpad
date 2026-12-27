@@ -1921,6 +1921,8 @@ export const vi = {
   "Lab name": "Tên phòng thí nghiệm",
   "left half": "nửa bên trái",
   "linked IP range": "dải IP được liên kết",
+  "Review SNMP port bindings": "Xem lại liên kết cổng SNMP",
+  "Apply changes to this interface and all monitors listed below.": "Áp dụng thay đổi cho giao diện này và tất cả trình giám sát bên dưới.",
   "Linked port": "Cổng được liên kết",
   "loose": "lỏng lẻo",
   "Loose / room": "Lỏng/phòng",

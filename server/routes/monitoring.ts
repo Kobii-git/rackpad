@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util'
 import { probeObservations } from "../lib/monitor-observations.js";
 import { externalSourceIdentity, resetExternalMonitorResults } from "../lib/integrations/external-health.js";
 import { writeAuditLogEntry } from '../lib/audit-log.js';
@@ -15,7 +16,7 @@ import {
 import { createId } from '../lib/ids.js'
 import { listMonitors, MONITOR_TYPES, parseMonitor, reconcileDeviceMonitorRollup, runDeviceChecks, runMonitorCheck, SNMP_MATCH_MODES, SNMP_VERSIONS } from '../lib/monitoring.js'
 import { discoverIfMibInterfaces, interfaceMonitorName } from '../lib/snmp-if-mib.js'
-import { isValidSnmpRegex, matchPortsForInterfaces } from '../lib/snmp-match.js'
+import { IF_OPER_STATUS_OID_PREFIX, isValidSnmpRegex, matchPortsForInterfaces } from '../lib/snmp-match.js'
 import { resolveSnmpSessionForTarget, loadMonitorCommunity } from '../lib/snmp-session.js'
 import {
   buildSnmpSessionFromCredential,
@@ -50,6 +51,56 @@ function getMonitorLabRow(monitorId: string) {
 }
 
 export const monitoringRoutes: FastifyPluginAsync = async (app) => {
+  app.post('/snmp/port-binding', async (req, reply) => {
+    if (!requireAuth(req, reply)) return
+    const body = asObject(req.body)
+    const deviceId = requiredString(body, 'deviceId')
+    if (!assertLabWriteFromRow(req, reply, getDeviceLabRow(deviceId))) return
+    const ifIndex = optionalInteger(body, 'ifIndex', { min: 1, max: 0x7fffffff })
+    if (!ifIndex) throw new ValidationError('An interface index is required.')
+    const portId = body.portId === null ? null : requiredString(body, 'portId')
+    const oid = `${IF_OPER_STATUS_OID_PREFIX}.${ifIndex}`
+    const actor = req.authUser!.username
+
+    const changed = db.transaction(() => {
+      // Early imports could link several monitors to one port, but only the
+      // last ifIndex was stored on that port. Review both sides independently.
+      const ports = db.prepare('SELECT id FROM ports WHERE deviceId = ? AND snmpIfIndex = ?')
+        .all(deviceId, ifIndex) as Array<{ id: string }>
+      const monitors = db.prepare(`
+        SELECT id, portId FROM deviceMonitors
+        WHERE deviceId = ? AND type = 'snmp' AND snmpIfIndex = ? AND snmpOid IN (?, ?)
+      `).all(deviceId, ifIndex, oid, `.${oid}`) as Array<{ id: string; portId: string | null }>
+      const previous = ports.map(port => port.id).sort()
+      const links = Object.fromEntries(monitors.map(monitor => [monitor.id, monitor.portId]))
+      if ((!ports.length && !monitors.length) ||
+          !isDeepStrictEqual(previous, body.expectedPortIds) ||
+          !isDeepStrictEqual(links, body.expectedMonitorPorts)) {
+        throw new ValidationError('SNMP bindings changed. Reload and review the interface again.', 409)
+      }
+
+      if (portId) {
+        const port = db.prepare('SELECT snmpIfIndex FROM ports WHERE deviceId = ? AND id = ?')
+          .get(deviceId, portId) as { snmpIfIndex: number | null } | undefined
+        if (!port) throw new ValidationError('Select a port on this device.')
+        if (port.snmpIfIndex != null && port.snmpIfIndex !== ifIndex) {
+          throw new ValidationError('Review and remove the other interface binding first.', 409)
+        }
+      }
+      db.prepare('UPDATE ports SET snmpIfIndex = NULL WHERE deviceId = ? AND snmpIfIndex = ?')
+        .run(deviceId, ifIndex)
+      if (portId) db.prepare('UPDATE ports SET snmpIfIndex = ? WHERE id = ? AND deviceId = ?')
+        .run(ifIndex, portId, deviceId)
+      const move = db.prepare('UPDATE deviceMonitors SET portId = ?, observedLinkSpeedMbps = NULL WHERE id = ? AND deviceId = ?')
+      for (const monitor of monitors) move.run(portId, monitor.id, deviceId)
+      writeMonitorAudit(actor, 'monitor.snmp.bind', deviceId,
+        `Updated ifIndex ${ifIndex} from ${previous.join(', ') || 'unbound'} to ${portId ?? 'unbound'} and updated ${monitors.length} monitor(s).`)
+      return monitors
+    })()
+    for (const monitor of changed) probeObservations.delete(monitor.id)
+    return reply.status(204).send()
+  })
+
   app.post('/snmp/discover-interfaces', async (req, reply) => {
     if (!requireAuth(req, reply)) return
 
