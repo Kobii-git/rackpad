@@ -12,8 +12,16 @@ const client = z.strictObject({
   ssid: label, apMac: mac, vlanNumber: z.int().min(1).max(4094).nullable(),
   band: z.enum(["2.4 GHz", "5 GHz", "6 GHz"]).nullable(), channel, lastSeen: label.nullable(),
 });
+// Keep collection within the shared preview/apply limits. A truncated
+// network must never look like a complete, successful observation.
+export const GWN_LIMITS = { aps: 500, ssids: 200, clients: 5000 } as const;
+export class GwnInventoryLimitError extends Error {
+  constructor() {
+    super("Select fewer GWN networks. A collection supports up to 500 APs, 200 SSIDs and 5,000 clients.");
+  }
+}
 export const gwnWireless = z.strictObject({
-  clients: z.array(client).max(5000), radios: z.array(radio).max(1000),
+  clients: z.array(client).max(GWN_LIMITS.clients), radios: z.array(radio).max(GWN_LIMITS.aps),
 });
 export type GwnWireless = z.infer<typeof gwnWireless>;
 
@@ -36,6 +44,8 @@ export const GWN_SCHEMA = `
 
 export function validGwnWireless(database: Database.Database) {
   try {
+    if (!database.prepare(`SELECT 1 FROM sqlite_schema WHERE type='trigger'
+      AND name='gwn_source_change' AND tbl_name='integrationConnections'`).get()) return false;
     const rows = database.prepare(`SELECT w.observedAt, w.snapshot, c.provider, c.enabled, c.syncWifi
       FROM gwnWireless w LEFT JOIN integrationConnections c ON c.id=w.connectionId`).iterate();
     for (const row of rows as Iterable<Record<string,unknown>>) {

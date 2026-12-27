@@ -319,7 +319,11 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
     };
     const assertCurrent = () => { if (!current()) throw new ValidationError("The connection or access changed. Retry the request.",409,"EXTERNAL_REQUEST_OBSOLETE"); };
     try {
-      const result = await client.test(secrets, {isCurrent:current});
+      // An upstream network may have disappeared since the last save.
+      // Discovery can list replacements. Inventory and schedules must
+      // continue to require every network in the saved selection.
+      const probe = secrets.provider === "gwn" ? { ...secrets, siteRef: null, scopeRefs: [] } : secrets;
+      const result = await client.test(probe, {isCurrent:current});
       assertCurrent();
       const scopes = client.listScopes ? await client.listScopes(secrets) : [];
       assertCurrent();

@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requestPinnedUrlWithBody } from "../../net-guard.js";
 import { normalizeIntegrationBaseUrl } from "../connection-endpoint.js";
 import { canonicalMacAddress } from "../device-sync.js";
-import { gwnWireless, type GwnWireless } from "../gwn-model.js";
+import { GWN_LIMITS, GwnInventoryLimitError, gwnWireless, type GwnWireless } from "../gwn-model.js";
 import { connectionScopeRefs, type IntegrationClient, type IntegrationInventory,
   type IntegrationScope, type IntegrationImportableDevice, type IntegrationWifiSsid } from "../inventory.js";
 import type { IntegrationConnectionSecrets } from "../types.js";
@@ -119,6 +119,7 @@ async function inventory(connection: IntegrationConnectionSecrets): Promise<Inte
     const network = scope.label;
     const names = new Map<string, string>();
     for (const row of await list("ap", scope)) {
+      if (importableDevices.length >= GWN_LIMITS.aps) throw new GwnInventoryLimitError();
       const apMac = mac(row.mac) ?? incomplete();
       if (seen.has(apMac)) incomplete();
       seen.add(apMac);
@@ -132,6 +133,7 @@ async function inventory(connection: IntegrationConnectionSecrets): Promise<Inte
     }
     for (const row of await list("ssid", scope)) {
       const id = String(positive(row.id, Number.MAX_SAFE_INTEGER) ?? incomplete());
+      if (ssids.length >= GWN_LIMITS.ssids) throw new GwnInventoryLimitError();
       const name = label(row.ssidName) ?? incomplete();
       if (names.has(id)) incomplete();
       names.set(id, name);
@@ -153,6 +155,7 @@ async function inventory(connection: IntegrationConnectionSecrets): Promise<Inte
       }
       const key = client + "/" + apMac + "/" + ssid;
       if (clients.has(key)) continue;
+      if (wireless.clients.length >= GWN_LIMITS.clients) throw new GwnInventoryLimitError();
       clients.add(key);
       const vlanNumber = vlan(row.vlanId);
       if (vlanNumber) vlans.add(vlanNumber);
@@ -176,10 +179,12 @@ async function inventory(connection: IntegrationConnectionSecrets): Promise<Inte
 
 async function collect<T>(read: () => Promise<T>) {
   try { return await read(); }
-  catch {
-    // Request URLs, validation errors and response text can contain credentials.
-    throw new Error("GWN collection failed. Check the HTTPS origin, credentials, selected networks and inventory limits.");
+  catch (error) {
+    if (error instanceof GwnInventoryLimitError) throw error;
+    // Discard the original error. URLs, validation errors and response text
+    // can contain credentials and must not be attached as a cause.
   }
+  throw new Error("GWN collection failed. Check the HTTPS origin, credentials, selected networks and inventory limits.");
 }
 
 export const gwnIntegrationClient: IntegrationClient = {

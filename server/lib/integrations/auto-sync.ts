@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
 import { db } from "../../db.js";
+import { GwnInventoryLimitError } from "./gwn-model.js";
 import { storeGwnWireless } from "./gwn-wireless.js";
 import { getIntegrationClient } from "./index.js";
 import { writeAuditLogEntry } from "../audit-log.js";
@@ -287,7 +288,9 @@ async function runIntegrationSyncScheduleUnlocked(
       const backoffMs = Math.min(BACKOFF_BASE_MS * 2 ** (failureCount - 1), BACKOFF_CAP_MS);
       const pausedUntil = new Date(Date.now() + backoffMs).toISOString();
       // Keep provider response text out of durable run history.
-      const reason = gwn ? "GWN sync failed. Check the connection and its permissions." : proxmox
+      const reason = gwn
+        ? (error instanceof GwnInventoryLimitError ? error.message : "GWN sync failed. Check the connection and its permissions.")
+        : proxmox
         ? (applying
           ? "Proxmox inventory could not be applied. The run was rolled back."
           : "Proxmox inventory could not be collected. Check the connection and its permissions.")

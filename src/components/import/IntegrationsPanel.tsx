@@ -669,6 +669,10 @@ export function IntegrationsPanel() {
           product: `${response.result.product}${version}`,
         }),
       );
+      if (form.provider === "gwn") {
+        const available = new Set(response.scopes.map(scope => scope.id));
+        setForm(previous => ({ ...previous, scopeRefs: previous.scopeRefs.filter(id => available.has(id)) }));
+      }
       setDiscoveredScopes(response.scopes);
     } catch (err) {
       setDiscoveredScopes(null);
@@ -694,6 +698,7 @@ export function IntegrationsPanel() {
           ...(form.authSecret.trim()
             ? { authSecret: form.authSecret.trim() }
             : {}),
+          ...(form.provider === "gwn" ? { siteRef: null } : {}),
           scopeRefs: form.scopeRefs,
           verifyTls: form.verifyTls,
           syncVlans: form.syncVlans,
@@ -1550,6 +1555,8 @@ export function IntegrationsPanel() {
                       !form.name.trim() ||
                       invalidGwn ||
                       (isGwn && discovering) ||
+                      (isGwn && !!editedConnection && !!discoveredScopes && !form.scopeRefs.length &&
+                        connectionScopes(editedConnection).some(id => !discoveredScopes.some(scope => scope.id === id))) ||
                       !form.baseUrl.trim() ||
                       (!editingId && !form.authSecret.trim() && form.authKind !== "anonymous")
                     }
@@ -1603,6 +1610,8 @@ export function IntegrationsPanel() {
               const summaryVersion = connection.lastSummary?.version;
               const connectionSchedules =
                 schedulesByConnection[connection.id] ?? [];
+              const lastRun = connectionSchedules.map(schedule => schedule.lastRunAt)
+                .filter((value): value is string => !!value).sort().at(-1);
               const newDraft = newScheduleFor[connection.id];
               const syncOpen = syncOpenFor[connection.id] === true;
               return (
@@ -1728,8 +1737,8 @@ export function IntegrationsPanel() {
                     <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
                       <span>{t("Last checked")} · {connection.lastCheckedAt
                         ? new Date(connection.lastCheckedAt).toLocaleString() : t("Never")}</span>
-                      {connection.lastAutoSyncAt && (
-                        <span>{t("Auto-sync")} · {t("Last run")} · {new Date(connection.lastAutoSyncAt).toLocaleString()}</span>
+                      {lastRun && (
+                        <span>{t("Auto-sync")} · {t("Last run")} · {new Date(lastRun).toLocaleString()}</span>
                       )}
                       {connection.enabled && connection.syncWifi && (
                         <Link className="underline" to={"/wifi?gwn=" + encodeURIComponent(connection.id)}>

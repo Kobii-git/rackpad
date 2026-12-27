@@ -130,6 +130,8 @@ proxy under your control.
 1. Test and discover networks. Choose up to 25 networks. Leaving the list
    empty uses the first network returned. The connection test identifies
    the controller host, the first selected network and AP firmware when available.
+   If a network disappears, use **Test & discover** to select a replacement.
+   Saved schedules and previews stop until every saved selection is available.
 2. Preview VLAN IDs reported for SSIDs and clients, AP inventory and SSIDs.
    Review and apply inventory changes or configure an opt-in merge schedule.
    GWN reports numbers only, so existing VLAN names are preserved in both
@@ -144,8 +146,10 @@ proxy under your control.
 The [GWN API](https://doc.grandstream.dev/GWN-API/EN/) calls are limited to
 OAuth and the v1.0.0 network, AP, SSID and client list operations. A run
 allows 30 seconds, 100 requests and 16 MiB in total, with at most 2 MiB per
-response and 50 pages per list. The snapshot holds up to 5,000 clients and
-1,000 APs. The list operations do not supply authoritative gateway interfaces,
+response and 50 pages per list. Select networks with at most 5,000 clients,
+500 APs and 200 SSIDs in total. Larger inventories fail before applying
+changes and keep the previous snapshot. The list operations do not supply
+authoritative gateway interfaces,
 lease expiry or static reservations. Use the separate DHCP observation
 [API](MACHINE_API.md) or [JSON import](NETWORKS_IPAM.md#import-dhcp-and-dns-observations)
 for those lease and reservation records.
