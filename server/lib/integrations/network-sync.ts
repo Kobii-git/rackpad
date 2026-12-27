@@ -31,7 +31,9 @@ export function buildIntegrationNetworkPreview(input: {
     deviceId: input.connection.id,
     labId: input.connection.labId,
     target: input.connection.baseUrl,
-    policy: input.policy,
+    // GWN reports VLAN numbers only. Never overwrite an operator's name
+    // with the generated "VLAN n" label, even under update-aware sync.
+    policy: input.connection.provider === "gwn" ? "merge" : input.policy,
     collection: filtered,
   });
 

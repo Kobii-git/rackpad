@@ -1234,3 +1234,104 @@ test("logical canvas keeps owner positions across refreshes and leaves rack layo
     for (const id of ids.reverse()) await request.delete("/api/devices/" + id, { headers });
   }
 });
+
+test("Grandstream GWN selects networks and shows read-only clients and radios", async ({ page, request }) => {
+  await authenticate(page, request);
+  let saved: Record<string, unknown> | undefined;
+  await page.route("**/api/integrations/discover-scopes", route => route.fulfill({
+    json: {
+      result: { product: "Grandstream GWN", version: "fixture" },
+      scopeKind: "sites",
+      scopes: [{ id: "10", label: "Office" }, { id: "12", label: "Workshop" }],
+    },
+  }));
+  await page.route("**/api/integrations/connections?*", route => route.fulfill({
+    json: saved ? [{
+      ...saved, id: "gwn-fixture", name: "GWN fixture", baseUrl: "https://controller.example.test",
+      hasSecret: true, authId: "fixture", enabled: true, lastStatus: "ok", lastCheckedAt: new Date().toISOString(),
+    }] : [],
+  }));
+  await page.route("**/api/integrations/connections", route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const { provider, labId, authKind, verifyTls, syncVlans, syncAccessPoints, syncWifi, syncDhcp, scopeRefs } =
+      route.request().postDataJSON();
+    saved = { provider, labId, authKind, verifyTls, syncVlans, syncAccessPoints, syncWifi, syncDhcp, scopeRefs };
+    return route.fulfill({ status: 201, json: { id: "gwn-fixture" } });
+  });
+  await page.goto("/imports");
+  await page.getByRole("tab", { name: "Integrations", exact: true }).click();
+  await page.getByRole("button", { name: /Add Grandstream GWN/ }).click();
+  const url = page.getByLabel("Controller URL", { exact: true });
+  await expect(url).toHaveValue("https://www.gwn.cloud");
+  const tls = page.getByLabel("Verify TLS certificate");
+  await expect(tls).toBeChecked();
+  await expect(tls).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: /DHCP/ })).toHaveCount(0);
+  for (const name of ["Network VLANs", "Access points", "SSIDs"]) {
+    await expect(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
+  }
+  await page.getByPlaceholder("Core controller").fill("GWN fixture");
+  await page.getByLabel("Client ID", { exact: true }).fill("fixture");
+  await page.getByLabel("Client secret", { exact: true }).fill("synthetic-fixture");
+  await url.fill("http://controller.example.test");
+  const discover = page.getByRole("button", { name: "Test & discover" });
+  const add = page.getByRole("button", { name: "Add connection", exact: true });
+  await expect(discover).toBeDisabled();
+  await expect(add).toBeDisabled();
+  await url.fill("https://controller.example.test");
+  await discover.click();
+  await expect(page.getByText("Connected to Grandstream GWN fixture.")).toBeVisible();
+  await page.getByRole("button", { name: "First network" }).click();
+  await page.getByRole("checkbox", { name: "Workshop" }).check();
+  await page.keyboard.press("Escape");
+  await add.click();
+  await expect(page.getByText("Integration connection saved.")).toBeVisible();
+  expect(saved).toEqual({
+    provider: "gwn", labId: "lab_home", authKind: "client-credentials", verifyTls: true,
+    syncVlans: true, syncAccessPoints: true, syncWifi: true, syncDhcp: false, scopeRefs: ["12"],
+  });
+
+  const network = "Workshop";
+  const apMac = "02:00:00:00:00:01";
+  const observedAt = new Date().toISOString();
+  let cleared = false;
+  await page.route(/\/api\/integrations\/gwn\/wireless\?labId=lab_home$/, route => {
+    if (route.request().method() !== "GET") return route.abort();
+    return route.fulfill({ json: { snapshots: cleared ? [] : [{
+      connectionId: "gwn-fixture", name: "GWN fixture", observedAt,
+      clients: [{
+        network, apMac, mac: "02:00:00:00:00:02", hostname: "workshop-laptop",
+        ipAddress: "192.0.2.27", ipv6: "2001:db8::27", ssid: "Lab devices", vlanNumber: 212,
+        band: "5 GHz", channel: 44, lastSeen: observedAt,
+      }],
+      radios: [{ network, apMac, name: "Workshop AP", channel: 11, channel5g: 44 }],
+    }, {
+      connectionId: "empty", name: "Office fixture", observedAt, clients: [], radios: [],
+    }] } });
+  });
+  const link = page.getByRole("link", { name: "WiFi · Observations" });
+  await expect(link).toHaveAttribute("href", "/wifi?gwn=gwn-fixture");
+  await link.click();
+  const panel = page.getByTestId("gwn-wireless");
+  const client = panel.getByRole("row").filter({ hasText: "workshop-laptop" });
+  for (const value of ["Lab devices", "192.0.2.27", "2001:db8::27", "212", "Workshop AP", "5 GHz", "44"]) {
+    await expect(client).toContainText(value);
+  }
+  await expect(panel.locator("time")).toHaveAttribute("datetime", observedAt);
+  await panel.getByRole("searchbox").fill("not-here");
+  await expect(panel.getByText("No results")).toBeVisible();
+  await panel.getByRole("searchbox").clear();
+  await panel.getByRole("tab", { name: /Radios/ }).click();
+  const radio = panel.getByRole("row").filter({ hasText: "Workshop AP" });
+  await expect(radio).toContainText(apMac);
+  await expect(radio.getByText("11", { exact: true })).toBeVisible();
+  await expect(radio.getByText("44", { exact: true })).toBeVisible();
+  await panel.getByLabel("Connection", { exact: true }).selectOption("empty");
+  await expect(page).toHaveURL(/\/wifi\?gwn=empty$/);
+  await expect(panel.getByText("No results")).toBeVisible();
+  await expect(panel.getByText("Workshop AP")).toHaveCount(0);
+  cleared = true;
+  await panel.getByRole("button", { name: "Refresh" }).click();
+  await expect(panel.getByRole("status")).toHaveText("No results");
+  await expect(panel.getByRole("tab")).toHaveCount(0);
+});

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Link } from "react-router-dom";
 import {
   AlertTriangle,
   CalendarClock,
@@ -108,6 +109,7 @@ const BASE_URL_PLACEHOLDERS: Record<IntegrationProvider, string> = {
   proxmox: "https://pve.example.internal:8006",
   unifi: "https://unifi.example.internal",
   omada: "https://omada.example.internal:8043",
+  gwn: "https://www.gwn.cloud",
   opnsense: "https://firewall.example.internal",
   dockhand: "http://dockhand.example.internal:3000",
 };
@@ -152,6 +154,7 @@ const PROVIDER_DESCRIPTIONS: Record<IntegrationProvider, TranslationKey> = {
     "Pulls nodes, VMs, containers, bridges, and SDN networks, and imports the whole stack from the host down.",
   unifi:
     "Pulls switches, gateways, and APs plus networks, VLANs, and DHCP ranges per site.",
+  gwn: "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.",
   omada:
     "Pulls switches, gateways, and APs plus LAN networks, VLANs, and DHCP ranges per site.",
   opnsense:
@@ -236,6 +239,23 @@ const PULL_TOGGLES: Record<
       label: "Gateways",
       hint: "Imports gateways and routers as Rackpad devices, placed as loose gear. Existing devices are never modified.",
     },
+    aps: {
+      label: "Access points",
+      hint: "Imports access points as Rackpad devices and links them to the WiFi controller when SSIDs are pulled.",
+    },
+    wifi: {
+      label: "SSIDs",
+      hint: "Creates the WiFi controller, links AP devices to it, and imports SSIDs with their VLAN associations.",
+    },
+  },
+  gwn: {
+    vlans: { label: "Network VLANs", hint: "VLANs assigned to SSIDs." },
+    subnets: null,
+    dhcp: null,
+    hosts: null,
+    guests: null,
+    switches: null,
+    gateways: null,
     aps: {
       label: "Access points",
       hint: "Imports access points as Rackpad devices and links them to the WiFi controller when SSIDs are pulled.",
@@ -494,6 +514,7 @@ export function IntegrationsPanel() {
   const editedConnection = connections.find((connection) => connection.id === editingId);
   const showSavedSecretHint = editedConnection?.hasSecret &&
     form.baseUrl.trim() === editedConnection.baseUrl &&
+    (form.provider !== "gwn" || form.authId.trim() === editedConnection.authId) &&
     (!editedConnection.verifyTls || form.verifyTls) &&
     (editedConnection.options?.allowUnencrypted || !form.allowUnencrypted);
 
@@ -558,6 +579,15 @@ export function IntegrationsPanel() {
     setForm({
       ...EMPTY_FORM,
       provider,
+      ...(provider === "gwn" && {
+        baseUrl: BASE_URL_PLACEHOLDERS.gwn,
+        syncSubnets: false,
+        syncDhcp: false,
+        syncSwitches: false,
+        syncGateways: false,
+        syncHosts: false,
+        syncGuests: false,
+      }),
       authKind: info?.defaultAuthKind ?? EMPTY_FORM.authKind,
     });
     setEditingId("");
@@ -576,7 +606,7 @@ export function IntegrationsPanel() {
       authId: connection.authId ?? "",
       authSecret: "",
       scopeRefs: connectionScopes(connection),
-      verifyTls: connection.verifyTls,
+      verifyTls: connection.provider === "gwn" || connection.verifyTls,
       syncVlans: connection.syncVlans,
       syncSubnets: connection.syncSubnets,
       syncDhcp: connection.syncDhcp,
@@ -598,6 +628,20 @@ export function IntegrationsPanel() {
     setEditingId("");
     setDiscoveredScopes(null);
     setForm(EMPTY_FORM);
+  }
+
+  function updateControllerField(field: "baseUrl" | "authId" | "authSecret", value: string) {
+    if (form.provider === "gwn") {
+      setDiscoveredScopes(null);
+      resetMessages();
+    }
+    setForm(previous => ({
+      ...previous,
+      [field]: value,
+      // Network IDs are local to a controller account. Rotating only the
+      // secret can keep the explicitly chosen networks.
+      ...(previous.provider === "gwn" && field !== "authSecret" && { scopeRefs: [] }),
+    }));
   }
 
   async function handleDiscover() {
@@ -1176,6 +1220,11 @@ export function IntegrationsPanel() {
   const formProviderInfo = providerById[form.provider];
   const formPullToggles = PULL_TOGGLES[form.provider];
   const formScopeKind = formProviderInfo?.scopeKind ?? null;
+  const isGwn = form.provider === "gwn";
+  const invalidGwn = isGwn && (
+    !form.authId.trim() || !/^https:\/\/[^/?#@\s]+\/?$/i.test(form.baseUrl.trim()) ||
+    (!showSavedSecretHint && !form.authSecret.trim())
+  );
   const pullConnection = pull
     ? connections.find((entry) => entry.id === pull.connectionId)
     : undefined;
@@ -1328,13 +1377,8 @@ export function IntegrationsPanel() {
                     </span>
                     <Input
                       value={form.baseUrl}
-                      disabled={saving}
-                      onChange={(event) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          baseUrl: event.target.value,
-                        }))
-                      }
+                      disabled={saving || (isGwn && discovering)}
+                      onChange={event => updateControllerField("baseUrl", event.target.value)}
                       placeholder={BASE_URL_PLACEHOLDERS[form.provider]}
                     />
                   </label>
@@ -1369,13 +1413,8 @@ export function IntegrationsPanel() {
                       </span>
                       <Input
                         value={form.authId}
-                        disabled={saving}
-                        onChange={(event) =>
-                          setForm((prev) => ({
-                            ...prev,
-                            authId: event.target.value,
-                          }))
-                        }
+                        disabled={saving || (isGwn && discovering)}
+                        onChange={event => updateControllerField("authId", event.target.value)}
                       />
                     </label>
                   )}
@@ -1386,13 +1425,8 @@ export function IntegrationsPanel() {
                     <Input
                       type="password"
                       value={form.authSecret}
-                      disabled={saving}
-                      onChange={(event) =>
-                        setForm((prev) => ({
-                          ...prev,
-                          authSecret: event.target.value,
-                        }))
-                      }
+                      disabled={saving || (isGwn && discovering)}
+                      onChange={event => updateControllerField("authSecret", event.target.value)}
                       placeholder={
                         showSavedSecretHint
                           ? t("Leave blank to keep the stored secret")
@@ -1405,14 +1439,14 @@ export function IntegrationsPanel() {
                 {form.provider === "nut" && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={form.allowUnencrypted} disabled={saving} onChange={event=>setForm(previous=>({...previous,allowUnencrypted:event.target.checked}))} />{t("Allow unencrypted NUT transport")}</label>}
                 <label
                   className="flex items-center gap-2 text-xs text-[var(--text-secondary)]"
-                  title={t(
+                  title={isGwn ? t("HTTPS") : t(
                     "Turn off for controllers with self-signed certificates.",
                   )}
                 >
                   <input
                     type="checkbox"
                     checked={form.verifyTls}
-                    disabled={saving}
+                    disabled={saving || isGwn}
                     onChange={(event) =>
                       setForm((prev) => ({
                         ...prev,
@@ -1464,6 +1498,7 @@ export function IntegrationsPanel() {
                       disabled={
                         saving ||
                         discovering ||
+                        invalidGwn ||
                         !form.baseUrl.trim() ||
                         (!editingId && !form.authSecret.trim() && form.authKind !== "anonymous")
                       }
@@ -1490,9 +1525,9 @@ export function IntegrationsPanel() {
                           form.scopeRefs.length > 0
                             ? t("{count} of {kind} selected", {
                                 count: form.scopeRefs.length,
-                                kind: t(SCOPE_KIND_LABELS[formScopeKind]),
+                                kind: isGwn ? t("Networks") : t(SCOPE_KIND_LABELS[formScopeKind]),
                               })
-                            : t("{kind}: default selection", {
+                            : isGwn ? t("First network") : t("{kind}: default selection", {
                                 kind: t(SCOPE_KIND_LABELS[formScopeKind]),
                               }),
                         onChange: (scopeRefs) =>
@@ -1513,6 +1548,8 @@ export function IntegrationsPanel() {
                     disabled={
                       saving ||
                       !form.name.trim() ||
+                      invalidGwn ||
+                      (isGwn && discovering) ||
                       !form.baseUrl.trim() ||
                       (!editingId && !form.authSecret.trim() && form.authKind !== "anonymous")
                     }
@@ -1687,6 +1724,20 @@ export function IntegrationsPanel() {
                       </Button>
                     </div>
                   </div>
+                  {connection.provider === "gwn" && (
+                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
+                      <span>{t("Last checked")} · {connection.lastCheckedAt
+                        ? new Date(connection.lastCheckedAt).toLocaleString() : t("Never")}</span>
+                      {connection.lastAutoSyncAt && (
+                        <span>{t("Auto-sync")} · {t("Last run")} · {new Date(connection.lastAutoSyncAt).toLocaleString()}</span>
+                      )}
+                      {connection.enabled && connection.syncWifi && (
+                        <Link className="underline" to={"/wifi?gwn=" + encodeURIComponent(connection.id)}>
+                          {t("WiFi")} · {t("Observations")}
+                        </Link>
+                      )}
+                    </div>
+                  )}
                   {connection.lastStatus === "error" &&
                     connection.lastError && (
                       <div className="text-xs text-[var(--danger)]">

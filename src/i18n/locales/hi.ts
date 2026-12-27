@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const hi = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "VLAN, ऐक्सेस पॉइंट, SSID और वायरलेस क्लाइंट की जानकारी पढ़ता है। DHCP लीज़ अलग से आयात की जाती हैं।",
+  "VLANs assigned to SSIDs.": "SSID को असाइन किए गए VLAN।",
+  "First network": "पहला नेटवर्क",
   "Parity check": "समता जाँच",
   "Service tokens": "सेवा टोकन",
   "Webhooks": "वेबहुक",

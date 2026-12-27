@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const th = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "อ่านข้อมูล VLAN จุดเชื่อมต่อ SSID และไคลเอนต์ไร้สาย โดยนำเข้าข้อมูลการเช่า DHCP แยกต่างหาก",
+  "VLANs assigned to SSIDs.": "VLAN ที่กำหนดให้กับ SSID",
+  "First network": "เครือข่ายแรก",
   "Parity check": "ตรวจสอบพาริตี",
   "Service tokens": "โทเคนบริการ",
   "Webhooks": "เว็บฮุก",

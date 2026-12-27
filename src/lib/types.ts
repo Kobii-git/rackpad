@@ -595,7 +595,7 @@ export interface SnmpSyncApplyResult {
 }
 
 export type IntegrationProvider =
-  "proxmox" | "unifi" | "omada" | "opnsense" | "dockhand" | "uptime-kuma" | "glances" | "patchmon" | "nut" | "redfish" | "home-assistant";
+  "proxmox" | "unifi" | "omada" | "gwn" | "opnsense" | "dockhand" | "uptime-kuma" | "glances" | "patchmon" | "nut" | "redfish" | "home-assistant";
 
 export type IntegrationAuthKind =
   | "anonymous"
@@ -623,6 +623,32 @@ export interface IntegrationScope {
 }
 
 export type IntegrationAutoSyncMode = "merge" | "skip";
+
+export interface GwnWirelessSnapshot {
+  connectionId: string;
+  name: string;
+  observedAt: string;
+  clients: Array<{
+    network: string;
+    mac: string;
+    hostname: string | null;
+    ipAddress: string | null;
+    ipv6: string | null;
+    ssid: string;
+    apMac: string;
+    vlanNumber: number | null;
+    band: "2.4 GHz" | "5 GHz" | "6 GHz" | null;
+    channel: number | null;
+    lastSeen: string | null;
+  }>;
+  radios: Array<{
+    network: string;
+    apMac: string;
+    name: string;
+    channel: number | null;
+    channel5g: number | null;
+  }>;
+}
 
 export interface ProxmoxSyncReview {
   deviceId: string;

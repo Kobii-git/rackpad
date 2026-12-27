@@ -22,7 +22,7 @@ Major domains are:
 
 Images and attachment-like data are stored as bounded base64 data URLs in SQLite.
 The database is therefore the complete durable state. The logical JSON backup is
-portable. Alert-delivery secrets are redacted, while controller integration
+portable. Alert-delivery and Grandstream GWN secrets are redacted. Other controller integration
 credentials are preserved only as encrypted ciphertext so connections survive
 restore when the same `RACKPAD_SECRET_KEY` is retained.
 
@@ -336,6 +336,12 @@ maintenance. Lab deletion cascades all history. Cleanup defaults to 30 days
 and is configurable per lab for 1–90 days. Logical restore discards synthetic
 rebuild events and pending inventory notifications. Legacy snapshots start
 with empty history and retain ICMP schedules.
+
+Schema 79 adds `gwnWireless`, one replaceable set of observed client and radio
+data per Grandstream connection. Lab access follows its owner. Changed source
+settings clear the snapshot. Pruning uses the lab history window. JSON and
+downloadable native backups omit this cache and the GWN secret. Restore
+requires entering that secret again and collecting a fresh snapshot.
 
 Schema 77 adds `topologyEvidence` and `topologyExclusions`. Evidence references
 a switch port and a same-lab peer with an optional port for FDB observations.

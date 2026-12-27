@@ -1,3 +1,4 @@
+import { omitGwnCredentials } from "./integrations/gwn-model.js";
 import { clearMachineCredentials } from "./machine-schema.js";
 import {
   accessSync,
@@ -180,6 +181,7 @@ export async function createNativeBackup(actor = "system") {
     try {
       snapshot.prepare("DELETE FROM mcpTokens").run();
       clearMachineCredentials(snapshot);
+      omitGwnCredentials(snapshot);
       // DELETE can leave token hashes in unused SQLite pages.
       snapshot.exec("VACUUM");
     } finally {

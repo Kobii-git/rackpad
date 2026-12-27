@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const uk = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "Зчитує VLAN, точки доступу, SSID та бездротових клієнтів. Оренди DHCP імпортуються окремо.",
+  "VLANs assigned to SSIDs.": "VLAN, призначені SSID.",
+  "First network": "Перша мережа",
   "Parity check": "Перевірка парності",
   "Service tokens": "Сервісні токени",
   "Webhooks": "Вебхуки",

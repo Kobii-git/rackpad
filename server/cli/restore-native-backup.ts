@@ -1,3 +1,4 @@
+import { omitGwnCredentials } from "../lib/integrations/gwn-model.js";
 import { clearMachineCredentials } from "../lib/machine-schema.js";
 import {
   chmodSync,
@@ -145,6 +146,7 @@ export async function restoreNativeBackup({
     try {
       restored.pragma("secure_delete = ON");
       clearMachineCredentials(restored);
+      omitGwnCredentials(restored);
     } finally {
       restored.close();
     }

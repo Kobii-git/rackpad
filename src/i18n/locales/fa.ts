@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const fa = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "اطلاعات VLANها، نقاط دسترسی، SSIDها و کلاینت‌های بی‌سیم را می‌خواند. اجاره‌های DHCP جداگانه وارد می‌شوند.",
+  "VLANs assigned to SSIDs.": "VLANهای تخصیص‌یافته به SSIDها.",
+  "First network": "اولین شبکه",
   "Parity check": "بررسی توازن",
   "Service tokens": "توکن‌های سرویس",
   "Webhooks": "وب‌هوک‌ها",

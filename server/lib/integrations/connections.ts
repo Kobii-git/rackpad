@@ -227,6 +227,8 @@ function createIntegrationConnectionTransaction(input: {
 }) {
   assertProviderAuthKind(input.provider, input.authKind);
   const baseUrl = normalizeIntegrationBaseUrl(input.baseUrl,input.provider);
+  if (input.provider === "gwn" && input.verifyTls === false)
+    throw new ValidationError("GWN requires TLS verification.");
   const now = new Date().toISOString();
   const id = createId("intg");
   db.prepare(
@@ -317,6 +319,7 @@ function updateIntegrationConnectionTransaction(
     : parseIntegrationOptions(input.options, provider);
   const currentVerifyTls = Boolean(existing.verifyTls);
   const nextVerifyTls = input.verifyTls ?? currentVerifyTls;
+  if (provider === "gwn" && !nextVerifyTls) throw new ValidationError("GWN requires TLS verification.");
   if (
     nextAuthKind !== "anonymous" &&
     !input.clearSecret &&
@@ -337,6 +340,11 @@ function updateIntegrationConnectionTransaction(
     input.authId !== undefined
       ? input.authId?.trim() || null
       : (existing.authId as string | null);
+  if (provider === "gwn" && !nextAuthId)
+    throw new ValidationError("GWN requires an app ID.");
+  if (provider === "gwn" && nextAuthId !== existing.authId && existing.authSecretEnc &&
+      !input.authSecret && !input.clearSecret)
+    throw new ValidationError("Enter the GWN secret again to change the app ID.");
   const nextSecret = nextAuthKind === "anonymous" || input.clearSecret
     ? null
     : input.authSecret !== undefined

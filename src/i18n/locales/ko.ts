@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const ko = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "VLAN, 액세스 포인트, SSID 및 무선 클라이언트를 읽습니다. DHCP 임대는 별도로 가져옵니다.",
+  "VLANs assigned to SSIDs.": "SSID에 할당된 VLAN입니다.",
+  "First network": "첫 번째 네트워크",
   "Parity check": "패리티 검사",
   "Service tokens": "서비스 토큰",
   "Webhooks": "웹후크",

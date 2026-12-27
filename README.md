@@ -75,7 +75,7 @@ contains the core material you need:
 - [Hyper-V import guide](./docs/HYPERV_IMPORT.md)
 - [Proxmox import guide](./docs/PROXMOX_IMPORT.md)
 - [Networks, VLANs, DHCP, and IPAM guide](./docs/NETWORKS_IPAM.md)
-- [Controller integrations guide (Proxmox/UniFi/Omada/OPNsense/Dockhand)](./docs/INTEGRATIONS.md)
+- [Controller integrations guide (Proxmox/UniFi/Omada/GWN/OPNsense/Dockhand)](./docs/INTEGRATIONS.md)
 - [Discovery guide](./docs/DISCOVERY.md)
 - [Reports guide](./docs/REPORTS.md)
 - [Storage topology guide](./docs/STORAGE.md)
@@ -225,7 +225,7 @@ From the GitHub repo alone, you can already preview the major Rackpad workspaces
 - Networks for consolidated VLANs, subnets, DHCP scopes, reservations, IP zones, assignments, and mismatch review
 - Documentation folders, linked Markdown runbooks, GitHub sync previews, inline pictures and PDFs
 - Imports for review-first Hyper-V and Proxmox host, VM, and container onboarding
-- Integrations for Proxmox, UniFi, Omada, OPNsense, and Dockhand previews plus opt-in UTC schedules
+- Integrations for Proxmox, UniFi, Omada, Grandstream GWN, OPNsense, and Dockhand previews plus opt-in UTC schedules
 - Reports for printable/PDF, Excel-compatible, and CSV exports
 - Audit Log for accountable inventory, storage, integration, and review history
 - Administration for users, settings, integrity checks, JSON export, and native SQLite snapshots
@@ -241,7 +241,7 @@ Use these when you want the workflow steps rather than just the overview:
 - [Storage topology](./docs/STORAGE.md): document physical drive bays, lab-wide drive inventory, cross-device pools, and missing members.
 - [Networks/IPAM](./docs/NETWORKS_IPAM.md): create tagged or untagged networks, document DHCP scopes, zones, reservations, and VLAN planning ranges.
 - [Machine API v1](./docs/MACHINE_API.md) covers service tokens, observation ingestion, inventory proposals and signed webhooks.
-- [Controller integrations](./docs/INTEGRATIONS.md): connect Proxmox VE, UniFi, Omada, OPNsense, and Dockhand APIs, store credentials encrypted, pull live inventory, and apply reviewed VLAN/subnet changes.
+- [Controller integrations](./docs/INTEGRATIONS.md): connect Proxmox VE, UniFi, Omada, Grandstream GWN, OPNsense, and Dockhand APIs, store credentials encrypted, pull live inventory, and apply reviewed VLAN/subnet changes.
 - [Discovery](./docs/DISCOVERY.md): run manual or scheduled scans, keep results review-first, and understand Docker/LXC visibility limits.
 - [Visualizer](./docs/VISUALIZER.md): inspect rack, loose-room, port, and cable relationships from existing Rackpad data.
 - [OIDC login](./docs/OIDC.md): configure Authentik or another IdP, map roles, and debug issuer/discovery URL problems.

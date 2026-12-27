@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const vi = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "Đọc VLAN, điểm truy cập, SSID và máy khách không dây. Các lượt thuê DHCP được nhập riêng.",
+  "VLANs assigned to SSIDs.": "VLAN được gán cho SSID.",
+  "First network": "Mạng đầu tiên",
   "Parity check": "Kiểm tra tính chẵn lẻ",
   "Service tokens": "Mã dịch vụ",
   "Webhooks": "Webhook gửi đi",

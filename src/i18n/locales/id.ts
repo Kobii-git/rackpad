@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const id = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "Membaca VLAN, titik akses, SSID, dan klien nirkabel. Sewa DHCP diimpor secara terpisah.",
+  "VLANs assigned to SSIDs.": "VLAN yang ditetapkan ke SSID.",
+  "First network": "Jaringan pertama",
   "Parity check": "Pemeriksaan paritas",
   "Service tokens": "Token layanan",
   "Webhooks": "Webhook keluar",

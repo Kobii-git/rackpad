@@ -86,12 +86,146 @@ test("integration providers are listed with their auth kinds", async () => {
   }>;
   assert.deepEqual(
     providers.map((entry) => entry.id),
-    ["proxmox", "unifi", "omada", "opnsense", "dockhand", "uptime-kuma", "glances", "patchmon", "nut", "redfish", "home-assistant"],
+    ["proxmox", "unifi", "omada", "gwn", "opnsense", "dockhand", "uptime-kuma", "glances", "patchmon", "nut", "redfish", "home-assistant"],
   );
   assert.deepEqual(
     providers.find((entry) => entry.id === "unifi")?.authKinds,
     ["api-key", "username-password"],
   );
+});
+
+test("GWN inventory is scoped, signed and reviewable, with replaceable Wi-Fi observations", async t => {
+  const { createHash } = await import("node:crypto");
+  const { setNetworkHostLookupForTests, setPinnedRequestTransportForTests } = await import("../lib/net-guard.js");
+  const { validateRackpadSqliteDatabase } = await import("../lib/native-backup-validation.js");
+  const { omitGwnCredentials } = await import("../lib/integrations/gwn-model.js");
+  const { pruneAvailability } = await import("../lib/availability.js");
+  const token = await bootstrapAdmin();
+  const labId = await firstLabId(token);
+  const headers = authHeaders(token);
+  const access = "synthetic-access";
+  const secret = "synthetic-app-secret";
+  const baseUrl = "https://gwn.example.test";
+  const input = { labId, name: "Office", provider: "gwn", baseUrl, authId: "100",
+    authSecret: secret, scopeRefs: ["12"], syncWifi: true, syncAccessPoints: true, syncVlans: true };
+  const post = (url: string, payload: Record<string,unknown> = {}) =>
+    app.inject({ method: "POST", url: "/api/integrations/" + url, headers, payload });
+  for (const bad of [{ baseUrl: "http://gwn.example.test" }, { baseUrl: baseUrl + "/path" }, { verifyTls: false }]) {
+    assert.equal((await post("connections", { ...input, ...bad })).statusCode, 400);
+  }
+  const connection = await createConnection(token, input);
+  const endpoint = "connections/" + connection.id;
+  const route = "/api/integrations/gwn/wireless?labId=" + labId;
+  const current = async () => (await app.inject({ method: "GET", url: route, headers })).json().snapshots;
+  const hash = (s: string) => createHash("sha256").update(s).digest("hex");
+  const apMac = "02:11:22:33:44:55";
+  let mode = "ok";
+  let calls = 0;
+  t.after(() => { setNetworkHostLookupForTests(null); setPinnedRequestTransportForTests(null); });
+  setNetworkHostLookupForTests(async () => [{ address: "10.20.0.4", family: 4 }]);
+  setPinnedRequestTransportForTests(async (url, resolved, options) => {
+    calls++;
+    assert.equal(url.origin, baseUrl);
+    assert.equal(resolved.address, "10.20.0.4");
+    assert.equal(options.rejectUnauthorized, true);
+    const ok = (data: unknown) => ({ statusCode: 200, bodyText: JSON.stringify(data) });
+    if (url.pathname === "/oauth/token") {
+      assert.equal(options.method, "GET");
+      assert.equal(url.searchParams.get("client_secret"), secret);
+      if (mode === "redirect") return { statusCode: 307, location: baseUrl + "/elsewhere" };
+      if (mode === "fail") throw new Error(url.toString());
+      return ok({ access_token: access });
+    }
+    assert.equal(options.headers.Authorization, "Bearer " + access);
+    assert.equal(options.method, "POST");
+    assert.ok(!url.search.includes(secret) && !url.search.includes(access));
+    const ts = url.searchParams.get("timestamp");
+    assert.equal(url.searchParams.get("signature"),
+      hash(`&appID=100&secretKey=${secret}&timestamp=${ts}&${hash(options.body!)}&`));
+    const body = JSON.parse(options.body!);
+    if (url.pathname === "/oapi/v1.0.0/network/list") {
+      return ok({ retCode: 0, data: { result: [{ id: body.pageNum === 1 ? 11 : 12, networkName: "Network " + body.pageNum }],
+        total: 2, pageNum: body.pageNum, pages: 2 } });
+    }
+    assert.equal(Number(body.networkId), 12);
+    const result = (rows: unknown[]) => ok({ retCode: 0,
+      data: { result: rows, total: rows.length, currentPage: 1, totalPage: 1 } });
+    if (url.pathname === "/oapi/v1.0.0/ap/list")
+      return result([{ networkId: 12, mac: apMac, ip: "10.10.1.2", name: "Office AP", versionFirmware: "1.2",
+        apType: "GWN7672", status: 1, channel: 6, channel5g: 36 }]);
+    if (url.pathname === "/oapi/v1.0.0/ssid/list")
+      return result([{ id: 80, ssidName: "Office SSID", vlanId: "2891", securityMode: 3 }]);
+    assert.equal(url.pathname, "/oapi/v1.0.0/client/list");
+    assert.equal(body.untilNow, 0);
+    if (mode === "stale") db.prepare("UPDATE integrationConnections SET scopeRefs='[]' WHERE id=?").run(connection.id);
+    if (mode === "empty") return result([]);
+    return result([{ networkId: mode === "wrong" ? 11 : 12, clientId: "020000000011", apId: apMac, ssidId: 80,
+      ipv4: "10.10.1.9", ipv6: "2001:db8::1", name: "Client", channelClass: 5, channel: 36, vlanId: "2891" }]);
+  });
+  const changedId = await post("discover-scopes", { connectionId: connection.id, authId: "101" });
+  assert.equal(changedId.statusCode, 400);
+  assert.equal(calls, 0);
+  const checked = await post(endpoint + "/test");
+  assert.equal(checked.statusCode, 200, checked.body);
+  assert.equal(checked.json().result.version, "1.2");
+  assert.equal(checked.json().result.summary.controller, "gwn.example.test");
+  assert.deepEqual(await current(), []);
+  const preview = await post(endpoint + "/inventory");
+  assert.equal(preview.statusCode, 200, preview.body);
+  assert.equal(preview.json().wifi.ssids[0].vlanNumber, 2891);
+  assert.equal(preview.json().importableDevices[0].macAddress, apMac);
+  assert.equal(preview.json().preview.summary.vlanCreates, 1);
+  assert.ok(!preview.body.includes(secret) && !preview.body.includes(access));
+  assert.equal(db.prepare("SELECT 1 FROM devices WHERE macAddress=?").get(apMac), undefined);
+  const [snapshot] = await current();
+  assert.equal(snapshot.radios[0].channel5g, 36);
+  assert.equal(snapshot.clients[0].ssid, "Office SSID");
+  assert.equal(snapshot.clients[0].mac, "02:00:00:00:00:11");
+  assert.equal(snapshot.clients[0].band, "5 GHz");
+  assert.ok(validateRackpadSqliteDatabase(db, "GWN"));
+  db.prepare("INSERT INTO labs(id,name) VALUES ('different','Different')").run();
+  const other = await createUserAndLogin(token, { username: "other-reader", displayName: "Reader",
+    password: "synthetic-reader-password", role: "viewer", labAccess: [{ labId: "different", role: "viewer" }] });
+  assert.equal((await app.inject({ method: "GET", url: route, headers: authHeaders(other) })).statusCode, 403);
+  for (mode of ["wrong", "redirect", "fail"]) {
+    calls = 0;
+    const failed = await post(endpoint + "/inventory");
+    assert.equal(failed.statusCode, 502);
+    assert.ok(!failed.body.includes(secret) && !failed.body.includes(access));
+    if (mode === "redirect") assert.equal(calls, 1);
+    assert.deepEqual(await current(), [snapshot]);
+  }
+  const schedule = await post("schedules", { connectionId: connection.id, name: "Daily", cron: "0 2 * * *", labIds: [labId] });
+  assert.equal(schedule.statusCode, 201, schedule.body);
+  const run = () => post("schedules/" + schedule.json().id + "/run");
+  mode = "empty";
+  for (let i = 0; i < 2; i++) {
+    const sync = await run();
+    assert.equal(sync.json().result.status, "ok", sync.body);
+  }
+  assert.equal(db.prepare("SELECT count(*) FROM devices WHERE macAddress=?").pluck().get(apMac), 1);
+  const rename = db.prepare("UPDATE vlans SET name='Operator name' WHERE labId=? AND vlanId=2891").run(labId);
+  assert.equal(rename.changes, 1);
+  const recheck = await post(endpoint + "/inventory", { mode: "skip" });
+  assert.equal(recheck.statusCode, 200, recheck.body);
+  assert.equal(recheck.json().preview.summary.vlanUpdates, 0);
+  assert.equal((await current()).length, 1);
+  assert.deepEqual((await current())[0].clients, []);
+  const backup = await app.inject({ method: "GET", url: "/api/admin/export", headers });
+  assert.equal(backup.statusCode, 200);
+  assert.equal(backup.json().data.integrationConnections[0].authSecretEnc, null);
+  assert.ok(!backup.body.includes(access) && !backup.body.includes(secret));
+  mode = "fail";
+  const failure = await run();
+  assert.equal(failure.json().result.status, "error");
+  assert.ok(!failure.body.includes(secret));
+  pruneAvailability(labId, Date.now() + 91 * 86400000);
+  assert.deepEqual(await current(), []);
+  mode = "stale";
+  assert.equal((await run()).json().result.status, "drift");
+  assert.deepEqual(await current(), []);
+  omitGwnCredentials(db);
+  assert.equal(db.prepare("SELECT authSecretEnc FROM integrationConnections WHERE id=?").pluck().get(connection.id), null);
 });
 
 test("integration preview tokens are scoped, expiring, and single-use", () => {

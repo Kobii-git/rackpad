@@ -128,6 +128,7 @@ export interface IntegrationWifiInventory {
 }
 
 export interface IntegrationInventory {
+  gwnWireless?: import("./gwn-model.js").GwnWireless;
   collection: SnmpProfileCollection;
   devices: IntegrationDevicePreview[];
   importableDevices?: IntegrationImportableDevice[];

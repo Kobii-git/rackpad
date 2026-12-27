@@ -30,6 +30,7 @@ import type {
   DiscoveryScanJobResponse,
   DiscoveryScanSchedule,
   DhcpScope,
+  GwnWirelessSnapshot,
   IntegrationConnection,
   ProxmoxGuestObservation,
   ProxmoxObservation,
@@ -2296,6 +2297,12 @@ export const api = {
 
   deleteSnmpSyncSchedule(id: string) {
     return request<void>(`/snmp-sync/schedules/${id}`, { method: "DELETE" });
+  },
+
+  getGwnWireless(labId: string, signal?: AbortSignal) {
+    return request<{ snapshots: GwnWirelessSnapshot[] }>(
+      "/integrations/gwn/wireless", { signal }, { labId },
+    );
   },
 
   getIntegrationProviders() {

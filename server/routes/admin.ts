@@ -308,7 +308,10 @@ const exportBackupSnapshot = db.transaction(
           .prepare(
             "SELECT * FROM integrationConnections ORDER BY labId, provider, name, id",
           )
-          .all(),
+          .all().map((item) => {
+            const row = item as Record<string, unknown>;
+            return row.provider === "gwn" ? { ...row, authSecretEnc: null } : row;
+          }),
         integrationSyncSchedules: db
           .prepare(
             "SELECT * FROM integrationSyncSchedules ORDER BY connectionId, name, id",
@@ -2157,7 +2160,7 @@ const restoreBackupSnapshot = db.transaction(
         baseUrl: row.baseUrl,
         authKind: row.authKind,
         authId: row.authId ?? null,
-        authSecretEnc: row.authSecretEnc ?? null,
+        authSecretEnc: row.provider === "gwn" ? null : row.authSecretEnc ?? null,
         siteRef: row.siteRef ?? null,
         verifyTls: row.verifyTls == null ? 1 : Number(Boolean(row.verifyTls)),
         enabled: row.enabled == null ? 1 : Number(Boolean(row.enabled)),

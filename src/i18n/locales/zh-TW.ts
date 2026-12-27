@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const zhTW = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "讀取 VLAN、存取點、SSID 和無線用戶端資訊。DHCP 租約需另行匯入。",
+  "VLANs assigned to SSIDs.": "指派給 SSID 的 VLAN。",
+  "First network": "第一個網路",
   "Parity check": "同位元檢查",
   "Service tokens": "服務權杖",
   "Webhooks": "網路回呼",

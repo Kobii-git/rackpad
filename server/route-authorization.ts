@@ -218,6 +218,7 @@ define({ kind: "lab-read" }, [
   "GET /api/vlans/:id",
   "GET /api/network-segments",
   "GET /api/vlans/ranges",
+  "GET /api/integrations/gwn/wireless",
   "GET /api/wifi/access-points",
   "GET /api/wifi/associations",
   "GET /api/wifi/controllers",

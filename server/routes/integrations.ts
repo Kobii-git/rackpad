@@ -85,6 +85,8 @@ import {
   ValidationError,
 } from "../lib/validation.js";
 
+import { listGwnWireless, storeGwnWireless } from "../lib/integrations/gwn-wireless.js";
+
 const SECRET_KEY_REQUIRED_MESSAGE =
   "RACKPAD_SECRET_KEY must be configured before storing integration credentials.";
 
@@ -96,13 +98,14 @@ interface IntegrationDeviceSnapshot {
 }
 
 function guardedHealthRequest(req: FastifyRequest, row: Record<string, unknown>) {
-  if (!INTEGRATION_PROVIDER_INFO[row.provider as IntegrationProvider].capabilities.health) return undefined;
+  if (row.provider !== "gwn" && !INTEGRATION_PROVIDER_INFO[row.provider as IntegrationProvider].capabilities.health) return undefined;
   const work = beginExternalHealthWork(String(row.id));
-  const revision = externalConfigurationRevision(row);
+  const fingerprint = row.provider === "gwn" ? integrationPreviewConnectionRevision : externalConfigurationRevision;
+  const revision = fingerprint(row);
   const isCurrent = () => {
     const latest = getIntegrationConnectionRow(String(row.id));
     const actor = getPublicUserById(req.authUser!.id);
-    return work.current() && Boolean(latest && latest.enabled && externalConfigurationRevision(latest) === revision && actor && !actor.disabled && canWriteLab(actor, String(latest.labId), fetchUserLabAccess(actor.id)));
+    return work.current() && Boolean(latest && latest.enabled && fingerprint(latest) === revision && actor && !actor.disabled && canWriteLab(actor, String(latest.labId), fetchUserLabAccess(actor.id)));
   };
   const assertCurrent = () => { if (!isCurrent()) throw new ValidationError("The connection or access changed. Retry the request.", 409, "EXTERNAL_REQUEST_OBSOLETE"); };
   return { isCurrent, assertCurrent, finish: work.finish };
@@ -128,6 +131,13 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
   app.get("/providers", async (req, reply) => {
     if (!requireAuth(req, reply)) return;
     return INTEGRATION_PROVIDERS.map((id) => INTEGRATION_PROVIDER_INFO[id]);
+  });
+
+  app.get("/gwn/wireless", async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    const labId = requiredString(asObject(req.query), "labId", { maxLength: 80 });
+    if (!assertLabRead(req, reply, labId)) return;
+    return { snapshots: listGwnWireless(labId) };
   });
 
   app.get("/connections", async (req, reply) => {
@@ -241,6 +251,9 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
       }
       secrets = { ...parseIntegrationConnectionSecrets(existing, inlineSecret ?? undefined), ...next };
       const inlineAuthId = optionalString(body, "authId", { maxLength: 200 });
+      if (current.provider === "gwn" && current.hasSecret && !inlineSecret &&
+          inlineAuthId !== undefined && inlineAuthId !== current.authId)
+        throw new ValidationError("Enter the GWN secret again to change the app ID.");
       if (inlineAuthId !== undefined) {
         secrets = { ...secrets, authId: inlineAuthId };
       }
@@ -511,6 +524,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
 
       const work = guardedHealthRequest(req, existing);
       try {
+        const observedAt = new Date().toISOString();
         const inventory = await client.fetchInventory(connection, work);
         work?.assertCurrent();
         const preview = buildIntegrationNetworkPreview({
@@ -583,6 +597,9 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
               .map((entry) => entry.providerRecordId),
           },
         );
+        if (provider === "gwn" && connection.syncWifi && inventory.gwnWireless) {
+          storeGwnWireless(connection.id, observedAt, inventory.gwnWireless);
+        }
         return {
           connection: updated,
           preview,

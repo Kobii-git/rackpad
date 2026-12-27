@@ -2233,6 +2233,7 @@ test("backup schema coverage requires an explicit decision for every application
     // Service credentials and draft/delivery work must never be reactivated.
     ["machineTokens", "revoked service credentials"],
     ["machineWebhooks", "encrypted destinations and signing credentials"],
+    ["gwnWireless", "transient radio and wireless client data is refreshed after entering the GWN secret"],
     ["machineProposals", "time-limited service drafts"],
     ["machineDeliveries", "outbound work tied to removed webhooks"],
   ]);

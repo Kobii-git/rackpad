@@ -1,3 +1,4 @@
+import { validGwnWireless } from "./integrations/gwn-model.js";
 import { MACHINE_COLUMNS, validMachineState } from "./machine-schema.js";
 import { IPAM_COLUMNS, validateStoredIpam } from "./ipam-schema.js";
 import { AVAILABILITY_COLUMNS, validAvailabilityScope } from "./availability-schema.js";
@@ -26,6 +27,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
   ...IPAM_COLUMNS,
   ...AVAILABILITY_COLUMNS,
   ...MACHINE_COLUMNS,
+  gwnWireless: ["connectionId", "observedAt", "snapshot"],
   appSettings: ["key", "value", "updatedAt"],
   auditLog: ["id", "ts", "user", "action", "entityType", "entityId", "summary", "labIds"],
   deviceImages: [
@@ -767,6 +769,9 @@ export function validateRackpadSqliteDatabase(
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy topology schema.`);
   }
+  if (schema.version < 79 && database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name='gwnWireless' COLLATE NOCASE",
+  ).get()) throw new RackpadSqliteValidationError(`${label} has inconsistent wireless observations.`);
   if (schema.version < 73 && database.prepare(
     "SELECT 1 FROM sqlite_master WHERE name = 'logicalCanvasPositions' COLLATE NOCASE",
   ).get()) {
@@ -806,6 +811,7 @@ export function validateRackpadSqliteDatabase(
     if (schema.version < 65 && table === "networkSegments") continue;
     if (schema.version < 66 && table === "proxmoxObservations") continue;
     if (schema.version < 67 && table === "proxmoxSyncRecords") continue;
+    if (schema.version < 79 && table === "gwnWireless") continue;
     if (schema.version < 73 && table === "logicalCanvasPositions") continue;
     if (schema.version < 77 && (table === "topologyEvidence" || table === "topologyExclusions")) continue;
     if (schema.version < 61 && ["integrationRecordBindings","integrationLatestReadings","externalMonitorMappings"].includes(table)) continue;
@@ -981,6 +987,8 @@ export function validateRackpadSqliteDatabase(
     try { validateStorageSources(database); }
     catch { throw new RackpadSqliteValidationError(label + " contains invalid storage observations."); }
   }
+  if (schema.version >= 79 && !validGwnWireless(database))
+    throw new RackpadSqliteValidationError(`${label} contains invalid wireless observations.`);
   if (schema.version >= 76 && !validMachineState(database)) {
     throw new RackpadSqliteValidationError(`${label} contains invalid machine API records.`);
   }

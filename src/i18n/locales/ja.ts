@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const ja = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "VLAN、アクセスポイント、SSID、無線クライアントを読み取ります。DHCP リースは別途インポートします。",
+  "VLANs assigned to SSIDs.": "SSID に割り当てられた VLAN。",
+  "First network": "最初のネットワーク",
   "Parity check": "パリティチェック",
   "Service tokens": "サービストークン",
   "Webhooks": "ウェブフック",

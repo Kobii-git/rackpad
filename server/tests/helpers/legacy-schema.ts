@@ -1,5 +1,10 @@
 // Apply later migrations in reverse order when constructing legacy fixtures.
-export const DOWNGRADE_TO_78 = "";
+export const DOWNGRADE_TO_79 = "";
+export const DOWNGRADE_TO_78 = `
+  ${DOWNGRADE_TO_79}
+  DROP TRIGGER gwn_source_change;
+  DROP TABLE gwnWireless;
+`;
 export const DOWNGRADE_TO_77 = `
   ${DOWNGRADE_TO_78}
   DROP TRIGGER ipam_subnets_DELETE;

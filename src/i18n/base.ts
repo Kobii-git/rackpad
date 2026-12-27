@@ -1,4 +1,7 @@
 export const en = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.",
+  "VLANs assigned to SSIDs.": "VLANs assigned to SSIDs.",
+  "First network": "First network",
   "Parity check": "Parity check",
   "Service tokens": "Service tokens",
   "Webhooks": "Webhooks",

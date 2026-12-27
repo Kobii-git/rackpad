@@ -98,6 +98,8 @@ export function pruneAvailability(labId: string, now = Date.now()) {
       pruned += db.prepare(`DELETE FROM ${table} WHERE labId=? AND hour<?`).run(labId, bucket(cutoff)).changes;
     }
     pruned += db.prepare("DELETE FROM storageSources WHERE labId=? AND endpoint IS NULL AND observedAt<?").run(labId, iso(cutoff)).changes;
+    pruned += db.prepare(`DELETE FROM gwnWireless WHERE observedAt<? AND connectionId IN
+      (SELECT id FROM integrationConnections WHERE labId=?)`).run(iso(cutoff), labId).changes;
     pruned += db.prepare("DELETE FROM machineObservations WHERE labId=? AND receivedAt<?").run(labId, iso(cutoff)).changes;
     pruned += db.prepare(`DELETE FROM machineObservations WHERE labId=? AND sequence <=
       (SELECT sequence FROM machineObservations WHERE labId=? ORDER BY sequence DESC LIMIT 1 OFFSET 50000)`)

@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const pl = {
+  "Reads VLANs, access points, SSIDs and wireless clients. DHCP leases are imported separately.": "Odczytuje sieci VLAN, punkty dostępowe, identyfikatory SSID i klientów bezprzewodowych. Dzierżawy DHCP są importowane osobno.",
+  "VLANs assigned to SSIDs.": "Sieci VLAN przypisane do identyfikatorów SSID.",
+  "First network": "Pierwsza sieć",
   "Parity check": "Sprawdzanie parzystości",
   "Service tokens": "Tokeny usług",
   "Webhooks": "Webhooki",
