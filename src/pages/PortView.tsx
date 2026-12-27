@@ -33,6 +33,7 @@ import {
   useStore,
 } from "@/lib/store";
 import { buildObservedPortSpeeds, buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
+import { portAddresses } from "@/lib/port-addresses";
 import { getPortVirtualSwitches } from "@/lib/virtual-switches";
 import type {
   Device,
@@ -521,6 +522,11 @@ export default function PortView() {
   const devicePorts = useMemo(
     () => portsByDeviceId[selectedDeviceId] ?? [],
     [portsByDeviceId, selectedDeviceId],
+  );
+  const ipAssignments = useStore(s => s.ipAssignments);
+  const ipAssignmentsByPort = useMemo(
+    () => portAddresses(devicePorts, ipAssignments, selectedDeviceId || undefined),
+    [devicePorts, ipAssignments, selectedDeviceId],
   );
   const observedPortSpeeds = useMemo(
     () => buildObservedPortSpeeds(deviceMonitors, devicePorts),
@@ -1255,6 +1261,7 @@ export default function PortView() {
                       </CardHeader>
                       <CardBody className="p-0">
                         <PortList
+                          ipAssignmentsByPort={ipAssignmentsByPort}
                           ports={visibleDevicePorts}
                           links={linkByPortId}
                           portsById={portById}
@@ -1286,6 +1293,7 @@ export default function PortView() {
                     </CardHeader>
                     <CardBody className="p-0">
                       <PortList
+                        ipAssignmentsByPort={ipAssignmentsByPort}
                         ports={visibleDevicePorts}
                         links={linkByPortId}
                         portsById={portById}
@@ -1566,6 +1574,17 @@ export default function PortView() {
                               placeholder={t("e.g. 10G")}
                             />
                           </Field>
+                          {selectedPort && !creating && ipAssignmentsByPort.has(selectedPort.id) && (
+                            <div className="col-span-2">
+                              <span className="rk-field-label">{t("IP addresses")}</span>
+                              <div className="flex flex-wrap gap-2" data-testid="port-assigned-addresses">
+                                {ipAssignmentsByPort.get(selectedPort.id)?.map(address => (
+                                  <Link key={address.id} className="font-mono text-xs underline"
+                                    to={`/networks?subnetId=${encodeURIComponent(address.subnetId)}`}>{address.ipAddress}</Link>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                           <Field label={t("MAC address")}>
                             <Input
                               value={form.macAddress}

@@ -896,6 +896,13 @@ test("multiple port addresses and a reserved discovery exclusion persist in Netw
     await expect(idleRow).toContainText("10.234.80.8");
     await expect(idleRow).not.toContainText("Unassigned");
 
+    await page.goto(`/ports?deviceId=${device.id}&portId=${port.id}`);
+    const properties = page.getByTestId("port-assigned-addresses");
+    await expect(properties).toContainText("10.234.80.5");
+    await expect(properties).toContainText("10.234.80.6");
+    await expect(properties).not.toContainText("10.234.80.8");
+    await expect(idleRow).toContainText("10.234.80.8");
+
     await page.goto(`/networks?subnetId=${subnet.id}`);
     await expect(page.getByText("eno-test", { exact: true })).toHaveCount(2);
     await expect(page.getByRole("group", { name: "Address utilization" }).getByRole("button")).toHaveCount(256);
