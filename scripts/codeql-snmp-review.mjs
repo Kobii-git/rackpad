@@ -11,8 +11,8 @@ export const SNMP_REVIEW = Object.freeze({
   file: "server/lib/snmp-v3.ts",
   sourceSha256: "7b52a7ae151be8f069d189bd18156e80868f4489dee1f6b8d0d43eaf70a63185",
   // Independent review verified this tree against the raw CodeQL evidence from
-  // GitHub Actions run 52129293059, with zero findings or applied exceptions.
-  serverTree: "4760a80fa14b84f1de2f6a2c415cbe5bb1f560fb",
+  // GitHub Actions run 52130178716, with zero findings or applied exceptions.
+  serverTree: "b0d539fa867024fe9470ba9b9dd4cb81c4cbe668",
   owner: "@Kobii-git",
   expiresAt: "2027-01-15T00:00:00.000Z",
   rationale: "RFC 3414 A.2 requires MD5/SHA1 for configured SNMP interoperability; credential storage is separately encrypted.",
