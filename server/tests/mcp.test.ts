@@ -80,7 +80,10 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
     await client.connect(transport);
     const tools = await client.listTools();
     assert.ok(tools.tools.some((tool) => tool.name === "propose_inventory"));
-    assert.deepEqual(tools.tools.map(tool=>tool.name).sort(), ["list_connections","list_devices","list_labs","list_ports","list_racks","list_rooms","propose_inventory"]);
+    assert.deepEqual(tools.tools.map(tool => tool.name).sort(), [
+      "list_connections", "list_devices", "list_labs", "list_ports", "list_racks", "list_rooms",
+      "propose_device_updates", "propose_inventory",
+    ]);
     assert.equal(tools.tools.find(tool=>tool.name==="propose_inventory")!.inputSchema.type,"object");
     for (const name of ["A room", "B room"]) assert.equal((await app.inject({method:"POST",url:"/api/rooms",headers,payload:{labId,name}})).statusCode,201);
     const firstPage = JSON.parse(firstText((await client.callTool({name:"list_rooms",arguments:{labId,limit:1,cursor:0}})).content));
@@ -94,9 +97,14 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
     assert.equal(JSON.parse(firstText(labs.content)).items[0].id, labId);
     const overLimit = await client.callTool({ name: "list_labs", arguments: { limit: 101, cursor: 0 } });
     assert.equal(overLimit.isError, true);
+    const createdFields = {
+      macAddress: "02:00:00:00:00:11", managementIp: "192.0.2.11", serial: "MCP-serial",
+      cpuCores: 8, memoryGb: 16, storageGb: 256.5, specs: "Fixture hardware",
+    };
     const batch = { labId,
       racks: [{ key: "rack", name: "Proposed Rack", totalU: 12 }],
-      devices: [{ key: "device", hostname: "proposed-device", deviceType: "server", placement: {
+      devices: [{ ...createdFields, macAddress: "02-00-00-00-00-11",
+        key: "device", hostname: "proposed-device", deviceType: "server", placement: {
         mountKind: "direct", rack: { key: "rack" }, startU: 2, heightU: 1, face: "front", column: 0, columnSpan: 12,
       } }],
       ports: [{ key: "port", device: { key: "device" }, name: "eth0", kind: "rj45", face: "front" }],
@@ -104,8 +112,14 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
     };
     const proposed = await client.callTool({ name: "propose_inventory", arguments: batch });
     assert.equal(proposed.isError, undefined, JSON.stringify(proposed));
-    const draft = JSON.parse(firstText(proposed.content)) as { id: string; reviewLink: string; summary: { devices: unknown[]; ports: Array<{ id: string }> } };
+    const draft = JSON.parse(firstText(proposed.content)) as { id: string; reviewLink: string; summary: { devices: Array<typeof createdFields & { id: string }>; ports: Array<{ id: string }> } };
     assert.equal(draft.summary.devices.length, 1);
+    const deviceId = draft.summary.devices[0].id;
+    const readDevice = () => db.prepare(`
+      SELECT macAddress, managementIp, serial, cpuCores, memoryGb, storageGb, specs
+      FROM devices WHERE id = ?
+    `).get(deviceId);
+    assert.equal(draft.summary.devices[0].macAddress, createdFields.macAddress);
     assert.equal(draft.reviewLink, `/mcp-proposals/${draft.id}`);
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM devices WHERE labId = ?").get(labId) as { n: number }).n, 0);
     const reviewed = await app.inject({method:"GET",url:`/api/mcp-proposals/${draft.id}`,headers});
@@ -113,6 +127,11 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
     const applied = await app.inject({ method: "POST", url: `/api/mcp-proposals/${draft.id}/apply`, headers });
     assert.equal(applied.statusCode, 200, applied.body);
     assert.equal((db.prepare("SELECT COUNT(*) AS n FROM devices WHERE labId = ?").get(labId) as { n: number }).n, 1);
+    assert.deepEqual(readDevice(), createdFields);
+    const listedDevice = JSON.parse(firstText((await client.callTool({
+      name: "list_devices", arguments: { labId },
+    })).content)).items[0];
+    for (const [field, value] of Object.entries(createdFields)) assert.equal(listedDevice[field], value);
     assert.deepEqual((db.prepare("SELECT action FROM auditLog WHERE action LIKE 'mcp.proposal.%' ORDER BY action").all() as Array<{ action: string }>).map(({ action }) => action),
       ["mcp.proposal.device.create", "mcp.proposal.port.create", "mcp.proposal.rack.create"]);
     const repeated = await app.inject({ method: "POST", url: `/api/mcp-proposals/${draft.id}/apply`, headers });
@@ -124,8 +143,10 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
     const crossLab = await client.callTool({ name: "list_rooms", arguments: { labId: otherLabId } });
     assert.equal(crossLab.isError, true);
     const otherDevice = await app.inject({ method: "POST", url: "/api/devices", headers,
-      payload: { labId: otherLabId, hostname: "other-lab-device", deviceType: "server", placement: "room" } });
+      payload: { labId: otherLabId, hostname: "other-lab-device", deviceType: "server", placement: "room",
+        macAddress: "02:00:00:00:00:33" } });
     assert.equal(otherDevice.statusCode, 201, otherDevice.body);
+    const otherDeviceId = String(json(otherDevice).id);
     const otherPort = await app.inject({ method: "POST", url: "/api/ports", headers,
       payload: { deviceId: String(json(otherDevice).id), name: "eth9", kind: "rj45" } });
     assert.equal(otherPort.statusCode, 201, otherPort.body);
@@ -173,7 +194,10 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
       requestInit: { headers: { authorization: `Bearer ${viewerToken}` } },
     }));
     try {
-      assert.ok(!(await viewerClient.listTools()).tools.some((tool) => tool.name === "propose_inventory"));
+      assert.ok(!(await viewerClient.listTools()).tools.some((tool) => tool.name.startsWith("propose_")));
+      await assert.rejects(() => viewerClient.callTool({ name: "propose_device_updates",
+        arguments: { labId, devices: [{ deviceId, changes: { memoryGb: 64 } }] } }),
+      /Tool propose_device_updates not found/);
       const scopedRead=await viewerClient.callTool({name:"list_devices",arguments:{labId}});assert.equal(scopedRead.isError,undefined);
       db.prepare("DELETE FROM userLabAccess WHERE userId=?").run(viewerId);
       await assert.rejects(()=>viewerClient.listTools(),/401|expired or invalid/i);
@@ -185,6 +209,130 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
       headers: { authorization: `Bearer ${viewerToken}`, "content-type": "application/json" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "ping" }) });
     assert.equal(grantDenied.status, 401);
+
+    const peer = await app.inject({ method: "POST", url: "/api/devices", headers, payload: {
+      labId, hostname: "duplicate-mac-peer", deviceType: "server", macAddress: "02:00:00:00:00:22",
+    } });
+    assert.equal(peer.statusCode, 201, peer.body);
+    const peerId = String(json(peer).id);
+    db.prepare("UPDATE devices SET ignoreDuplicateMac = 1 WHERE id = ?").run(deviceId);
+    const proposeUpdates = (devices: Array<{ deviceId: string; changes: Record<string, unknown> }>, targetLab = labId) =>
+      client.callTool({ name: "propose_device_updates", arguments: { labId: targetLab, devices } });
+
+    const duplicateCreate = await client.callTool({ name: "propose_inventory", arguments: {
+      labId, devices: [{ key: "warn", hostname: "duplicate-mac-preview", deviceType: "server", macAddress: "020000000022" }],
+    } });
+    assert.equal(duplicateCreate.isError, undefined);
+    assert.match(JSON.parse(firstText(duplicateCreate.content)).summary.warnings[0], /Duplicate MAC address 02:00:00:00:00:22/);
+
+    const changes = {
+      macAddress: "0200.0000.0022", managementIp: "192.0.2.21", cpuCores: 12, memoryGb: null,
+      storageGb: 0, specs: "Updated hardware",
+    };
+    const update = await proposeUpdates([{ deviceId, changes }]);
+    assert.equal(update.isError, undefined, firstText(update.content));
+    const updateDraft = JSON.parse(firstText(update.content));
+    assert.deepEqual(readDevice(), createdFields);
+    assert.deepEqual(updateDraft.summary.deviceUpdates, [{
+      id: deviceId, hostname: "proposed-device", changes: [
+        { field: "macAddress", before: "02:00:00:00:00:11", after: "02:00:00:00:00:22" },
+        { field: "managementIp", before: "192.0.2.11", after: "192.0.2.21" },
+        { field: "cpuCores", before: 8, after: 12 },
+        { field: "memoryGb", before: 16, after: null },
+        { field: "storageGb", before: 256.5, after: 0 },
+        { field: "specs", before: "Fixture hardware", after: "Updated hardware" },
+      ],
+    }]);
+    assert.deepEqual(updateDraft.summary.warnings, ["Duplicate MAC address 02:00:00:00:00:22 on 2 devices in this lab."]);
+    const readUpdate = await app.inject({ method: "GET", url: `/api/mcp-proposals/${updateDraft.id}`, headers });
+    assert.equal(readUpdate.statusCode, 200, readUpdate.body);
+    assert.deepEqual(json(readUpdate).summary, updateDraft.summary);
+    assert.equal((await app.inject({ method: "POST", url: `/api/mcp-proposals/${updateDraft.id}/apply`,
+      headers: { authorization: `Bearer ${issued.token}` } })).statusCode, 401);
+    assert.equal((await app.inject({ method: "POST", url: `/api/mcp-proposals/${updateDraft.id}/apply`,
+      headers: viewerHeaders })).statusCode, 404);
+    const appliedUpdate = await app.inject({ method: "POST", url: `/api/mcp-proposals/${updateDraft.id}/apply`, headers });
+    assert.equal(appliedUpdate.statusCode, 200, appliedUpdate.body);
+    const updatedFields = { ...createdFields, ...changes, macAddress: "02:00:00:00:00:22" };
+    assert.deepEqual(readDevice(), updatedFields);
+    assert.equal(db.prepare("SELECT ignoreDuplicateMac FROM devices WHERE id = ?").pluck().get(deviceId), 0);
+    assert.equal(db.prepare("SELECT COUNT(*) FROM ipAssignments WHERE deviceId = ?").pluck().get(deviceId), 0);
+    assert.deepEqual(db.prepare("SELECT entityId, labIds FROM auditLog WHERE action = 'mcp.proposal.device.update'").get(),
+      { entityId: deviceId, labIds: JSON.stringify([labId]) });
+    assert.equal((await app.inject({ method: "POST", url: `/api/mcp-proposals/${updateDraft.id}/apply`, headers })).statusCode, 404);
+
+    const isolatedMac = await proposeUpdates([{ deviceId, changes: { macAddress: "02:00:00:00:00:33" } }]);
+    assert.equal(isolatedMac.isError, undefined);
+    assert.deepEqual(JSON.parse(firstText(isolatedMac.content)).summary.warnings, []);
+    for (const invalid of [{}, { hostname: "not-a-metadata-field" }, { macAddress: "zz020000000011" },
+      { managementIp: "192.0.2.256" }, { cpuCores: 1.5 }, { memoryGb: 0 }, { storageGb: -1 }]) {
+      assert.equal((await proposeUpdates([{ deviceId, changes: invalid }])).isError, true);
+    }
+    assert.equal((await proposeUpdates([{ deviceId, changes: { cpuCores: 12 } }])).isError, true);
+    assert.equal((await proposeUpdates([{ deviceId, changes: { cpuCores: 13 } }, { deviceId, changes: { cpuCores: 14 } }])).isError, true);
+    assert.equal((await proposeUpdates([{ deviceId: otherDeviceId, changes: { cpuCores: 13 } }], otherLabId)).isError, true);
+    assert.equal((await proposeUpdates([
+      { deviceId, changes: { cpuCores: 13 } },
+      { deviceId: otherDeviceId, changes: { cpuCores: 14 } },
+    ])).isError, true);
+    assert.deepEqual(readDevice(), updatedFields);
+
+    const staleUpdate = await proposeUpdates([{ deviceId, changes: { specs: "Conflicting update" } }]);
+    assert.equal(staleUpdate.isError, undefined);
+    db.prepare("UPDATE devices SET specs = ? WHERE id = ?").run("Operator edit", deviceId);
+    const staleUpdateId = JSON.parse(firstText(staleUpdate.content)).id;
+    const staleUpdateApply = await app.inject({ method: "POST", url: `/api/mcp-proposals/${staleUpdateId}/apply`, headers });
+    assert.equal(staleUpdateApply.statusCode, 409, staleUpdateApply.body);
+    assert.deepEqual(readDevice(), { ...updatedFields, specs: "Operator edit" });
+
+    const atomicUpdate = await proposeUpdates([
+      { deviceId, changes: { cpuCores: 13 } },
+      { deviceId: peerId, changes: { cpuCores: 2 } },
+    ]);
+    assert.equal(atomicUpdate.isError, undefined);
+    const atomicUpdateId = JSON.parse(firstText(atomicUpdate.content)).id;
+    db.exec(`CREATE TRIGGER mcp_test_update_failure BEFORE UPDATE OF cpuCores ON devices
+      WHEN NEW.hostname = 'duplicate-mac-peer' BEGIN SELECT RAISE(ABORT, 'test update failure'); END;`);
+    try {
+      const rejected = await app.inject({ method: "POST", url: `/api/mcp-proposals/${atomicUpdateId}/apply`, headers });
+      assert.equal(rejected.statusCode, 500, rejected.body);
+      assert.deepEqual(readDevice(), { ...updatedFields, specs: "Operator edit" });
+      assert.equal(db.prepare("SELECT cpuCores FROM devices WHERE id = ?").pluck().get(peerId), null);
+      assert.equal(db.prepare("SELECT COUNT(*) FROM auditLog WHERE action = 'mcp.proposal.device.update'").pluck().get(), 1);
+    } finally {
+      db.exec("DROP TRIGGER mcp_test_update_failure");
+    }
+
+    const sharedGuest = await app.inject({ method: "POST", url: "/api/devices", headers, payload: {
+      labId, hostname: "host-shared-mcp-guest", deviceType: "container", placement: "virtual",
+      parentDeviceId: deviceId, networkMode: "host-shared", managementIp: "192.0.2.21",
+    } });
+    assert.equal(sharedGuest.statusCode, 201, sharedGuest.body);
+    const guestId = String(json(sharedGuest).id);
+    assert.equal((await proposeUpdates([{ deviceId: guestId, changes: { managementIp: "192.0.2.55" } }])).isError, true);
+    const inheritance = await proposeUpdates([
+      { deviceId, changes: { managementIp: "192.0.2.31" } },
+      { deviceId: guestId, changes: { cpuCores: 2 } },
+    ]);
+    assert.equal(inheritance.isError, undefined, firstText(inheritance.content));
+    const inheritedDraft = JSON.parse(firstText(inheritance.content));
+    assert.deepEqual(inheritedDraft.summary.deviceUpdates, [
+      { id: deviceId, hostname: "proposed-device", changes: [
+        { field: "managementIp", before: "192.0.2.21", after: "192.0.2.31" },
+      ] },
+      { id: guestId, hostname: "host-shared-mcp-guest", changes: [
+        { field: "cpuCores", before: null, after: 2 },
+        { field: "managementIp", before: "192.0.2.21", after: "192.0.2.31" },
+      ] },
+    ]);
+    const guestAddress = db.prepare("SELECT managementIp, cpuCores FROM devices WHERE id = ?");
+    assert.deepEqual(guestAddress.get(guestId), { managementIp: "192.0.2.21", cpuCores: null });
+    const inheritedApply = await app.inject({ method: "POST", url: `/api/mcp-proposals/${inheritedDraft.id}/apply`, headers });
+    assert.equal(inheritedApply.statusCode, 200, inheritedApply.body);
+    assert.deepEqual(guestAddress.get(guestId), { managementIp: "192.0.2.31", cpuCores: 2 });
+    assert.deepEqual(guestAddress.get(deviceId), { managementIp: "192.0.2.31", cpuCores: 12 });
+    assert.equal(db.prepare("SELECT COUNT(*) FROM auditLog WHERE action = 'mcp.proposal.device.update' AND entityId = ?")
+      .pluck().get(guestId), 1);
 
     const badBatch = { labId, racks: [{ key: "rollback", name: "Rollback Rack" }], devices: [], ports: [],
       connections: [{ from: { id: "missing" }, to: { id: "also-missing" } }] };

@@ -6,7 +6,36 @@ Use **MCP** in Rackpad's sidebar to create a personal token. Select one or more 
 
 Read tools list labs, rooms, racks, devices, ports, and connections. Each list uses a cursor and a limit of 1–100. The lab-scoped tools require a `labId` granted to the token. The `propose_inventory` tool exists only for write tokens. It accepts one lab and a bounded batch of racks, devices, ports, and connections. Each proposed record has a local `key`; later records refer to it with `{ "key": "..." }`. Existing same-lab racks, devices, and ports can be referenced with `{ "id": "..." }`. Devices may include a Studio placement (`direct`, `rack-top`, `side`, `shelf`, or `loose`). A proposal contains at most 10 racks, 100 devices, 500 ports, and 250 connections.
 
-The tool runs the complete batch in a rollback-only SQLite transaction and returns the exact creation summary, warnings, one-hour expiry, and review link. It does not commit inventory. Open the link as the **same Rackpad user** who owns the token, inspect the full batch in the review page, and choose Apply. The server checks current write permission and inventory again, creates and audits every record in one transaction, then consumes the draft. If inventory changed, any validation fails, or the draft expired, create a new proposal. Drafts are process memory; restarting Rackpad discards them. There is no MCP apply, update, or delete tool.
+`list_devices` returns `macAddress`, `managementIp`, `serial`, `cpuCores`,
+`memoryGb`, `storageGb`, and `specs`. `propose_inventory` accepts the same
+optional fields when creating a device. With a write token, call
+`propose_device_updates` with existing device IDs in one granted lab. Each
+device has a `changes` object with just the fields to edit. A proposal can
+affect at most 100 devices, including any host-shared devices.
+
+```json
+{
+  "labId": "LAB_ID",
+  "devices": [
+    { "deviceId": "DEVICE_ID", "changes": { "macAddress": "02:00:00:00:00:01", "memoryGb": 32 } }
+  ]
+}
+```
+
+Omit a field to preserve its value, or send `null` to clear it. MAC addresses are
+validated and normalized to lowercase colon-delimited form. A duplicate MAC in
+the lab appears as a review warning. Management IP is an IPv4 inventory field.
+Manage IPAM allocations separately. To change a host-shared device's management
+IP, propose changing its parent. The review includes the inherited changes.
+
+Both proposal tools preview the complete batch in a rollback-only SQLite
+transaction and return a summary, warnings, one-hour expiry, and review link.
+Open the link as the **same Rackpad user** who owns the token. The update review
+shows the current and proposed values for each changed field. Apply runs in the
+browser after the server rechecks write permission and inventory. It audits the
+changes in one transaction and consumes the draft. If inventory changed,
+validation fails, or the draft expired, create a new proposal. Restarting
+Rackpad discards pending drafts.
 
 MCP token rows are excluded from JSON exports and removed from native backup snapshots, so a restore revokes them. The schema-53 migration is forward-only. Before upgrading, record a protected database snapshot and keep it paired with the prior container image. To roll back the application version, restore that pre-upgrade snapshot with the prior image; do not start an older image against a schema-53 database. Issued tokens and pending drafts must be recreated after rollback or restore.
 

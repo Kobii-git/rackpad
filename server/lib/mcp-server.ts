@@ -3,7 +3,7 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { z } from "zod/v4";
 import { db } from "../db.js";
 import { assertMcpLab, lookupMcpToken, type McpTokenAccess } from "./mcp-tokens.js";
-import { createMcpProposal, mcpProposalSchema } from "./mcp-proposals.js";
+import { createMcpDeviceUpdates, createMcpProposal, mcpDeviceUpdatesSchema, mcpProposalSchema } from "./mcp-proposals.js";
 import { ValidationError } from "./validation.js";
 
 const page = z.object({ cursor: z.number().int().min(0).max(1_000_000).default(0),
@@ -39,7 +39,10 @@ function registerReadTools(server: McpServer, access: McpTokenAccess) {
   for (const [name, sql] of [
     ["list_rooms", "SELECT id, labId, name, description, location FROM rooms WHERE labId = ? ORDER BY name, id"],
     ["list_racks", "SELECT id, labId, roomId, name, totalU, description, location FROM racks WHERE labId = ? ORDER BY name, id"],
-    ["list_devices", "SELECT id, labId, rackId, roomId, hostname, displayName, deviceType, manufacturer, model, status, placement, startU, heightU, face, rackMountKind, rackColumn, rackColumnSpan FROM devices WHERE labId = ? ORDER BY hostname, id"],
+    ["list_devices", `SELECT id, labId, rackId, roomId, hostname, displayName, deviceType, manufacturer, model,
+      status, placement, startU, heightU, face, rackMountKind, rackColumn, rackColumnSpan,
+      macAddress, managementIp, serial, cpuCores, memoryGb, storageGb, specs
+      FROM devices WHERE labId = ? ORDER BY hostname, id`],
     ["list_ports", "SELECT ports.id, ports.deviceId, ports.name, ports.position, ports.kind, ports.speed, ports.face, ports.linkState FROM ports JOIN devices ON devices.id = ports.deviceId WHERE devices.labId = ? ORDER BY ports.deviceId, ports.position, ports.id"],
   ] as const) {
     server.registerTool(name, {
@@ -92,6 +95,16 @@ const handler = createMcpHandler((context) => {
       try {
         assertMcpLab(access, batch.labId, true);
         return result(createMcpProposal(access.owner.id, batch));
+      } catch (error) { return toolError(error); }
+    });
+    server.registerTool("propose_device_updates", {
+      description: "Preview addressing and hardware field updates for existing devices in one lab. A person must review and apply them in Rackpad.",
+      inputSchema: mcpDeviceUpdatesSchema,
+      annotations: { readOnlyHint: false, destructiveHint: false },
+    }, async (batch) => {
+      try {
+        assertMcpLab(access, batch.labId, true);
+        return result(createMcpDeviceUpdates(access.owner.id, batch));
       } catch (error) { return toolError(error); }
     });
   }

@@ -140,6 +140,14 @@ function reserveManagementIp(
   return id;
 }
 
+export function propagateHostSharedManagementIp(parentId: string, labId: string, ip: string | null) {
+  db.prepare(`
+    UPDATE devices SET managementIp = ?
+    WHERE labId = ? AND parentDeviceId = ? AND networkMode = 'host-shared' AND id != ?
+      AND managementIp IS NOT ?
+  `).run(ip, labId, parentId, parentId, ip);
+}
+
 // Called inside the device PATCH transaction after the placement and device
 // fields are validated and updated. IPAM failures roll back the entire PATCH.
 export function syncDeviceManagementIp(
@@ -182,9 +190,6 @@ export function syncDeviceManagementIp(
     });
   }
   if (before.managementIp !== ip) {
-    db.prepare(`
-      UPDATE devices SET managementIp = ?
-      WHERE labId = ? AND parentDeviceId = ? AND networkMode = 'host-shared' AND id != ?
-    `).run(ip, after.labId, after.id, after.id);
+    propagateHostSharedManagementIp(after.id, after.labId, ip);
   }
 }
