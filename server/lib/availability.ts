@@ -36,7 +36,14 @@ function recordRollup(subject: "monitor" | "device", id: string, labId: string, 
       const boundary = Date.parse(previous.hour) + HOUR;
       db.prepare(`UPDATE ${table} SET downMs=min(3600000, downMs+?)
         WHERE ${key}=? AND labId=? AND hour=?`).run(Math.min(boundary, end) - start, id, labId, previous.hour);
-      downMs = Math.max(0, end - boundary);
+      const spill = Math.max(0, end - boundary);
+      if (spill > 0 && bucket(boundary) !== hour) {
+        // A long collection gap can put recovery much later than the bounded
+        // outage. Attribute the remainder to the adjacent hour without
+        // inventing a sample or charging downtime to the recovery window.
+        db.prepare(`INSERT INTO ${table} (labId,${key},hour,upCount,downCount,unknownCount,downMs,lastCheckedAt,lastResult)
+          VALUES (?,?,?,0,0,0,?,?,'unknown')`).run(labId, id, iso(boundary), spill, iso(boundary));
+      } else downMs = spill;
     } else downMs = end - start;
   }
   db.prepare(`INSERT INTO ${table} (labId,${key},hour,upCount,downCount,unknownCount,downMs,lastCheckedAt,lastResult)

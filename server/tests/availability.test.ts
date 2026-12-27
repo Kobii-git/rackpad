@@ -95,6 +95,28 @@ test("hourly summaries separate 24h, 7d and 30d samples and cap unobserved outag
   assert.equal(count("monitorAvailability"), 0);
 });
 
+test("bounded downtime stays in the two original hours after a long collection gap", async () => {
+  const { listMonitors } = await import("../lib/monitoring.js");
+  const [monitor] = listMonitors("d");
+  const now = Date.UTC(2026, 10, 15, 13);
+  for (const [result, checkedAt] of [["offline", "2026-11-13T10:59:45.000Z"], ["online", new Date(now).toISOString()]] as const) {
+    db.prepare("UPDATE devices SET status=? WHERE id='d'").run(result);
+    recordAvailability(monitor, { result, checkedAt, message: "fixture" });
+  }
+  const report = availabilityHistory({ labId: "a", deviceId: "d", monitorId: null, before: null }, now);
+  for (const summary of [report.devices[0], report.monitors[0]]) {
+    assert.deepEqual(summary.stats.map(row => row.downMs), [0, 120000, 120000]);
+    assert.deepEqual(summary.stats.map(row => row.uptime), [100, 50, 50]);
+  }
+  for (const table of ["deviceAvailability", "monitorAvailability"]) {
+    assert.deepEqual(db.prepare(`SELECT hour,downMs,upCount+downCount+unknownCount AS samples FROM ${table} ORDER BY hour`).all(), [
+      { hour: "2026-11-13T10:00:00.000Z", downMs: 15000, samples: 1 },
+      { hour: "2026-11-13T11:00:00.000Z", downMs: 105000, samples: 0 },
+      { hour: "2026-11-15T13:00:00.000Z", downMs: 0, samples: 1 },
+    ]);
+  }
+});
+
 test("VLAN and SSID updates emit only when associations change", () => {
   db.exec(`INSERT INTO ports(id,deviceId,name,position,kind) VALUES('p','d','LAN',1,'rj45');
     UPDATE ports SET vlanId='v' WHERE id='p';
