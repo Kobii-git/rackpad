@@ -77,7 +77,7 @@ minutes of clock skew into the future. Supply the subject ID from inventory.
 
 | Kind | Subject | Value fields |
 | --- | --- | --- |
-| `dhcp.lease` | Subnet | `ipAddress` in the subnet, unicast `macAddress`, optional `hostname` and `expiresAt` |
+| `dhcp.lease` | Subnet | `ipAddress` in the subnet, unicast `macAddress`, optional `hostname`, `vlanNumber`, `ssid` and `expiresAt` |
 | `dhcp.reservation` | Subnet | Same as lease without expiry |
 | `container.state`, `vm.state` | Matching device | `state` of `running`, `stopped`, `paused`, `restarting`, `missing` or `unknown` |
 | `monitor.result` | Monitor | `result` of `online`, `offline`, `degraded` or `unknown` and optional `latencyMs` |
@@ -91,7 +91,10 @@ kind and timestamp returns 409, even if the value is identical. DHCP also
 matches by address. Rackpad preserves the conflicting observation separately
 with `conflictWith` pointing to the original. Review these in **Admin →
 Service tokens → Conflicts**. Observation ingestion does not directly change
-inventory, monitor state or IP ownership.
+inventory, monitor state or IP ownership. Accepted DHCP entries appear
+in [IPAM reconciliation](NETWORKS_IPAM.md#ipv6-and-reconciliation) under
+`machine:<source>`. Individual readings are partial and cannot retire
+other leases or establish that a host disappeared.
 
 The [lab history policy](SERVICES_AND_ALERTS.md#availability-history) governs
 retention by receipt time, default 30 days and configurable from 1 to 90.

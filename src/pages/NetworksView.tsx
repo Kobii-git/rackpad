@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Input } from "@/components/ui/Input";
 import { Mono } from "@/components/shared/Mono";
 import { IpUtilizationBar } from "@/components/ip/IpUtilizationBar";
+import { IpamReview } from "@/components/ip/IpamReview";
 import { IpZoneBar } from "@/components/vlan/IpZoneBar";
 import { VlanRangeBar } from "@/components/vlan/VlanRangeBar";
 import { AllocatePanel } from "@/components/shared/AllocatePanel";
@@ -1146,6 +1147,11 @@ export default function NetworksView() {
     }
   }
 
+  if (searchParams.get("view") === "ipam") {
+    return <IpamReview key={activeLab.id} labId={activeLab.id} devices={devices} subnets={subnets}
+      vlans={vlans} canEdit={canEdit} deviceId={searchParams.get("deviceId")} />;
+  }
+
   return (
     <>
       <TopBar
@@ -1201,6 +1207,9 @@ export default function NetworksView() {
       <div className="flex flex-1 overflow-hidden">
         <div className="flex w-80 shrink-0 flex-col border-r border-[var(--color-line)] bg-[var(--color-bg-2)]/40">
           <div className="space-y-3 border-b border-[var(--color-line)] px-4 py-3">
+            <Button asChild variant="outline" size="sm" className="w-full">
+              <Link to="/networks?view=ipam">{t("IPv6 · DHCP · DNS review")}</Link>
+            </Button>
             <div className="flex items-center justify-between gap-3">
               <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--color-fg-subtle)]">
                 {t("Network rows")}

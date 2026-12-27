@@ -1,5 +1,6 @@
 import { writeAuditLogEntry } from "./audit-log.js";
 import { db } from "../db.js";
+import { ingestIpamObservations } from "./ipam-observations.js";
 import { storeStorageSnapshot } from "./storage-observations.js";
 import { availabilityPolicy } from "./availability.js";
 import { deviceTypeBase } from "./device-types.js";
@@ -44,6 +45,12 @@ export function assertMachineSubject(labId: string, observation: MachineObservat
 }
 
 function applyAcceptedObservation(labId: string, observation: MachineObservation, id: string, tokenId: string) {
+  if (observation.kind === "dhcp.lease" || observation.kind === "dhcp.reservation") {
+    const { kind, subjectId, value, source, observedAt } = observation;
+    // A single event cannot imply the absence of any other lease.
+    ingestIpamObservations({ labId, source: "machine:" + source, observedAt,
+      records: [{ kind, subjectId, value }] });
+  }
   if (observation.kind === "storage.snapshot") {
     storeStorageSnapshot(labId, observation.subjectId, observation.value, observation.observedAt);
   }

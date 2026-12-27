@@ -608,6 +608,31 @@ export interface ReferenceLookupResult {
   endpoints: Array<{ portId: string; portName: string; deviceId: string; hostname: string; labId: string }>;
 }
 
+export type IPv6Prefix = { id: string; labId: string; cidr: string; name: string; vlanId: string | null };
+export type IPv6Address = {
+  id: string; labId: string; prefixId: string; deviceId: string; ipAddress: string; hostname: string | null;
+  scope: "global" | "link-local" | "unique-local" | "loopback";
+};
+export type IpamObservation = {
+  source: string; firstSeen: string; lastSeen: string; retiredAt: string | null;
+  record: { kind: "dhcp.lease" | "dhcp.reservation"; subjectId: string;
+    value: { ipAddress: string; macAddress: string; hostname?: string | null; expiresAt?: string | null; state?: string;
+      vlanNumber?: number; ssid?: string } }
+    | { kind: "dns.record"; value: { type: "A" | "AAAA" | "CNAME" | "PTR"; name: string; value: string } };
+};
+export type IpamDifference = {
+  issueKey: string; ipAddress: string | null; status: "matched" | "unplanned" | "missing" | "conflict" | "stale";
+  kind: IpamObservation["record"]["kind"] | "assignment"; expected: string | null;
+  observation: IpamObservation | null;
+  plan: { id: string; subnetId: string; ipAddress: string; deviceId: string | null;
+    hostname: string | null; macAddress: string | null; allocationMode: string } | null;
+};
+export type IpamReviewData = {
+  prefixes: IPv6Prefix[]; addresses: IPv6Address[]; rows: IpamDifference[];
+  inactiveExceptions: { issueKey: string; reason: string; createdAt: string }[];
+  history: IpamObservation[]; retentionDays: number;
+};
+
 export type TopologyCandidate = {
   id: string;
   fromDeviceId: string;
@@ -648,6 +673,31 @@ export const api = {
   excludeTopologyPort(labId: string, portId: string, excluded: boolean) {
     return request<TopologyReview>(`/topology/${encodeURIComponent(labId)}/exclusions/${encodeURIComponent(portId)}`, {
       method: "PUT", body: JSON.stringify({ excluded }),
+    });
+  },
+  ipamReview(labId: string, signal?: AbortSignal) {
+    return request<IpamReviewData>(`/ipam/reconciliation?${new URLSearchParams({ labId })}`, { signal });
+  },
+  ipv6Addresses(labId: string, deviceId: string, signal?: AbortSignal) {
+    return request<IPv6Address[]>(`/ipam/ipv6/addresses?${new URLSearchParams({ labId, deviceId })}`, { signal });
+  },
+  savePrefix(input: Omit<IPv6Prefix, "id"> & { id?: string }) {
+    return request<IPv6Prefix>("/ipam/ipv6/prefixes", { method: "POST", body: JSON.stringify(input) });
+  },
+  saveIpv6Address(input: Omit<IPv6Address, "id" | "scope"> & { id?: string }) {
+    return request<Omit<IPv6Address, "scope">>("/ipam/ipv6/addresses", { method: "POST", body: JSON.stringify(input) });
+  },
+  removeIpv6(kind: "addresses" | "prefixes", labId: string, id: string) {
+    return request<void>(`/ipam/ipv6/${kind}/${encodeURIComponent(id)}?${new URLSearchParams({ labId })}`, { method: "DELETE" });
+  },
+  importIpam(labId: string, batch: Record<string, unknown>) {
+    return request<{ inserted: number; unchanged: number; retired: number }>("/ipam/reconciliation/import", {
+      method: "POST", body: JSON.stringify({ ...batch, labId }),
+    });
+  },
+  expectIpam(labId: string, issueKey: string, reason: string | null) {
+    return request<void>("/ipam/reconciliation/expected", {
+      method: "POST", body: JSON.stringify({ labId, issueKey, reason }),
     });
   },
   getLogicalCanvas(labId: string, signal?: AbortSignal) {

@@ -1,3 +1,4 @@
+import { pruneIpam } from "./ipam-schema.js";
 import { resolveRuntimeConfig } from "./runtime-config.js";
 import { db } from "../db.js";
 import { suppressionSql } from "./availability-schema.js";
@@ -89,6 +90,7 @@ export function pruneAvailability(labId: string, now = Date.now()) {
     pruned += db.prepare(`DELETE FROM availabilityEvents WHERE labId=? AND sequence <=
       (SELECT sequence FROM availabilityEvents WHERE labId=? ORDER BY sequence DESC LIMIT 1 OFFSET 50000)`)
       .run(labId, labId).changes;
+    pruned += pruneIpam(db, labId, iso(cutoff));
     pruned += db.prepare("DELETE FROM discoveryPresence WHERE labId=? AND lastSeen<?").run(labId, iso(cutoff)).changes;
     pruned += db.prepare(`DELETE FROM discoveryPresence WHERE rowid IN
       (SELECT rowid FROM discoveryPresence WHERE labId=? ORDER BY lastSeen DESC LIMIT -1 OFFSET 20000)`).run(labId).changes;

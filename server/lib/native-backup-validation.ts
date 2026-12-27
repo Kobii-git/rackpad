@@ -1,4 +1,5 @@
 import { MACHINE_COLUMNS, validMachineState } from "./machine-schema.js";
+import { IPAM_COLUMNS, validateStoredIpam } from "./ipam-schema.js";
 import { AVAILABILITY_COLUMNS, validAvailabilityScope } from "./availability-schema.js";
 import { isDeepStrictEqual } from "node:util";
 import { validateStoredProxmoxObservations } from "./integrations/proxmox-observation-model.js";
@@ -22,6 +23,7 @@ import { parseAuditLabIds } from "./audit-scope.js";
 import { CURRENT_SCHEMA_VERSION } from "../schema-version.js";
 
 export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
+  ...IPAM_COLUMNS,
   ...AVAILABILITY_COLUMNS,
   ...MACHINE_COLUMNS,
   appSettings: ["key", "value", "updatedAt"],
@@ -750,6 +752,11 @@ export function validateRackpadSqliteDatabase(
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Docker stack schema.`);
   }
+  if (schema.version < 78 && Object.keys(IPAM_COLUMNS).some(table => database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name=? COLLATE NOCASE",
+  ).get(table))) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy IPAM schema.`);
+  }
   if (schema.version < 74 && database.prepare(
     "SELECT 1 FROM sqlite_master WHERE name COLLATE NOCASE IN ('documentationSources', 'documentationPageMetadata')",
   ).get()) {
@@ -790,6 +797,7 @@ export function validateRackpadSqliteDatabase(
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
   )) {
+    if (schema.version < 78 && Object.hasOwn(IPAM_COLUMNS, table)) continue;
     if (schema.version < 76 && Object.hasOwn(MACHINE_COLUMNS, table)) continue;
     if (schema.version < 72 && Object.hasOwn(AVAILABILITY_COLUMNS, table)) continue;
     if (schema.version < 64 && table === "documentationAttachments") continue;
@@ -846,6 +854,13 @@ export function validateRackpadSqliteDatabase(
     );
   }
 
+  if (schema.version >= 78) {
+    try {
+      validateStoredIpam(database);
+    } catch {
+      throw new RackpadSqliteValidationError(`${label} contains invalid IPAM data.`);
+    }
+  }
   if (schema.version >= 74) {
     try {
       validateStoredDocumentation(database);

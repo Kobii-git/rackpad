@@ -1,3 +1,4 @@
+import { IPAM_SCHEMA } from "./lib/ipam-schema.js";
 import { MACHINE_SCHEMA } from "./lib/machine-schema.js";
 import { AVAILABILITY_SCHEMA } from "./lib/availability-schema.js";
 import { TOPOLOGY_SCHEMA } from "./lib/topology-schema.js";
@@ -1875,6 +1876,7 @@ const SCHEMA_MIGRATIONS = [
   },
   { version: 76, sql: MACHINE_SCHEMA },
   { version: 77, sql: TOPOLOGY_SCHEMA },
+  { version: 78, sql: IPAM_SCHEMA },
 ] as const;
 
 const applySchema = db.transaction(() => {

@@ -298,6 +298,17 @@ Schema 75 stores one optional `storageSources` reading per device and explicit
 serial matching. Changing device lab clears its source. Logical restore disables
 polling and discards credentials. Drive and pool inventory remain manual.
 
+Schema 78 adds lab-owned `ipv6Prefixes`, `ipv6Addresses`, `ipamObservations`,
+`ipamSnapshotMarks` and `ipamExceptions`. IPv4 tables and reports keep their
+existing address family. A device move clears its IPv6 addresses and VLAN
+moves unlink prefixes. Removing or changing a subnet retires its live DHCP
+evidence. Complete per-source snapshots advance a watermark, while partial
+observations never imply absence. Observation retention uses the lab's
+availability policy and caps each lab at 20,000 records. Exceptions are
+manual records keyed by discrepancy. Native and portable backups validate
+scope, canonical addresses and evidence. Older databases start empty in
+these tables. Roll back with the pre-upgrade database and paired image.
+
 Schema 74 adds lab-owned `documentationSources` and page-owned
 `documentationPageMetadata`. Folder, position, tags, type and derived state
 are independent of page identity. A source-relative path maps to one page in

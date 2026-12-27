@@ -1,5 +1,19 @@
 // Apply later migrations in reverse order when constructing legacy fixtures.
-export const DOWNGRADE_TO_77 = "";
+export const DOWNGRADE_TO_78 = "";
+export const DOWNGRADE_TO_77 = `
+  ${DOWNGRADE_TO_78}
+  DROP TRIGGER ipam_subnets_DELETE;
+  DROP TRIGGER ipam_subnets_UPDATE;
+  DROP TRIGGER ipam_ipv6Prefixes_DELETE;
+  DROP TRIGGER ipam_ipv6Prefixes_UPDATE;
+  DROP TRIGGER ipv6_device_move;
+  DROP TRIGGER ipv6_vlan_move;
+  DROP TABLE ipamSnapshotMarks;
+  DROP TABLE ipamExceptions;
+  DROP TABLE ipamObservations;
+  DROP TABLE ipv6Addresses;
+  DROP TABLE ipv6Prefixes;
+`;
 export const DOWNGRADE_TO_76 = `
   ${DOWNGRADE_TO_77}
   DROP TRIGGER topology_link_insert;

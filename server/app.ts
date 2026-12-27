@@ -29,6 +29,7 @@ import { cablesRoutes } from "./routes/cables.js";
 import { vlansRoutes } from "./routes/vlans.js";
 import { networkSegmentsRoutes } from "./routes/network-segments.js";
 import { ipamRoutes } from "./routes/ipam.js";
+import { ipamReviewRoutes } from "./routes/ipam-review.js";
 import { auditRoutes } from "./routes/audit.js";
 import { monitoringRoutes } from "./routes/monitoring.js";
 import { snmpCredentialsRoutes } from "./routes/snmp-credentials.js";
@@ -476,6 +477,7 @@ export async function createApp() {
   await app.register(vlansRoutes, { prefix: "/api/vlans" });
   await app.register(networkSegmentsRoutes, { prefix: "/api/network-segments" });
   await app.register(ipamRoutes, { prefix: "/api" });
+  await app.register(ipamReviewRoutes, { prefix: "/api/ipam" });
   await app.register(auditRoutes, { prefix: "/api/audit-log" });
   await app.register(monitoringRoutes, { prefix: "/api/device-monitors" });
   await app.register(snmpCredentialsRoutes, { prefix: "/api/snmp-credentials" });

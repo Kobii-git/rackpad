@@ -10,6 +10,8 @@ const identifier = z.string().min(1).max(80);
 const timestamp = z.iso.datetime({ precision: 3 });
 const address = {
   ipAddress: z.ipv4(),
+  vlanNumber: z.int().min(1).max(4094).optional(),
+  ssid: z.string().trim().min(1).max(128).regex(/^[^\p{Cc}]+$/u).optional(),
   macAddress: z.string().regex(/^(?:[a-fA-F0-9]{2}:){5}[a-fA-F0-9]{2}$/).toLowerCase(),
   hostname: z.string().regex(/^[a-zA-Z0-9_.-]{1,253}$/).optional(),
 };

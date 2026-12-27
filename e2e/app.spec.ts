@@ -5139,6 +5139,60 @@ test("documentation images open safely with mouse and keyboard", async ({
   await mousePopup.close();
 });
 
+test("IPv6 review models dual-stack addresses, imports DNS and marks exceptions", async ({ page, request }) => {
+  await authenticate(page);
+  const headers = { authorization: `Bearer ${token}` };
+  const labId = "lab_home";
+  const hostname = "v6-browser.example";
+  const ipAddress = "2001:db8:abcd::42";
+  const response = await request.post("/api/devices", { headers, data: { hostname,labId,deviceType:"server" } });
+  expect(response.status()).toBe(201);
+  const { id } = await response.json() as { id: string };
+  let prefixId = "";
+  try {
+    await page.goto("/networks");
+    await page.getByRole("link",{ name:"IPv6 · DHCP · DNS review" }).click();
+    await page.getByRole("button",{ name:"New subnet" }).click();
+    await page.getByLabel("Subnet name").fill("Browser IPv6");
+    await page.getByLabel("CIDR",{ exact:true }).fill("2001:db8:abcd::1/64");
+    const created = page.waitForResponse(res => res.url().endsWith("/api/ipam/ipv6/prefixes"));
+    await page.getByRole("button",{ name:"Save",exact:true }).click();
+    prefixId = ((await (await created).json()) as { id: string }).id;
+    await expect(page.getByText("2001:db8:abcd::/64",{ exact:true })).toBeVisible();
+    await page.getByRole("button",{ name:"Assign IP" }).click();
+    await page.getByRole("combobox",{ name:"Device",exact:true }).selectOption(id);
+    await page.getByLabel("IP address",{ exact:true }).fill(ipAddress);
+    await page.getByRole("button",{ name:"Save",exact:true }).click();
+    await expect(page.getByText("Global",{ exact:true })).toBeVisible();
+    await page.locator("summary").filter({ hasText:"Import" }).click();
+    await page.getByRole("textbox",{ name:/DHCP.*JSON/ }).fill(JSON.stringify({
+      source:"fixture-zone",observedAt:new Date().toISOString(),
+      records:[{ kind:"dns.record", value:{ type:"AAAA",name:"unexpected.example",value:ipAddress } }],
+    }));
+    await page.getByRole("button",{ name:"Import",exact:true }).click();
+    const row = page.getByRole("row").filter({ hasText:"unexpected.example" });
+    await expect(row).toContainText("Conflict");
+    await expect(row).toContainText("manual:fixture-zone");
+    await row.getByRole("button",{ name:"Mark expected" }).click();
+    await row.getByLabel("Notes").fill("Planned rename");
+    await row.getByRole("button",{ name:"Save" }).click();
+    await expect(row).toContainText("Planned rename");
+    const results = await new AxeBuilder({ page }).analyze();
+    expect(results.violations.filter(item => item.impact === "critical" || item.impact === "serious")).toEqual([]);
+    await page.reload();
+    await page.getByRole("combobox",{ name:"Status" }).selectOption("expected");
+    await row.getByRole("button",{ name:"Remove exception" }).click();
+    await expect(row).toHaveCount(0);
+    await page.goto("/devices/" + id + "?tab=network");
+    await expect(page.getByText(ipAddress,{ exact:true })).toBeVisible();
+    await page.getByRole("link",{ name:"IPv6 addresses" }).click();
+    await expect(page.getByRole("combobox",{ name:"Device",exact:true })).toHaveValue(id);
+  } finally {
+    await request.delete("/api/devices/" + id,{ headers });
+    if (prefixId) await request.delete("/api/ipam/ipv6/prefixes/" + prefixId + "?labId=" + labId,{ headers });
+  }
+});
+
 test("networks can reuse VLAN numbers across named Layer 2 segments", async ({ page, request }) => {
   test.setTimeout(60_000);
   await authenticate(page);

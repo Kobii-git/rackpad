@@ -2294,12 +2294,12 @@ test("backup restore handles every table the export produces", async () => {
     "utf8",
   );
   const restoreDeletes = new Set(
-    [...adminSource.matchAll(/DELETE FROM ([A-Za-z]+)/g)].map(
+    [...adminSource.matchAll(/DELETE FROM ([A-Za-z_][A-Za-z0-9_]*)/g)].map(
       (match) => match[1],
     ),
   );
   const restoreInserts = new Set(
-    [...adminSource.matchAll(/INSERT INTO ([A-Za-z]+)/g)].map(
+    [...adminSource.matchAll(/INSERT INTO ([A-Za-z_][A-Za-z0-9_]*)/g)].map(
       (match) => match[1],
     ),
   );

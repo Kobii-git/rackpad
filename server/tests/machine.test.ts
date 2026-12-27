@@ -171,6 +171,26 @@ test("normalized observation retries, conflicts, provenance and subject validati
   assert.equal(count("storageSources WHERE deviceId='d'"), 0);
 });
 
+test("only accepted DHCP observations update IPAM without claiming a complete snapshot", async () => {
+  const { token } = await issue(["ingest"]);
+  const url = labPath + "/observations";
+  const row = observation();
+  const value = { ...row.value, hostname: "office", ssid: "Office", vlanNumber: 102 };
+  const first = { ...row, value };
+  assert.equal((await call("POST", url, token, first, "lease")).statusCode, 201);
+  assert.equal((await call("POST", url, token, first, "lease")).statusCode, 200);
+  const other = { ...first, value: { ...value, hostname: "room" } };
+  assert.equal((await call("POST", url, token, other, "lease")).statusCode, 409);
+  const reserve = { ...first, kind: "dhcp.reservation" };
+  assert.equal((await call("POST", url, token, reserve, "reservation")).statusCode, 201);
+  assert.equal(count("ipamObservations WHERE source='machine:collector' AND labId='a'"), 2);
+  const record = db.prepare("SELECT record FROM ipamObservations WHERE kind='dhcp.lease'").pluck().get() as string;
+  assert.deepEqual(JSON.parse(record).value, value);
+  assert.equal(count("ipamSnapshotMarks"), 0);
+  assert.equal(count("ipAssignments"), 0);
+  assert.equal(count("discoveryPresence"), 0);
+});
+
 test("a second key for the same observation remains bound even after a conflict", async () => {
   const { token } = await issue(["ingest"]);
   const url = labPath + "/observations";
