@@ -19,11 +19,11 @@ without cloning the repo, or clone the repo and build it yourself.
 
 ## Main Branch Or Version Tag?
 
-- `main` is the stable source branch and is fine for cloning the latest stable code.
+- `main` includes reviewed changes between numbered releases.
 - `RACKPAD_TAG=1.10.0` pins the Docker image to a known release. Git tags use
   the `v` prefix, but Docker image tags do not.
-- `RACKPAD_TAG=latest` follows the newest published stable GHCR image and is
-  convenient for quick installs or test labs.
+- `RACKPAD_TAG=latest` follows images published from `main` and stable release
+  tags. It can advance between numbered releases.
 - `beta` is for testing newer changes before they are promoted.
 - For production-style installs, keep `RACKPAD_TAG` pinned and change it only when you intentionally update.
 
@@ -138,8 +138,8 @@ TRUSTED_ORIGINS=
 Most users only change:
 
 - `RACKPAD_PORT`: host port to expose, default `3000`.
-- `RACKPAD_TAG`: release version to run, for example `1.9.0`, or `latest` for
-  the newest stable GHCR image.
+- `RACKPAD_TAG` selects a version such as `1.10.0` or the moving `latest`
+  image published from `main` and stable release tags.
 - `TRUST_PROXY`, `TRUSTED_HOSTS`, `TRUSTED_ORIGINS`: set these when using a reverse proxy.
 
 Set and retain `RACKPAD_SECRET_KEY` before saving encrypted integration or SNMP
@@ -341,8 +341,8 @@ sudo docker compose up -d
 sudo docker compose ps
 ```
 
-If this is a quick lab install and you want Rackpad to follow the newest stable
-published image, set `RACKPAD_TAG=latest` in `.env` instead of a fixed version.
+For a lab that follows builds from `main` and stable release tags,
+set `RACKPAD_TAG=latest` in `.env`.
 
 If subnet discovery returns no hosts or no MAC addresses in Docker, especially
 inside a Proxmox LXC, use the host-network discovery compose variant:
@@ -656,8 +656,8 @@ docker compose up -d
 ```
 
 To update to a newer pinned release, change `RACKPAD_TAG` in `.env`, then run
-the same pull/up commands. To always pull the newest stable image, set
-`RACKPAD_TAG=latest`.
+the same pull/up commands. Pin the version tag for a stable release.
+`RACKPAD_TAG=latest` also follows successful builds from `main`.
 
 Database migrations are forward-only. Do not run an older image against a
 database that has already been upgraded. Rollback requires restoring the
@@ -675,6 +675,11 @@ sudo docker compose stop rackpad
 sudo docker compose run --rm --no-deps rackpad node dist-server/cli/restore-native-backup.js --source /backups/rackpad-native-YYYY-MM-DDTHH-MM-SS.db
 sudo docker compose up -d rackpad
 ```
+
+On builds with the machine API, restore clears service tokens, proposals,
+webhook subscriptions and pending deliveries. Reissue tokens and configure
+webhooks again. For Grandstream GWN, enter the controller secret and refresh
+wireless observations after restore.
 
 The command rejects symlinks, the active database itself, corrupt SQLite files,
 and databases that do not match the current Rackpad schema. Restore an older
