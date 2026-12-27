@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const zh = {
+  "Allow names": "允许的名称",
+  "Ignore names": "忽略的名称",
+  "Record IP addresses and port mappings": "记录 IP 地址和端口映射",
   "Proxmox observations": "Proxmox 观测数据",
   "Proxmox sync review": "审核 Proxmox 同步",
   "Proxmox VMID": "Proxmox 客户机的 VMID",

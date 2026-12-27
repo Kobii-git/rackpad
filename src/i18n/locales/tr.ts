@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const tr = {
+  "Allow names": "İzin verilen adlar",
+  "Ignore names": "Yok sayılan adlar",
+  "Record IP addresses and port mappings": "IP adreslerini ve bağlantı noktası eşlemelerini kaydet",
   "Proxmox observations": "Proxmox gözlemleri",
   "Proxmox sync review": "Proxmox eşitlemesini incele",
   "Proxmox VMID": "Proxmox konuğunun VMID değeri",

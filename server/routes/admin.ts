@@ -1,5 +1,6 @@
 import { parseStoredProxmoxObservation } from "../lib/integrations/proxmox-observation-model.js";
 import { parseStoredProxmoxSyncRecord, validateStoredProxmoxSyncRecords } from "../lib/integrations/proxmox-sync-review-model.js";
+import { storedInventoryOptions, storedNetwork } from "../lib/docker-observations.js";
 import { parseDockerStack } from "../lib/docker-stack.js";
 import { validateDocumentationPdf } from "../lib/documentation-pdf.js";
 import { parseIntegrationOptions } from "../lib/integrations/options.js";
@@ -350,7 +351,7 @@ const exportBackupSnapshot = db.transaction(
           .all(),
         dockerImportSources: db
           .prepare(
-            "SELECT id, labId, name, endpoint, NULL AS tokenEnc, lastSyncAt, lastSyncStatus, lastSyncMessage, createdAt, updatedAt, enabled, verifyTls, autoImportHostDeviceId FROM dockerImportSources ORDER BY labId, name, id",
+            "SELECT id, labId, name, endpoint, NULL AS tokenEnc, lastSyncAt, lastSyncStatus, lastSyncMessage, createdAt, updatedAt, enabled, verifyTls, autoImportHostDeviceId, inventoryOptions FROM dockerImportSources ORDER BY labId, name, id",
           )
           .all(),
         dockerContainerLinks: db
@@ -2009,14 +2010,14 @@ const restoreBackupSnapshot = db.transaction(
     INSERT INTO dockerImportSources (
       id, labId, name, endpoint, tokenEnc,
       lastSyncAt, lastSyncStatus, lastSyncMessage, createdAt, updatedAt,
-      enabled, verifyTls, autoImportHostDeviceId
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      enabled, verifyTls, autoImportHostDeviceId, inventoryOptions
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
     const insertDockerContainerLink = db.prepare(`
     INSERT INTO dockerContainerLinks (
       deviceId, sourceId, containerId, containerName, image,
-      state, status, lastSyncedAt, createdAt, updatedAt, stackKind, stackName
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      state, status, lastSyncedAt, createdAt, updatedAt, stackKind, stackName, networkObservations
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
     const insertSnmpTrapSource = db.prepare(`
     INSERT INTO snmpTrapSources (id, labId, deviceId, sourceIp, community, credentialId, lastTrapAt)
@@ -2317,6 +2318,7 @@ const restoreBackupSnapshot = db.transaction(
         row.enabled == null ? 1 : Number(Boolean(row.enabled)),
         row.verifyTls == null ? 1 : Number(Boolean(row.verifyTls)),
         autoImportHostDeviceId,
+        row.inventoryOptions == null ? null : JSON.stringify(storedInventoryOptions(row.inventoryOptions)),
       );
     }
     const restoredShelfIndexes = new Map<string, number>();
@@ -2488,6 +2490,7 @@ const restoreBackupSnapshot = db.transaction(
         row.updatedAt ?? row.createdAt ?? new Date().toISOString(),
         row.stackKind,
         row.stackName,
+        row.networkObservations == null ? null : JSON.stringify(storedNetwork(row.networkObservations)),
       );
     }
     for (const row of snmpTrapSources) {

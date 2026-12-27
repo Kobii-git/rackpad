@@ -280,6 +280,12 @@ by a unique provider name when the previous ID is absent. Recreating a container
 changes the linked Docker ID while preserving the Rackpad device. Logical and
 native backups preserve and validate the host setting.
 
+Schema 71 adds optional JSON filters and network collection settings in
+`dockerImportSources.inventoryOptions`. The latest observed addresses and port
+mappings are stored in `dockerContainerLinks.networkObservations`. Both backup
+paths validate these fields. A Dockhand source references a saved connection
+and environment and does not store a second copy of credentials.
+
 Schema 70 adds nullable `dockerContainerLinks.stackKind` and `stackName`.
 A successful Docker import or sync stores a validated Compose project or Swarm
 stack label on the existing link. Missing containers retain the last group.

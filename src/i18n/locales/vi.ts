@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const vi = {
+  "Allow names": "Tên được phép",
+  "Ignore names": "Tên bỏ qua",
+  "Record IP addresses and port mappings": "Ghi địa chỉ IP và ánh xạ cổng",
   "Proxmox observations": "Quan sát Proxmox",
   "Proxmox sync review": "Xem lại đồng bộ Proxmox",
   "Proxmox VMID": "VMID của máy khách Proxmox",

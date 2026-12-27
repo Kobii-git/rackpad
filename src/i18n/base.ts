@@ -1,4 +1,7 @@
 export const en = {
+  "Allow names": "Allow names",
+  "Ignore names": "Ignore names",
+  "Record IP addresses and port mappings": "Record IP addresses and port mappings",
   "Proxmox observations": "Proxmox observations",
   "Proxmox sync review": "Proxmox sync review",
   "Proxmox VMID": "Proxmox VMID",

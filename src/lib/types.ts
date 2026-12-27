@@ -1090,6 +1090,8 @@ export interface DockerImportSource {
   enabled: boolean;
   verifyTls: boolean;
   autoImportHostDeviceId: ID | null;
+  inventoryOptions: { allow: string[]; ignore: string[]; observeNetwork: boolean };
+  observations?: { name: string; lastSyncedAt: string; ports: string[]; addresses: string[] }[];
   lastSyncAt?: string | null;
   lastSyncStatus?: string | null;
   lastSyncMessage?: string | null;

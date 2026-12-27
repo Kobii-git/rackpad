@@ -1523,9 +1523,16 @@ export const api = {
     return request<DockerStackMember[]>("/imports/docker/stacks", { signal }, { labId });
   },
 
+  addDockhandSource(input: {
+    labId: string; connectionId: string; environmentId: number;
+    autoImportHostDeviceId: string; inventoryOptions: DockerImportSource["inventoryOptions"];
+  }) {
+    return request<DockerImportSource>("/imports/docker/dockhand", { method: "POST", body: JSON.stringify(input) });
+  },
+
   updateDockerImportSource(
     id: string,
-    input: { enabled?: boolean; verifyTls?: boolean; autoImportHostDeviceId?: string | null },
+    input: Partial<Pick<DockerImportSource, "enabled" | "verifyTls" | "autoImportHostDeviceId" | "inventoryOptions">>,
   ) {
     return request<DockerImportSource>(`/imports/docker/sources/${id}`, {
       method: "PATCH",

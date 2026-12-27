@@ -1,3 +1,4 @@
+import { DOWNGRADE_TO_70 } from "./helpers/legacy-schema.js";
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import {
@@ -10617,7 +10618,7 @@ test("Docker, monitor TLS, and duplicate MAC migrations default existing rows sa
     DROP INDEX idx_docker_import_sources_enabled;
     DROP INDEX idx_docker_import_sources_lab_id;
 
-    ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
+    ${DOWNGRADE_TO_70}ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
     ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
@@ -10760,7 +10761,7 @@ test("storage topology migration upgrades a version-34 database without changing
     DROP TABLE driveSlots;
     DROP TABLE storageDrives;
     DROP TABLE driveBayTemplates;
-    ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
+    ${DOWNGRADE_TO_70}ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
     ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
@@ -10894,7 +10895,7 @@ test("integration migrations upgrade schema 35 and remap legacy mirror schedules
   initializeDatabase();
   const legacy = new Database(legacyPath);
   legacy.exec(`
-    ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
+    ${DOWNGRADE_TO_70}ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
     ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; DROP TABLE integrationSyncSchedules;
     DROP TABLE integrationConnections;
@@ -11004,7 +11005,7 @@ test("integration migrations upgrade schema 35 and remap legacy mirror schedules
     ALTER TABLE portLinks DROP COLUMN label;
     ALTER TABLE portLinks DROP COLUMN visible;
     ALTER TABLE portLinks DROP COLUMN routeWaypoints;
-    ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
+    ${DOWNGRADE_TO_70}ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;
     ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;
     DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations; DROP TRIGGER vlan_segment_insert; DROP TRIGGER vlan_segment_update; DROP INDEX idx_vlans_segment_vlanId; DROP INDEX idx_vlans_lab_vlanId; ALTER TABLE vlans DROP COLUMN segmentId; CREATE UNIQUE INDEX idx_vlans_lab_vlanId ON vlans(labId, vlanId); DROP TABLE networkSegments; DROP TABLE documentationAttachments; DROP INDEX idx_ip_discovery_exclusions; ALTER TABLE ipAssignments DROP COLUMN skipDiscovery; ALTER TABLE ports DROP COLUMN mtu; ALTER TABLE integrationConnections DROP COLUMN options; DROP TRIGGER external_binding_delete; DROP TRIGGER external_binding_update; DROP TRIGGER external_binding_detach; DROP TRIGGER external_device_lab; DROP TABLE externalMonitorMappings; DROP TABLE integrationRecordBindings; DROP TABLE integrationLatestReadings; ALTER TABLE integrationConnections DROP COLUMN healthPollingEnabled; ALTER TABLE integrationConnections DROP COLUMN healthIntervalSeconds; ALTER TABLE integrationConnections DROP COLUMN healthLastCheckedAt; ALTER TABLE integrationConnections DROP COLUMN healthLastError; DROP TRIGGER floorplan_background_revision; DROP TRIGGER floorplan_marker_insert; DROP TRIGGER floorplan_marker_update; DROP TRIGGER floorplan_marker_delete; DROP TRIGGER floorplan_device_room; DROP TRIGGER floorplan_rack_room; DROP TABLE roomFloorplanMarkers; DROP TABLE roomFloorplans; DROP TRIGGER device_reference_immutable; DROP TRIGGER cable_reference_immutable; DROP INDEX idx_devices_publicReference; DROP INDEX idx_portLinks_publicReference; ALTER TABLE devices DROP COLUMN publicReference; ALTER TABLE portLinks DROP COLUMN publicReference; ALTER TABLE auditLog DROP COLUMN labIds; DROP INDEX IF EXISTS idx_auditLog_entity; ALTER TABLE deviceMonitors DROP COLUMN lastAlertAttemptAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertAt; ALTER TABLE deviceMonitors DROP COLUMN pendingAlertKind; ALTER TABLE deviceServices DROP COLUMN transportProtocol; ALTER TABLE deviceServices DROP COLUMN networkPort; ALTER TABLE rooms DROP COLUMN headerColor; ALTER TABLE racks DROP COLUMN headerColor; ALTER TABLE devices DROP COLUMN labelPosition; DROP TRIGGER cable_guide_device_delete;
     DROP TRIGGER cable_guide_device_room;
@@ -11387,6 +11388,92 @@ test("docker import stores a sync source and refreshes container status", async 
   }
 });
 
+test("Dockhand inventory honors lab and environment scope, filters, observations and complete snapshots", async (t) => {
+  const { setIntegrationHttpTransportForTests } = await import("../lib/integrations/http.js");
+  const admin = await bootstrapAdmin();
+  const headers = { authorization: `Bearer ${admin}` };
+  const labId = "lab_home";
+  const viewer = await createUserAndLogin(admin, {
+    username: "inventory-reader", displayName: "Inventory reader", password: "inventory-reader-fixture", role: "viewer",
+    labAccess: [{ labId, role: "viewer" }],
+  });
+  db.prepare("INSERT INTO devices (id, labId, hostname, deviceType) VALUES ('d-host', ?, 'node', 'server')").run(labId);
+  db.prepare("INSERT INTO labs (id, name) VALUES ('lab_2', 'Another')").run();
+  const saved = await app.inject({
+    method: "POST", url: "/api/integrations/connections", headers,
+    payload: { labId, provider: "dockhand", name: "Local", baseUrl: "https://dockhand.example.test",
+      scopeRefs: ["7"], authSecret: "fixture-only-value" },
+  });
+  assert.equal(saved.statusCode, 201);
+  const connectionId = saved.json().id;
+  const row = (name: string, id = name + "-v1") => ({
+    name, id, state: "running", image: "app:1", labels: { "com.docker.compose.project": "example" },
+    networks: { a: { ipAddress: "172.19.1.12" }, b: { ipAddress: "invalid" } },
+    ports: [{ PrivatePort: 80, PublicPort: 8080, Type: "tcp" }, { PrivatePort: 22, PublicPort: 90000, Type: "udp" }],
+  });
+  let rows = [row("api-1"), row("api-debug"), row("db")];
+  let online = true;
+  let offset = 0;
+  let engine = "node";
+  t.after(() => setIntegrationHttpTransportForTests(null));
+  setIntegrationHttpTransportForTests(async request => {
+    const body = request.url.pathname === "/api/environments" ? [{ id: 7, name: "local", host: engine }, { id: 8, name: "other" }]
+      : request.url.pathname === "/api/dashboard/stats" ? [{ id: 7, online, containers: { total: rows.length + offset } }]
+      : request.url.pathname === "/api/containers" && request.url.searchParams.get("env") === "7" ? rows : null;
+    return { status: body ? 200 : 404, headers: {}, bodyText: JSON.stringify(body) };
+  });
+  const inventoryOptions = { allow: ["api-*"], ignore: ["api-debug"], observeNetwork: true };
+  const payload = { labId, connectionId, environmentId: 7, autoImportHostDeviceId: "d-host", inventoryOptions };
+  const add = (overrides = {}, authorization = headers.authorization) => app.inject({
+    method: "POST", url: "/api/imports/docker/dockhand", headers: { authorization }, payload: { ...payload, ...overrides },
+  });
+  assert.equal((await add({}, `Bearer ${viewer}`)).statusCode, 403);
+  assert.equal((await add({ environmentId: 8 })).statusCode, 400);
+  assert.equal((await add({ labId: "lab_2" })).statusCode, 404);
+  const source = await add();
+  assert.equal(source.statusCode, 201, source.body);
+  assert.equal((await add()).statusCode, 409);
+  const id = source.json().id;
+  const refresh = () => syncDockerImportSource(id);
+  const result = await refresh();
+  assert.equal(result.created, 1);
+  assert.equal(result.skipped, 2);
+  const device = result.devices[0].id;
+  const list = async () => (await app.inject({ url: "/api/imports/docker/sources?labId=lab_home", headers })).json()[0];
+  const data = await list();
+  assert.equal(JSON.stringify(data).includes("fixture-only-value"), false);
+  assert.deepEqual(data.observations[0].ports, ["8080:80/tcp"]);
+  assert.deepEqual(data.observations[0].addresses, ["172.19.1.12"]);
+  rows = [row("api-1", "api-v2")];
+  assert.equal((await refresh()).recreated, 1);
+  rows = [];
+  online = false;
+  assert.equal((await refresh()).failed, 1);
+  online = true;
+  offset = 1;
+  assert.equal((await refresh()).failed, 1);
+  offset = 0;
+  engine = "changed";
+  assert.equal((await refresh()).failed, 1);
+  engine = "node";
+  const patch = (options: unknown) => app.inject({ method: "PATCH", url: "/api/imports/docker/sources/" + id,
+    headers, payload: { inventoryOptions: options } });
+  assert.equal((await patch({ ...inventoryOptions, ignore: ["*bad*"] })).statusCode, 400);
+  assert.equal((await patch({ ...inventoryOptions, ignore: ["api-1"], observeNetwork: false })).statusCode, 200);
+  assert.equal((await refresh()).missing, 0);
+  assert.deepEqual(db.prepare("SELECT networkObservations FROM dockerContainerLinks WHERE deviceId = ?").get(device), { networkObservations: null });
+  assert.deepEqual(db.prepare("SELECT status FROM devices WHERE id = ?").get(device), { status: "online" });
+  assert.equal((await patch(inventoryOptions)).statusCode, 200);
+  rows = [row("api-1", "api-v2")];
+  assert.equal((await refresh()).updated, 1);
+  assert.equal((await list()).observations.length, 1);
+  rows = [];
+  assert.equal((await refresh()).missing, 1);
+  assert.equal((await list()).observations.length, 0);
+  db.prepare("UPDATE integrationConnections SET enabled = 0 WHERE id = ?").run(connectionId);
+  assert.equal((await refresh()).failed, 1);
+});
+
 test("scheduled Docker sync relinks recreated containers and imports new ones only for opted-in hosts", async (t) => {
   const adminToken = await bootstrapAdmin();
   const headers = { authorization: `Bearer ${adminToken}` };
@@ -11561,6 +11648,14 @@ test("scheduled Docker sync relinks recreated containers and imports new ones on
     );
     assert.equal(savedWorker(exported).stackName, "storefront");
     assert.equal(savedWorker(exported).stackKind, "compose");
+    savedSource(exported).inventoryOptions = JSON.stringify({ allow: ["worker*"], ignore: [], observeNetwork: true });
+    savedWorker(exported).networkObservations = JSON.stringify({ addresses: ["172.16.0.1"], ports: ["3000:80/tcp"] });
+    const badOptions = structuredClone(exported);
+    savedSource(badOptions).inventoryOptions = '{"observeNetwork":true}';
+    assert.equal((await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: badOptions })).statusCode, 400);
+    const invalidNetwork = structuredClone(exported);
+    savedWorker(invalidNetwork).networkObservations = JSON.stringify({ addresses: ["invalid"], ports: [] });
+    assert.equal((await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: invalidNetwork })).statusCode, 400);
     const invalidStack = structuredClone(exported);
     savedWorker(invalidStack).stackName = null;
     const rejectedStack = await app.inject({
@@ -11582,6 +11677,10 @@ test("scheduled Docker sync relinks recreated containers and imports new ones on
     assert.deepEqual(db.prepare("SELECT autoImportHostDeviceId FROM dockerImportSources WHERE id = ?").get(source.id),
       { autoImportHostDeviceId: hostId });
     assert.equal(links.all(source.id).length, 2);
+    assert.deepEqual(db.prepare("SELECT inventoryOptions FROM dockerImportSources WHERE id = ?").get(source.id),
+      { inventoryOptions: savedSource(exported).inventoryOptions });
+    assert.deepEqual(db.prepare("SELECT networkObservations FROM dockerContainerLinks WHERE deviceId = ?").get(workerId),
+      { networkObservations: savedWorker(exported).networkObservations });
     // Logical restore resets sessions, so inspect persisted links after replacing the backup.
     assert.deepEqual(db.prepare(
       "SELECT containerId, stackKind, stackName FROM dockerContainerLinks WHERE sourceId = ? ORDER BY containerId",

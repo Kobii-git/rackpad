@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const fa = {
+  "Allow names": "نام‌های مجاز",
+  "Ignore names": "نام‌های مستثنا",
+  "Record IP addresses and port mappings": "ثبت نشانی‌های IP و نگاشت‌های درگاه",
   "Proxmox observations": "مشاهدات Proxmox",
   "Proxmox sync review": "بازبینی همگام‌سازی Proxmox",
   "Proxmox VMID": "شناسه VMID مهمان Proxmox",

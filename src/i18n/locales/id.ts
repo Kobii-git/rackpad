@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const id = {
+  "Allow names": "Nama yang diizinkan",
+  "Ignore names": "Nama yang diabaikan",
+  "Record IP addresses and port mappings": "Catat alamat IP dan pemetaan porta",
   "Proxmox observations": "Pengamatan Proxmox",
   "Proxmox sync review": "Tinjau sinkronisasi Proxmox",
   "Proxmox VMID": "VMID mesin tamu Proxmox",

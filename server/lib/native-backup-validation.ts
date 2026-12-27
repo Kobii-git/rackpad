@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { validateStoredProxmoxObservations } from "./integrations/proxmox-observation-model.js";
 import { validateStoredProxmoxSyncRecords } from "./integrations/proxmox-sync-review-model.js";
 import { validateStoredExternalHealth } from "./integrations/external-health-validation.js";
+import { storedInventoryOptions, storedNetwork } from "./docker-observations.js";
 import { DOCKER_STACK_CHECK_SQL } from "./docker-stack.js";
 import { validateDocumentationPdf } from "./documentation-pdf.js";
 import { validateStoredFloorplans } from "./floorplans.js";
@@ -183,6 +184,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "updatedAt",
     "stackKind",
     "stackName",
+    "networkObservations",
   ],
   dockerImportSources: [
     "id",
@@ -198,6 +200,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "enabled",
     "verifyTls",
     "autoImportHostDeviceId",
+    "inventoryOptions",
   ],
   integrationRecordBindings: ["id","connectionId","providerRecordId","deviceId","sourceIdentity","updatedAt"],
   integrationLatestReadings: ["connectionId","providerRecordId","recordName","readingKey","label","value","unit","health","observedAt","collectedAt","collectionError"],
@@ -731,6 +734,12 @@ export function validateRackpadSqliteDatabase(
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Docker stack schema.`);
   }
+  if (schema.version < 71 && database.prepare(`
+    SELECT 1 FROM pragma_table_info('dockerContainerLinks') WHERE name = 'networkObservations' COLLATE NOCASE
+    UNION ALL SELECT 1 FROM pragma_table_info('dockerImportSources') WHERE name = 'inventoryOptions' COLLATE NOCASE
+  `).get()) {
+    throw new RackpadSqliteValidationError(label + " has inconsistent legacy Docker inventory schema.");
+  }
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
@@ -757,6 +766,8 @@ export function validateRackpadSqliteDatabase(
     }
     for (const column of requiredColumns) {
       if (schema.version < 68 && table === "deviceMonitors" && column === "observedLinkSpeedMbps") continue;
+      if (schema.version < 71 && table === "dockerContainerLinks" && column === "networkObservations") continue;
+      if (schema.version < 71 && table === "dockerImportSources" && column === "inventoryOptions") continue;
       if (schema.version < 70 && table === "dockerContainerLinks" && (column === "stackKind" || column === "stackName")) continue;
       if (schema.version < 69 && table === "dockerImportSources" && column === "autoImportHostDeviceId") continue;
       if (schema.version < 65 && table === "vlans" && column === "segmentId") continue;
@@ -871,6 +882,18 @@ export function validateRackpadSqliteDatabase(
     `SELECT 1 FROM dockerContainerLinks WHERE NOT (${DOCKER_STACK_CHECK_SQL}) LIMIT 1`,
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} contains invalid Docker stack metadata.`);
+  }
+  if (schema.version >= 71) {
+    try {
+      for (const row of database.prepare("SELECT inventoryOptions FROM dockerImportSources").iterate() as Iterable<{ inventoryOptions: unknown }>) {
+        storedInventoryOptions(row.inventoryOptions);
+      }
+      for (const row of database.prepare("SELECT networkObservations FROM dockerContainerLinks WHERE networkObservations IS NOT NULL").iterate() as Iterable<{ networkObservations: unknown }>) {
+        storedNetwork(row.networkObservations);
+      }
+    } catch {
+      throw new RackpadSqliteValidationError(label + " contains invalid Docker inventory data.");
+    }
   }
   const foreignKeyFailures = database.pragma("foreign_key_check") as unknown[];
   if (foreignKeyFailures.length > 0) {

@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const ko = {
+  "Allow names": "허용할 이름",
+  "Ignore names": "무시할 이름",
+  "Record IP addresses and port mappings": "IP 주소 및 포트 매핑 기록",
   "Proxmox observations": "Proxmox 관측",
   "Proxmox sync review": "Proxmox 동기화 검토",
   "Proxmox VMID": "Proxmox 게스트 VMID",

@@ -296,6 +296,7 @@ define({ kind: "lab-write" }, [
   "POST /api/documentation",
   "POST /api/documentation/:pageId/attachments",
   "POST /api/documentation/:pageId/device-links",
+  "POST /api/imports/docker/dockhand",
   "POST /api/imports/docker/import",
   "POST /api/imports/docker/preview",
   "POST /api/imports/docker/sync",

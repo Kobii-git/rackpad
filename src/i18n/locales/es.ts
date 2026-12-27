@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const es = {
+  "Allow names": "Nombres permitidos",
+  "Ignore names": "Nombres ignorados",
+  "Record IP addresses and port mappings": "Registrar direcciones IP y asignaciones de puertos",
   "Proxmox observations": "Observaciones de Proxmox",
   "Proxmox sync review": "Revisar sincronización de Proxmox",
   "Proxmox VMID": "VMID de la máquina invitada de Proxmox",

@@ -1794,6 +1794,13 @@ const SCHEMA_MIGRATIONS = [
       ALTER TABLE dockerContainerLinks ADD COLUMN stackName TEXT CHECK(${DOCKER_STACK_CHECK_SQL});
     `,
   },
+  {
+    version: 71,
+    sql: `
+      ALTER TABLE dockerImportSources ADD COLUMN inventoryOptions TEXT;
+      ALTER TABLE dockerContainerLinks ADD COLUMN networkObservations TEXT;
+    `,
+  },
 ] as const;
 
 const applySchema = db.transaction(() => {

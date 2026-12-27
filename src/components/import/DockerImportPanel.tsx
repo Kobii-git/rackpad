@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { CheckCircle2, Container, RefreshCw } from "lucide-react";
+import { DockerInventorySettings, DockhandSourceForm } from "./DockerInventorySettings";
 import { useI18n } from "@/i18n";
 import { Badge } from "@/components/ui/Badge";
 import { Button } from "@/components/ui/Button";
@@ -195,7 +196,7 @@ export function DockerImportPanel() {
 
   async function handleSourceUpdate(
     source: DockerImportSource,
-    patch: { enabled?: boolean; verifyTls?: boolean; autoImportHostDeviceId?: string | null },
+    patch: Parameters<typeof api.updateDockerImportSource>[1],
   ) {
     if (!canEdit) return;
     setSourceSavingId(source.id);
@@ -408,6 +409,7 @@ export function DockerImportPanel() {
             </table>
           </div>
         )}
+        {canEdit && <DockhandSourceForm key={lab.id} labId={lab.id} hosts={hostDevices} onAdded={loadSources} />}
         {sources.length > 0 && (
           <div className="space-y-2 border-t border-[var(--color-line)] pt-4">
             {sources.map((source) => (
@@ -420,7 +422,7 @@ export function DockerImportPanel() {
                     {source.name}
                   </div>
                   <Mono className="block truncate text-[10px] text-[var(--text-tertiary)]">
-                    {source.endpoint}
+                    {source.endpoint.startsWith("dockhand:") ? source.endpoint.split(":", 3).join(" · ") : source.endpoint}
                   </Mono>
                   {source.lastSyncMessage && (
                     <p className="text-xs text-[var(--text-secondary)]">{source.lastSyncMessage}</p>
@@ -482,6 +484,12 @@ export function DockerImportPanel() {
                   <RefreshCw className="size-3.5" />
                   {t("Refresh")}
                 </Button>
+                <details className="w-full">
+                  <summary className="cursor-pointer text-xs">{t("Filters")} · {t("Network")}</summary>
+                  <DockerInventorySettings key={JSON.stringify(source.inventoryOptions)}
+                    source={source} disabled={!canEdit || sourceSavingId === source.id}
+                    onSave={inventoryOptions => void handleSourceUpdate(source, { inventoryOptions })} />
+                </details>
               </div>
             ))}
           </div>

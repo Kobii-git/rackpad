@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const nl = {
+  "Allow names": "Toegestane namen",
+  "Ignore names": "Te negeren namen",
+  "Record IP addresses and port mappings": "IP-adressen en poorttoewijzingen vastleggen",
   "Proxmox observations": "Proxmox-waarnemingen",
   "Proxmox sync review": "Proxmox-synchronisatie beoordelen",
   "Proxmox VMID": "VMID van de Proxmox-gast",

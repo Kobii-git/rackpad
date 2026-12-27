@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const uk = {
+  "Allow names": "Дозволені назви",
+  "Ignore names": "Ігноровані назви",
+  "Record IP addresses and port mappings": "Записувати IP-адреси та зіставлення портів",
   "Proxmox observations": "Спостереження Proxmox",
   "Proxmox sync review": "Перевірка синхронізації Proxmox",
   "Proxmox VMID": "VMID гостьової системи Proxmox",

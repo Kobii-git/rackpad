@@ -240,6 +240,7 @@ test("Docker auto-import host can be selected and cleared on a saved source", as
     id: "e2e-docker-source", labId: "lab_home", name: "Fixture Docker source",
     endpoint: "https://docker.example.test", hasToken: false, enabled: true, verifyTls: true,
     autoImportHostDeviceId: null as string | null,
+    inventoryOptions: { allow: [] as string[], ignore: [] as string[], observeNetwork: false },
     lastSyncMessage: "Synced 1 container(s), 1 recreated, 1 imported, 0 missing, 0 skipped.",
   };
   const saved: Array<string | null> = [];
@@ -247,8 +248,12 @@ test("Docker auto-import host can be selected and cleared on a saved source", as
     await page.route("**/api/imports/docker/sources?*", route => route.fulfill({ json: [source] }));
     await page.route(`**/api/imports/docker/sources/${source.id}`, async route => {
       expect(route.request().method()).toBe("PATCH");
-      source.autoImportHostDeviceId = route.request().postDataJSON().autoImportHostDeviceId;
-      saved.push(source.autoImportHostDeviceId);
+      const patch = route.request().postDataJSON();
+      if (patch.inventoryOptions) source.inventoryOptions = patch.inventoryOptions;
+      else {
+        source.autoImportHostDeviceId = patch.autoImportHostDeviceId;
+        saved.push(source.autoImportHostDeviceId);
+      }
       await route.fulfill({ json: source });
     });
     await page.goto("/imports");
@@ -262,6 +267,16 @@ test("Docker auto-import host can be selected and cleared on a saved source", as
     await control.selectOption("");
     await expect.poll(() => saved).toEqual([host.id, null]);
     await expect(control).toHaveValue("");
+    await page.getByText("Filters · Network", { exact: true }).click();
+    await page.getByLabel("Allow names").fill("app-*, db");
+    await page.getByLabel("Ignore names").fill("app-test");
+    await page.getByLabel("Record IP addresses and port mappings").check();
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
+    await expect.poll(() => source.inventoryOptions).toEqual({ allow: ["app-*", "db"], ignore: ["app-test"], observeNetwork: true });
+    await page.reload();
+    await page.getByText("Filters · Network", { exact: true }).click();
+    await expect(page.getByLabel("Ignore names")).toHaveValue("app-test");
+    await expect(page.getByLabel("Record IP addresses and port mappings")).toBeChecked();
   } finally {
     await request.delete(`/api/devices/${host.id}`, { headers });
   }

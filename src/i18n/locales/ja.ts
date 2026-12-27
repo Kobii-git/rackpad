@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const ja = {
+  "Allow names": "許可する名前",
+  "Ignore names": "無視する名前",
+  "Record IP addresses and port mappings": "IP アドレスとポートマッピングを記録",
   "Proxmox observations": "Proxmox の観測結果",
   "Proxmox sync review": "Proxmox 同期の確認",
   "Proxmox VMID": "Proxmox ゲストの VMID",

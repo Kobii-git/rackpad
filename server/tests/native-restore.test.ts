@@ -1,3 +1,4 @@
+import { DOWNGRADE_TO_70 } from "./helpers/legacy-schema.js";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import {
@@ -129,7 +130,7 @@ test("native recovery preserves Proxmox observations and accepts a schema 65 sna
     fixture(legacy, "schema 65", 65);
     const legacyWriter = new Database(legacy);
     try {
-      legacyWriter.exec("ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;");
+      legacyWriter.exec(DOWNGRADE_TO_70 + "ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;");
       legacyWriter.exec("DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations;");
     } finally {
       legacyWriter.close();
@@ -217,7 +218,7 @@ test("native recovery preserves Proxmox sync review and migrates schema 66", asy
 
     fixture(legacy, "schema 66", 66);
     const legacyWriter = new Database(legacy);
-    legacyWriter.exec("ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;");
+    legacyWriter.exec(DOWNGRADE_TO_70 + "ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps;");
     legacyWriter.close();
     await restoreNativeBackup({ source: legacy, active });
     const upgraded = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", "await import('./server/db.ts')"], {
@@ -269,7 +270,7 @@ test("native recovery preserves SNMP link speeds and migrates schema 67 without 
 
     const old = new Database(source);
     try {
-      old.exec("ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps; UPDATE schemaVersion SET version = 67;");
+      old.exec(DOWNGRADE_TO_70 + "ALTER TABLE dockerContainerLinks DROP COLUMN stackName; ALTER TABLE dockerContainerLinks DROP COLUMN stackKind; DROP TRIGGER docker_auto_import_host_lab_change; ALTER TABLE dockerImportSources DROP COLUMN autoImportHostDeviceId; ALTER TABLE deviceMonitors DROP COLUMN observedLinkSpeedMbps; UPDATE schemaVersion SET version = 67;");
     } finally {
       old.close();
     }
@@ -332,12 +333,13 @@ test("native recovery preserves Docker stacks and auto-import hosts and migrates
       restored.close();
     }
 
-    for (const version of [68, 69]) {
+    for (const version of [68, 69, 70]) {
       const legacy = path.join(directory, `schema-${version}.db`);
       copyFileSync(source, legacy);
       const legacyWriter = new Database(legacy);
       try {
-        legacyWriter.exec(`
+        legacyWriter.exec(DOWNGRADE_TO_70);
+        if (version < 70) legacyWriter.exec(`
           ALTER TABLE dockerContainerLinks DROP COLUMN stackName;
           ALTER TABLE dockerContainerLinks DROP COLUMN stackKind;
         `);
@@ -361,7 +363,7 @@ test("native recovery preserves Docker stacks and auto-import hosts and migrates
       try {
         assert.deepEqual(migrated.prepare("SELECT version FROM schemaVersion").get(), { version: CURRENT_SCHEMA_VERSION });
         assert.deepEqual(migrated.prepare("SELECT deviceId, containerId, stackKind, stackName FROM dockerContainerLinks").get(), {
-          deviceId: "container-one", containerId: "container-v1", stackKind: null, stackName: null,
+          deviceId: "container-one", containerId: "container-v1", stackKind: version === 70 ? "compose" : null, stackName: version === 70 ? "fixture-project" : null,
         });
         assert.deepEqual(migrated.prepare("SELECT autoImportHostDeviceId FROM dockerImportSources").get(), {
           autoImportHostDeviceId: version === 68 ? null : "docker-host",

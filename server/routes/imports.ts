@@ -1,5 +1,6 @@
 import type { FastifyPluginAsync } from "fastify";
 import { db } from "../db.js";
+import { parseInventoryOptions, storedInventoryOptions } from "../lib/docker-observations.js";
 import {
   assertGlobalAdmin,
   assertLabRead,
@@ -18,6 +19,7 @@ import { createId } from "../lib/ids.js";
 import { initializeDevicePhysicalLayout } from "../lib/device-physical-layout.js";
 import { listPortTemplates } from "../lib/port-templates.js";
 import {
+  addDockhandSource,
   createDockerInventoryDevice,
   fetchDockerContainersPreview,
   isDockerHostInLab,
@@ -32,6 +34,7 @@ import {
   optionalBoolean,
   optionalEnum,
   optionalString,
+  requiredInteger,
   requiredString,
 } from "../lib/validation.js";
 
@@ -56,6 +59,19 @@ export const importsRoutes: FastifyPluginAsync = async (app) => {
     },
   );
 
+  app.post("/docker/dockhand", async (req, reply) => {
+    const body = asObject(req.body);
+    const labId = requiredString(body, "labId", { maxLength: 80 });
+    if (!assertLabWrite(req, reply, labId)) return;
+    const hostId = requiredString(body, "autoImportHostDeviceId", { maxLength: 80 });
+    if (!isDockerHostInLab(hostId, labId)) return reply.status(404).send({ error: "Host device not found in lab." });
+    const source = await addDockhandSource(labId,
+      requiredString(body, "connectionId", { maxLength: 80 }),
+      requiredInteger(body, "environmentId", { min: 0, max: Number.MAX_SAFE_INTEGER }),
+      hostId, body.inventoryOptions === undefined ? storedInventoryOptions(null) : parseInventoryOptions(body.inventoryOptions));
+    return reply.status(201).send(source);
+  });
+
   app.patch<{ Params: { id: string } }>(
     "/docker/sources/:id",
     async (req, reply) => {
@@ -72,32 +88,40 @@ export const importsRoutes: FastifyPluginAsync = async (app) => {
       const enabled = optionalBoolean(body, "enabled");
       const verifyTls = optionalBoolean(body, "verifyTls");
       const autoImportHostDeviceId = optionalString(body, "autoImportHostDeviceId", { maxLength: 80 });
-      if (enabled == null && verifyTls == null && autoImportHostDeviceId === undefined) {
+      const options = body.inventoryOptions === undefined ? null : parseInventoryOptions(body.inventoryOptions);
+      if (enabled == null && verifyTls == null && autoImportHostDeviceId === undefined && !options) {
         return reply
           .status(400)
-          .send({ error: "enabled, verifyTls, or autoImportHostDeviceId is required." });
+          .send({ error: "enabled, verifyTls, autoImportHostDeviceId or inventoryOptions is required." });
       }
       if (autoImportHostDeviceId && !isDockerHostInLab(autoImportHostDeviceId, source.labId)) {
         return reply.status(404).send({ error: "Host device not found in lab." });
       }
-      const updatedAt = new Date().toISOString();
-      db.prepare(
-        `
-        UPDATE dockerImportSources
-        SET enabled = COALESCE(?, enabled),
-            verifyTls = COALESCE(?, verifyTls),
-            autoImportHostDeviceId = CASE WHEN ? THEN ? ELSE autoImportHostDeviceId END,
-            updatedAt = ?
-        WHERE id = ?
-      `,
-      ).run(
-        enabled == null ? null : enabled ? 1 : 0,
-        verifyTls == null ? null : verifyTls ? 1 : 0,
-        autoImportHostDeviceId !== undefined ? 1 : 0,
-        autoImportHostDeviceId ?? null,
-        updatedAt,
-        source.id,
-      );
+      db.transaction(() => {
+        const updatedAt = new Date().toISOString();
+        db.prepare(
+          `
+          UPDATE dockerImportSources
+          SET enabled = COALESCE(?, enabled),
+              verifyTls = COALESCE(?, verifyTls),
+              autoImportHostDeviceId = CASE WHEN ? THEN ? ELSE autoImportHostDeviceId END,
+              inventoryOptions = COALESCE(?, inventoryOptions),
+              updatedAt = ?
+          WHERE id = ?
+        `,
+        ).run(
+          enabled == null ? null : enabled ? 1 : 0,
+          verifyTls == null ? null : verifyTls ? 1 : 0,
+          autoImportHostDeviceId !== undefined ? 1 : 0,
+          autoImportHostDeviceId ?? null,
+          options ? JSON.stringify(options) : null,
+          updatedAt,
+          source.id,
+        );
+        if (options && !options.observeNetwork) {
+          db.prepare("UPDATE dockerContainerLinks SET networkObservations = NULL WHERE sourceId = ?").run(source.id);
+        }
+      })();
       return listDockerImportSources(source.labId).find(
         (entry) => entry.id === source.id,
       );

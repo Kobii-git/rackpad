@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const hi = {
+  "Allow names": "अनुमत नाम",
+  "Ignore names": "अनदेखे नाम",
+  "Record IP addresses and port mappings": "आईपी पते और पोर्ट मैपिंग रिकॉर्ड करें",
   "Proxmox observations": "Proxmox अवलोकन",
   "Proxmox sync review": "Proxmox सिंक की समीक्षा",
   "Proxmox VMID": "Proxmox गेस्ट का VMID",

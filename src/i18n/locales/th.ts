@@ -1,6 +1,9 @@
 import type { TranslationMap } from "../base";
 
 export const th = {
+  "Allow names": "ชื่อที่อนุญาต",
+  "Ignore names": "ชื่อที่ละเว้น",
+  "Record IP addresses and port mappings": "บันทึกที่อยู่ IP และการแมปพอร์ต",
   "Proxmox observations": "ข้อมูลที่สังเกตจาก Proxmox",
   "Proxmox sync review": "ตรวจสอบการซิงค์ Proxmox",
   "Proxmox VMID": "VMID ของเกสต์ Proxmox",
