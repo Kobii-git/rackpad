@@ -487,6 +487,7 @@ export const vi = {
   "Manufacturer": "Nhà sản xuất",
   "Model": "người mẫu",
   "Serial number": "Số sê-ri",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "Thay đổi IP quản lý sẽ giữ nguyên phân bổ IPAM. Hãy xem lại các địa chỉ này trong IPAM.",
   "Management IP": "IP quản lý",
   "Network mode": "Chế độ mạng",
   "MAC address": "Địa chỉ MAC",

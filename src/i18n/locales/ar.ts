@@ -487,6 +487,7 @@ export const ar = {
   "Manufacturer": "الشركة المصنّعة",
   "Model": "الطراز",
   "Serial number": "الرقم التسلسلي",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "لا تغيّر تعديلات عنوان IP للإدارة تخصيصات IPAM. راجع هذه العناوين في IPAM.",
   "Management IP": "IP الإدارة",
   "Network mode": "وضع الشبكة",
   "MAC address": "عنوان MAC",

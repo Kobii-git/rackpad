@@ -487,6 +487,7 @@ export const fa = {
   "Manufacturer": "سازنده",
   "Model": "مدل",
   "Serial number": "شماره سریال",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "با تغییر IP مدیریت، تخصیص‌های IPAM تغییر نمی‌کنند. این نشانی‌ها را در IPAM بررسی کنید.",
   "Management IP": "IP مدیریت",
   "Network mode": "حالت شبکه",
   "MAC address": "آدرس MAC",

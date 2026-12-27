@@ -125,6 +125,14 @@ export interface McpTokenRecord {
   revokedAt: string | null;
 }
 
+export type McpDeviceField = "macAddress" | "managementIp" | "serial" | "cpuCores" | "memoryGb" | "storageGb" | "specs";
+
+export interface McpDeviceUpdate {
+  id: string;
+  hostname: string;
+  changes: Array<{ field: McpDeviceField; before: string | number | null; after: string | number | null }>;
+}
+
 export interface McpProposalRecord {
   id: string;
   labId: string;
@@ -138,6 +146,8 @@ export interface McpProposalRecord {
     ports: Array<{ id: string; deviceId: string; name: string }>;
     connections: Array<{ id: string; fromPortId: string; toPortId: string }>;
     warnings: string[];
+    existingIpamAddresses?: string[];
+    deviceUpdates?: McpDeviceUpdate[];
   };
   batch?: unknown;
 }

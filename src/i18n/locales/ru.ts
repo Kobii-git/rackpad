@@ -487,6 +487,7 @@ export const ru = {
   "Manufacturer": "Производитель",
   "Model": "Модель",
   "Serial number": "Серийный номер",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "При изменении IP-адреса управления назначения IPAM остаются прежними. Проверьте эти адреса в IPAM.",
   "Management IP": "IP управления",
   "Network mode": "Режим сети",
   "MAC address": "MAC-адрес",

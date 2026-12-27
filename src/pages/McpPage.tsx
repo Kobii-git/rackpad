@@ -4,9 +4,68 @@ import { KeyRound } from "lucide-react";
 import { TopBar } from "@/components/layout/TopBar";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
-import { api, type McpProposalRecord, type McpTokenRecord } from "@/lib/api";
+import { api, type McpDeviceField, type McpDeviceUpdate, type McpProposalRecord, type McpTokenRecord } from "@/lib/api";
 import { loadAll, useStore } from "@/lib/store";
 import { useI18n } from "@/i18n";
+import type { TranslationKey } from "@/i18n/translations";
+
+const deviceFieldLabels: Record<McpDeviceField, TranslationKey> = {
+  macAddress: "MAC address",
+  managementIp: "Management IP",
+  serial: "Serial",
+  cpuCores: "CPU cores",
+  memoryGb: "Memory (GB)",
+  storageGb: "Storage (GB)",
+  specs: "Specs",
+};
+
+function ProposalWarning({ warning }: { warning: string }) {
+  const { t } = useI18n();
+  const duplicate = /^Duplicate MAC address ([0-9a-f:]{17}) on (\d+) devices in this lab\.$/i.exec(warning);
+  if (duplicate) {
+    return <p role="alert">{t("Duplicate MAC addresses")} · <code>{duplicate[1]}</code> · {t("Devices")} {duplicate[2]}</p>;
+  }
+  if (warning === "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.") {
+    return <p role="alert">{t("Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.")}</p>;
+  }
+  return <p role="alert">{warning}</p>;
+}
+
+function DeviceUpdateReview({ updates }: { updates: McpDeviceUpdate[] }) {
+  const { t } = useI18n();
+  return (
+    <div className="space-y-3" data-testid="mcp-review-device-updates">
+      {updates.map((device) => (
+        <div key={device.id} className="overflow-x-auto rounded-md bg-[var(--surface-2)] p-3">
+          <h3 id={`mcp-review-device-${encodeURIComponent(device.id)}`}
+            className="mb-2 flex flex-wrap items-baseline gap-x-2 break-all text-sm">
+            <Link to={`/devices/${encodeURIComponent(device.id)}`} className="font-semibold underline">{device.hostname}</Link>
+            <code className="text-xs text-[var(--text-secondary)]">{device.id}</code>
+          </h3>
+          <table className="w-full table-fixed text-left text-sm"
+            aria-labelledby={`mcp-review-device-${encodeURIComponent(device.id)}`}>
+            <thead>
+              <tr className="text-[var(--text-secondary)]">
+                <th scope="col" className="w-1/4 pb-1 pr-2">{t("Name")}</th>
+                <th scope="col" className="pb-1 pr-2">{t("From")}</th>
+                <th scope="col" className="pb-1">{t("To")}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {device.changes.map(({ field, before, after }) => (
+                <tr key={field} className="border-t border-[var(--border-subtle)] align-top">
+                  <th scope="row" className="break-words py-1 pr-2 font-medium">{t(deviceFieldLabels[field])}</th>
+                  <td className="whitespace-pre-wrap break-words py-1 pr-2">{before ?? t("None")}</td>
+                  <td className="whitespace-pre-wrap break-words py-1">{after ?? t("None")}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ))}
+    </div>
+  );
+}
 
 export default function McpPage() {
   const { t } = useI18n();
@@ -16,7 +75,8 @@ export default function McpPage() {
   const user = useStore((state) => state.currentUser);
   const [tokens, setTokens] = useState<McpTokenRecord[]>([]);
   const [proposals, setProposals] = useState<McpProposalRecord[]>([]);
-  const [review, setReview] = useState<McpProposalRecord | null>(null);
+  const [loadedReview, setReview] = useState<McpProposalRecord | null>(null);
+  const review = loadedReview?.id === reviewId ? loadedReview : null;
   const [name, setName] = useState("");
   const [capability, setCapability] = useState<"read" | "write">("read");
   const [labIds, setLabIds] = useState<string[]>([]);
@@ -42,10 +102,15 @@ export default function McpPage() {
 
   useEffect(() => {
     if (!reviewId) { setReview(null); return; }
-    void api.getMcpProposal(reviewId).then(setReview).catch((caught: unknown) => {
+    let current = true;
+    void api.getMcpProposal(reviewId).then((proposal) => {
+      if (current) setReview(proposal);
+    }).catch((caught: unknown) => {
+      if (!current) return;
       setReview(null);
       setError(caught instanceof Error ? caught.message : String(caught));
     });
+    return () => { current = false; };
   }, [reviewId]);
 
   const allowedLabs = labs.filter((lab) => capability === "read" || user?.role === "admin" ||
@@ -112,16 +177,25 @@ export default function McpPage() {
               <div className="text-xs text-[var(--text-secondary)]">
                 {t("Lab")}: {labs.find((lab) => lab.id === review.labId)?.name ?? review.labId} · {review.expiresAt}
               </div>
-              <div className="grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
-                <span>{t("Racks")}: {review.summary.racks.length}</span>
-                <span>{t("Devices")}: {review.summary.devices.length}</span>
-                <span>{t("Ports")}: {review.summary.ports.length}</span>
-                <span>{t("Connections")}: {review.summary.connections.length}</span>
-              </div>
-              <pre className="max-h-80 overflow-auto rounded bg-[var(--surface-2)] p-3 text-xs" data-testid="mcp-review-batch">
-                {JSON.stringify(review.batch, null, 2)}
-              </pre>
-              {review.summary.warnings.map((warning) => <p key={warning} role="alert">{warning}</p>)}
+              {review.summary.deviceUpdates ? <DeviceUpdateReview updates={review.summary.deviceUpdates} /> : (
+                <>
+                  <div className="grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
+                    <span>{t("Racks")}: {review.summary.racks.length}</span>
+                    <span>{t("Devices")}: {review.summary.devices.length}</span>
+                    <span>{t("Ports")}: {review.summary.ports.length}</span>
+                    <span>{t("Connections")}: {review.summary.connections.length}</span>
+                  </div>
+                  <pre tabIndex={0} aria-label={t("Review")}
+                    className="max-h-80 overflow-auto rounded bg-[var(--surface-2)] p-3 text-xs"
+                    data-testid="mcp-review-batch">
+                    {JSON.stringify(review.batch, null, 2)}
+                  </pre>
+                </>
+              )}
+              {review.summary.warnings.map((warning) => <ProposalWarning key={warning} warning={warning} />)}
+              {!!review.summary.existingIpamAddresses?.length && (
+                <p>{t("IPs allocated")} · {review.summary.existingIpamAddresses.join(", ")}</p>
+              )}
               <Button onClick={() => void apply()} disabled={busy || user?.role === "viewer"} data-testid="mcp-apply">
                 {busy ? t("Applying...") : t("Apply")}
               </Button>

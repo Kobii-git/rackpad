@@ -6727,6 +6727,8 @@ test("MCP token UI shows credentials once and reviews an SDK proposal", async ({
   test.skip(process.env.MCP_ENABLED !== "1", "Run with MCP_ENABLED=1 to exercise the opt-in endpoint.");
   const headers = { Authorization: `Bearer ${token}` };
   let rackId: string | undefined;
+  let deviceId: string | undefined;
+  const hostname = `mcp-review-${randomUUID()}`;
   const tokenName = `E2E MCP client ${randomUUID()}`;
   await authenticate(page);
   await page.goto("/mcp");
@@ -6750,15 +6752,21 @@ test("MCP token UI shows credentials once and reviews an SDK proposal", async ({
     }));
     const proposal = await client.callTool({ name: "propose_inventory", arguments: {
       labId: "lab_home", racks: [{ key: "e2e", name: "MCP review E2E" }],
-      devices: [], ports: [], connections: [],
+      devices: [{ key: "device", hostname, deviceType: "server", managementIp: "192.0.2.51",
+        macAddress: "02:00:00:00:00:51", cpuCores: 8, memoryGb: 16, specs: "Before update" }],
+      ports: [], connections: [],
     } });
     expect(proposal.isError).toBeUndefined();
     const first = proposal.content[0] as { type: string; text: string };
     expect(first.type).toBe("text");
-    const draft = JSON.parse(first.text) as { id: string; reviewLink: string; summary: { racks: Array<{ id: string }> } };
+    const draft = JSON.parse(first.text) as {
+      id: string; reviewLink: string; summary: { racks: Array<{ id: string }>; devices: Array<{ id: string }> };
+    };
     rackId = draft.summary.racks[0].id;
+    deviceId = draft.summary.devices[0].id;
     await page.goto(draft.reviewLink);
     await expect(page.getByTestId("mcp-review-batch")).toContainText("MCP review E2E");
+    await expect(page.getByTestId("mcp-review-batch")).toContainText("192.0.2.51");
     const axe = await new AxeBuilder({ page }).analyze();
     expect(axe.violations.filter((item) => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);
     await page.getByTestId("mcp-apply").click();
@@ -6767,8 +6775,44 @@ test("MCP token UI shows credentials once and reviews an SDK proposal", async ({
     expect(created.status()).toBe(200);
     const replay = await request.post(`/api/mcp-proposals/${draft.id}/apply`, { headers });
     expect(replay.status()).toBe(404);
+    const before = await request.get(`/api/devices/${deviceId}`, { headers });
+    expect(before.status()).toBe(200);
+    expect(await before.json()).toMatchObject({ managementIp: "192.0.2.51", memoryGb: 16, specs: "Before update" });
+
+    const update = await client.callTool({ name: "propose_device_updates", arguments: {
+      labId: "lab_home", devices: [{ deviceId, changes: { managementIp: "192.0.2.52", memoryGb: 32 } }],
+    } });
+    expect(update.isError).toBeUndefined();
+    const updateDraft = JSON.parse((update.content[0] as { text: string }).text) as { id: string; reviewLink: string };
+    await page.goto(updateDraft.reviewLink);
+    const updateReview = page.getByTestId("mcp-review-device-updates");
+    await expect(page.getByRole("alert").filter({ hasText: "leave IPAM allocations unchanged" })).toBeVisible();
+    await expect(updateReview.getByRole("link", { name: hostname })).toHaveAttribute("href", `/devices/${deviceId}`);
+    const changes = updateReview.getByRole("table", { name: `${hostname} ${deviceId}` });
+    const ip = changes.getByRole("row", { name: /Management IP/ });
+    await expect(ip.getByRole("cell")).toHaveText(["192.0.2.51", "192.0.2.52"]);
+    const memory = changes.getByRole("row", { name: /Memory/ });
+    await expect(memory.getByRole("cell")).toHaveText(["16", "32"]);
+    const updateAxe = await new AxeBuilder({ page }).analyze();
+    expect(updateAxe.violations.filter((item) => ["serious", "critical"].includes(item.impact ?? ""))).toEqual([]);
+    expect(await (await request.get(`/api/devices/${deviceId}`, { headers })).json()).toMatchObject({ memoryGb: 16 });
+    await page.getByTestId("mcp-apply").click();
+    await expect(page).toHaveURL(/\/mcp$/);
+    const after = await request.get(`/api/devices/${deviceId}`, { headers });
+    expect(after.status()).toBe(200);
+    expect(await after.json()).toMatchObject({ managementIp: "192.0.2.52", memoryGb: 32, specs: "Before update" });
+    const updateReplay = await request.post(`/api/mcp-proposals/${updateDraft.id}/apply`, { headers });
+    expect(updateReplay.status()).toBe(404);
+    const duplicate = await client.callTool({ name: "propose_inventory", arguments: {
+      labId: "lab_home", devices: [{ key: "peer", hostname: `${hostname}-peer`, deviceType: "server", macAddress: "020000000051" }],
+    } });
+    expect(duplicate.isError).toBeUndefined();
+    await page.goto(JSON.parse((duplicate.content[0] as { text: string }).text).reviewLink);
+    await expect(page.getByRole("alert").filter({ hasText: "Duplicate MAC addresses" }))
+      .toContainText("02:00:00:00:00:51 · Devices 2");
   } finally {
     await client.close();
+    if (deviceId) await request.delete(`/api/devices/${deviceId}`, { headers });
     if (rackId) await request.delete(`/api/racks/${rackId}`, { headers });
   }
   await page.getByText(tokenName, { exact: false }).locator("..").getByRole("button", { name: "Revoke", exact: true }).click();

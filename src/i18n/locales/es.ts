@@ -487,6 +487,7 @@ export const es = {
   "Manufacturer": "Fabricante",
   "Model": "Modelo",
   "Serial number": "Número de serie",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "Los cambios en la IP de gestión mantienen las asignaciones de IPAM. Revisa estas direcciones en IPAM.",
   "Management IP": "IP de gestión",
   "Network mode": "Modo de red",
   "MAC address": "Dirección MAC",

@@ -487,6 +487,7 @@ export const uk = {
   "Manufacturer": "Виробник",
   "Model": "Модель",
   "Serial number": "Серійний номер",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "Зміна IP-адреси керування залишає призначення IPAM без змін. Перевірте ці адреси в IPAM.",
   "Management IP": "IP керування",
   "Network mode": "Режим мережі",
   "MAC address": "MAC-адреса",
