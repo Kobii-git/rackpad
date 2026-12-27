@@ -487,6 +487,7 @@ export const id = {
   "Manufacturer": "Produsen",
   "Model": "Model",
   "Serial number": "Nomor seri",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "Perubahan IP manajemen tidak mengubah alokasi IPAM. Tinjau alamat ini di IPAM.",
   "Management IP": "IP manajemen",
   "Network mode": "Mode jaringan",
   "MAC address": "Alamat MAC",

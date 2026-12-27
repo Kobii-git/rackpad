@@ -487,6 +487,7 @@ export const af = {
   "Manufacturer": "Vervaardiger",
   "Model": "Model",
   "Serial number": "Reeksnommer",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "Veranderings aan die bestuurs-IP laat IPAM-toekennings onveranderd. Gaan hierdie adresse in IPAM na.",
   "Management IP": "Bestuur-IP",
   "Network mode": "Netwerkmodus",
   "MAC address": "MAC-adres",

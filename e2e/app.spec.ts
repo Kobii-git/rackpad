@@ -6786,6 +6786,7 @@ test("MCP token UI shows credentials once and reviews an SDK proposal", async ({
     const updateDraft = JSON.parse((update.content[0] as { text: string }).text) as { id: string; reviewLink: string };
     await page.goto(updateDraft.reviewLink);
     const updateReview = page.getByTestId("mcp-review-device-updates");
+    await expect(page.getByRole("alert").filter({ hasText: "leave IPAM allocations unchanged" })).toBeVisible();
     await expect(updateReview.getByRole("link", { name: hostname })).toHaveAttribute("href", `/devices/${deviceId}`);
     const changes = updateReview.getByRole("table", { name: `${hostname} ${deviceId}` });
     const ip = changes.getByRole("row", { name: /Management IP/ });

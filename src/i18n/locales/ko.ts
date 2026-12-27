@@ -487,6 +487,7 @@ export const ko = {
   "Manufacturer": "제조사",
   "Model": "모델",
   "Serial number": "일련 번호",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "관리 IP를 변경해도 IPAM 할당은 그대로 유지됩니다. IPAM에서 이 주소들을 검토하세요.",
   "Management IP": "관리 IP",
   "Network mode": "네트워크 모드",
   "MAC address": "MAC 주소",

@@ -487,6 +487,7 @@ export const nl = {
   "Manufacturer": "Fabrikant",
   "Model": "Model",
   "Serial number": "Serienummer",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "Bij een wijziging van het beheer-IP blijven IPAM-toewijzingen ongewijzigd. Controleer deze adressen in IPAM.",
   "Management IP": "Beheer-IP",
   "Network mode": "Netwerkmodus",
   "MAC address": "MAC-adres",

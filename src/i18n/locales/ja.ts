@@ -487,6 +487,7 @@ export const ja = {
   "Manufacturer": "メーカー",
   "Model": "モデル",
   "Serial number": "シリアル番号",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "管理 IP を変更しても IPAM の割り当ては変わりません。IPAM でこれらのアドレスを確認してください。",
   "Management IP": "管理 IP",
   "Network mode": "ネットワークモード",
   "MAC address": "MAC アドレス",

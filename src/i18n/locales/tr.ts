@@ -487,6 +487,7 @@ export const tr = {
   "Manufacturer": "Üretici",
   "Model": "Modeli",
   "Serial number": "Seri numarası",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "Yönetim IP’si değiştiğinde IPAM tahsisleri aynı kalır. Bu adresleri IPAM’de gözden geçirin.",
   "Management IP": "Yönetim IP",
   "Network mode": "Ağ modu",
   "MAC address": "MAC adresi",

@@ -487,6 +487,7 @@ export const th = {
   "Manufacturer": "ผู้ผลิต",
   "Model": "รุ่น",
   "Serial number": "หมายเลขซีเรียล",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "การเปลี่ยน IP การจัดการจะคงการจัดสรร IPAM ไว้ตามเดิม ตรวจสอบที่อยู่เหล่านี้ใน IPAM",
   "Management IP": "IP การจัดการ",
   "Network mode": "โหมดเครือข่าย",
   "MAC address": "ที่อยู่ MAC",

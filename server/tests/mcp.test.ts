@@ -243,7 +243,9 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
         { field: "specs", before: "Fixture hardware", after: "Updated hardware" },
       ],
     }]);
-    assert.deepEqual(updateDraft.summary.warnings, ["Duplicate MAC address 02:00:00:00:00:22 on 2 devices in this lab."]);
+    const ipamWarning = "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.";
+    assert.deepEqual(updateDraft.summary.warnings, ["Duplicate MAC address 02:00:00:00:00:22 on 2 devices in this lab.", ipamWarning]);
+    assert.deepEqual(updateDraft.summary.existingIpamAddresses, []);
     const readUpdate = await app.inject({ method: "GET", url: `/api/mcp-proposals/${updateDraft.id}`, headers });
     assert.equal(readUpdate.statusCode, 200, readUpdate.body);
     assert.deepEqual(json(readUpdate).summary, updateDraft.summary);
@@ -251,8 +253,14 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
       headers: { authorization: `Bearer ${issued.token}` } })).statusCode, 401);
     assert.equal((await app.inject({ method: "POST", url: `/api/mcp-proposals/${updateDraft.id}/apply`,
       headers: viewerHeaders })).statusCode, 404);
+    // Background polling and edits outside this proposal must survive Apply.
+    db.prepare("UPDATE devices SET lastSeen = CURRENT_TIMESTAMP, status = 'online' WHERE id IN (?, ?)").run(deviceId, peerId);
+    db.prepare("UPDATE devices SET specs = 'Independent edit' WHERE id = ?").run(peerId);
+    db.prepare("UPDATE ports SET linkState = 'up' WHERE deviceId = ?").run(deviceId);
     const appliedUpdate = await app.inject({ method: "POST", url: `/api/mcp-proposals/${updateDraft.id}/apply`, headers });
     assert.equal(appliedUpdate.statusCode, 200, appliedUpdate.body);
+    assert.equal(db.prepare("SELECT specs FROM devices WHERE id = ?").pluck().get(peerId), "Independent edit");
+    assert.equal(db.prepare("SELECT status FROM devices WHERE id = ?").pluck().get(deviceId), "online");
     const updatedFields = { ...createdFields, ...changes, macAddress: "02:00:00:00:00:22" };
     assert.deepEqual(readDevice(), updatedFields);
     assert.equal(db.prepare("SELECT ignoreDuplicateMac FROM devices WHERE id = ?").pluck().get(deviceId), 0);
@@ -303,12 +311,32 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
       db.exec("DROP TRIGGER mcp_test_update_failure");
     }
 
+    const addressDraft = async (managementIp: string | null) => {
+      const proposal = await proposeUpdates([{ deviceId, changes: { managementIp } }]);
+      assert.equal(proposal.isError, undefined, firstText(proposal.content));
+      return JSON.parse(firstText(proposal.content));
+    };
+    const applyDraft = (id: string) => app.inject({ method: "POST", url: `/api/mcp-proposals/${id}/apply`, headers });
+    const beforeAllocation = await addressDraft("192.0.2.31");
+    db.prepare("INSERT INTO subnets (id, labId, cidr, name) VALUES ('ipam-review', ?, '192.0.2.0/24', 'Review')").run(labId);
+    db.prepare(`INSERT INTO ipAssignments (id, subnetId, ipAddress, assignmentType, deviceId)
+      VALUES ('primary', 'ipam-review', '192.0.2.21', 'device', ?), ('peer', 'ipam-review', '192.0.2.31', 'device', ?)`)
+      .run(deviceId, peerId);
+    assert.equal((await applyDraft(beforeAllocation.id)).statusCode, 409);
+    assert.equal((await applyDraft(beforeAllocation.id)).statusCode, 404);
+    assert.deepEqual(readDevice(), { ...updatedFields, specs: "Operator edit" });
+    const clearing = await addressDraft(null);
+    assert.deepEqual(clearing.summary.warnings, [ipamWarning]);
+    assert.deepEqual(clearing.summary.existingIpamAddresses, ["192.0.2.21"]);
+    const beforeGuest = await addressDraft("192.0.2.31");
     const sharedGuest = await app.inject({ method: "POST", url: "/api/devices", headers, payload: {
       labId, hostname: "host-shared-mcp-guest", deviceType: "container", placement: "virtual",
       parentDeviceId: deviceId, networkMode: "host-shared", managementIp: "192.0.2.21",
     } });
     assert.equal(sharedGuest.statusCode, 201, sharedGuest.body);
     const guestId = String(json(sharedGuest).id);
+    assert.equal((await applyDraft(beforeGuest.id)).statusCode, 409);
+    assert.equal(db.prepare("SELECT COUNT(*) FROM auditLog WHERE action = 'mcp.proposal.device.update'").pluck().get(), 1);
     assert.equal((await proposeUpdates([{ deviceId: guestId, changes: { managementIp: "192.0.2.55" } }])).isError, true);
     const inheritance = await proposeUpdates([
       { deviceId, changes: { managementIp: "192.0.2.31" } },
@@ -316,6 +344,8 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
     ]);
     assert.equal(inheritance.isError, undefined, firstText(inheritance.content));
     const inheritedDraft = JSON.parse(firstText(inheritance.content));
+    assert.deepEqual(inheritedDraft.summary.warnings, [ipamWarning]);
+    assert.deepEqual(inheritedDraft.summary.existingIpamAddresses, ["192.0.2.21", "192.0.2.31"]);
     assert.deepEqual(inheritedDraft.summary.deviceUpdates, [
       { id: deviceId, hostname: "proposed-device", changes: [
         { field: "managementIp", before: "192.0.2.21", after: "192.0.2.31" },
@@ -331,6 +361,8 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
     assert.equal(inheritedApply.statusCode, 200, inheritedApply.body);
     assert.deepEqual(guestAddress.get(guestId), { managementIp: "192.0.2.31", cpuCores: 2 });
     assert.deepEqual(guestAddress.get(deviceId), { managementIp: "192.0.2.31", cpuCores: 12 });
+    assert.deepEqual(db.prepare("SELECT ipAddress, deviceId FROM ipAssignments WHERE subnetId = 'ipam-review' ORDER BY ipAddress").all(),
+      [{ ipAddress: "192.0.2.21", deviceId }, { ipAddress: "192.0.2.31", deviceId: peerId }]);
     assert.equal(db.prepare("SELECT COUNT(*) FROM auditLog WHERE action = 'mcp.proposal.device.update' AND entityId = ?")
       .pluck().get(guestId), 1);
 
@@ -349,6 +381,22 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
       ports: [], connections: [],
     } });
     assert.equal(existingHostname.isError, true);
+
+    const macEdit = await proposeUpdates([{ deviceId, changes: { macAddress: "020000000044" } }]);
+    assert.equal(macEdit.isError, undefined);
+    const macDraft = JSON.parse(firstText(macEdit.content));
+    assert.deepEqual(macDraft.summary.warnings, []);
+    db.prepare("UPDATE devices SET macAddress = '02:00:00:00:00:44' WHERE id = ?").run(peerId);
+    assert.equal((await applyDraft(macDraft.id)).statusCode, 409);
+    assert.equal(db.prepare("SELECT macAddress FROM devices WHERE id = ?").pluck().get(deviceId), "02:00:00:00:00:22");
+
+    const polled = await client.callTool({ name: "propose_inventory", arguments: {
+      labId, racks: [{ key: "poll", name: "Monitoring Rack" }], devices: [], ports: [], connections: [],
+    } });
+    assert.equal(polled.isError, undefined);
+    db.prepare("UPDATE devices SET lastSeen = NULL, status = 'offline' WHERE id = ?").run(peerId);
+    db.prepare("UPDATE ports SET linkState = 'down' WHERE deviceId = ?").run(deviceId);
+    assert.equal((await applyDraft(JSON.parse(firstText(polled.content)).id)).statusCode, 200);
 
     const stale = await client.callTool({ name: "propose_inventory", arguments: {
       labId, racks: [{ key: "stale", name: "Stale Rack" }], devices: [], ports: [], connections: [],
@@ -381,13 +429,15 @@ test("real MCP SDK client previews one lab batch and a person applies it once", 
     } });
     assert.equal(rollbackDraftResponse.isError, undefined);
     const rollbackDraftId = (JSON.parse(firstText(rollbackDraftResponse.content)) as { id: string }).id;
+    const rackAudits = db.prepare("SELECT COUNT(*) FROM auditLog WHERE action = 'mcp.proposal.rack.create'").pluck();
+    assert.equal(rackAudits.get(), 2);
     db.exec(`CREATE TRIGGER mcp_test_failure BEFORE INSERT ON devices
       WHEN NEW.hostname = 'forced-failure' BEGIN SELECT RAISE(ABORT, 'test apply failure'); END;`);
     try {
       const failedApply = await app.inject({ method: "POST", url: `/api/mcp-proposals/${rollbackDraftId}/apply`, headers });
       assert.equal(failedApply.statusCode, 500);
       assert.equal((db.prepare("SELECT COUNT(*) AS n FROM racks WHERE name = 'Atomic Rack'").get() as { n: number }).n, 0);
-      assert.equal((db.prepare("SELECT COUNT(*) AS n FROM auditLog WHERE action = 'mcp.proposal.rack.create'").get() as { n: number }).n, 1);
+      assert.equal(rackAudits.get(), 2);
     } finally { db.exec("DROP TRIGGER mcp_test_failure"); }
 
     const expiringDraftResponse = await client.callTool({ name: "propose_inventory", arguments: {

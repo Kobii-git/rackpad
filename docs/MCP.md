@@ -25,17 +25,22 @@ affect at most 100 devices, including any host-shared devices.
 Omit a field to preserve its value, or send `null` to clear it. MAC addresses are
 validated and normalized to lowercase colon-delimited form. A duplicate MAC in
 the lab appears as a review warning. Management IP is an IPv4 inventory field.
-Manage IPAM allocations separately. To change a host-shared device's management
-IP, propose changing its parent. The review includes the inherited changes.
+The preview warns when you add, change or clear a management address and lists
+old and proposed addresses already allocated in this lab. Check IPAM separately
+before applying. Existing allocations stay with their owners, and a new
+inventory address does not reserve it. To change a host-shared device's
+management IP, propose changing its parent. The review includes inherited changes.
 
 Both proposal tools preview the complete batch in a rollback-only SQLite
 transaction and return a summary, warnings, one-hour expiry, and review link.
 Open the link as the **same Rackpad user** who owns the token. The update review
 shows the current and proposed values for each changed field. Apply runs in the
 browser after the server rechecks write permission and inventory. It audits the
-changes in one transaction and consumes the draft. If inventory changed,
-validation fails, or the draft expired, create a new proposal. Restarting
-Rackpad discards pending drafts.
+changes in one transaction and consumes the draft. Changes to reviewed fields,
+inherited updates or warnings require a fresh proposal. Background status, last
+seen and port link updates do not invalidate a draft. Device updates also
+tolerate unrelated inventory edits. Create a fresh proposal after a conflict,
+validation failure, expiry or Rackpad restart.
 
 MCP token rows are excluded from JSON exports and removed from native backup snapshots, so a restore revokes them. The schema-53 migration is forward-only. Before upgrading, record a protected database snapshot and keep it paired with the prior container image. To roll back the application version, restore that pre-upgrade snapshot with the prior image; do not start an older image against a schema-53 database. Issued tokens and pending drafts must be recreated after rollback or restore.
 

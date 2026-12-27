@@ -487,6 +487,7 @@ export const zh = {
   "Manufacturer": "制造商",
   "Model": "型号",
   "Serial number": "序列号",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "更改管理 IP 会保留现有的 IPAM 分配。请在 IPAM 中检查这些地址。",
   "Management IP": "管理 IP",
   "Network mode": "网络模式",
   "MAC address": "MAC 地址",

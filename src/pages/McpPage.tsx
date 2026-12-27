@@ -180,7 +180,16 @@ export default function McpPage() {
                   </pre>
                 </>
               )}
-              {review.summary.warnings.map((warning) => <p key={warning} role="alert">{warning}</p>)}
+              {review.summary.warnings.map((warning) => (
+                <p key={warning} role="alert">
+                  {warning === "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM."
+                    ? t("Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.")
+                    : warning}
+                </p>
+              ))}
+              {!!review.summary.existingIpamAddresses?.length && (
+                <p>{t("IPs allocated")} · {review.summary.existingIpamAddresses.join(", ")}</p>
+              )}
               <Button onClick={() => void apply()} disabled={busy || user?.role === "viewer"} data-testid="mcp-apply">
                 {busy ? t("Applying...") : t("Apply")}
               </Button>

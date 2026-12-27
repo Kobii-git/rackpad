@@ -487,6 +487,7 @@ export const he = {
   "Manufacturer": "יצרן",
   "Model": "דגם",
   "Serial number": "מספר סידורי",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "שינוי כתובת ה־IP לניהול משאיר את הקצאות IPAM ללא שינוי. יש לבדוק כתובות אלה ב־IPAM.",
   "Management IP": "IP ניהול",
   "Network mode": "מצב רשת",
   "MAC address": "כתובת MAC",

@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { isDeepStrictEqual } from "node:util";
 import { db } from "../db.js";
 import { canWriteLab, fetchUserLabAccess } from "./lab-access.js";
 import { getPublicUserById } from "./auth.js";
@@ -119,6 +120,7 @@ type McpProposalSummary = {
   ports: Array<{ id: string; deviceId: string; name: string }>;
   connections: Array<{ id: string; fromPortId: string; toPortId: string }>;
   warnings: string[];
+  existingIpamAddresses?: string[];
   deviceUpdates?: DeviceUpdate[];
 };
 
@@ -168,8 +170,25 @@ function resolveRef(ref: z.infer<typeof reference>, created: Map<string, string>
   return id;
 }
 
-function labFingerprint(labId: string) {
+function proposalFingerprint(proposal: PreparedProposal) {
+  const { labId } = proposal.batch;
   const hash = createHash("sha256");
+  if (proposal.kind === "device-update") {
+    // Bind the draft to the reviewed devices and fields. Monitor results,
+    // unrelated inventory and omitted hardware fields can change independently.
+    const read = db.prepare(`
+      SELECT id, hostname, deviceType, parentDeviceId, networkMode, ignoreDuplicateMac, ${deviceFields.join(", ")}
+      FROM devices WHERE labId = ? AND id = ?
+    `);
+    for (const { deviceId, changes } of proposal.batch.devices) {
+      const row = read.get(labId, deviceId) as Record<string, unknown> | undefined;
+      if (!row) throw new ValidationError("The device must belong to the proposal lab.");
+      for (const field of deviceFields) if (changes[field] === undefined) delete row[field];
+      if (changes.macAddress === undefined) delete row.ignoreDuplicateMac;
+      hash.update(JSON.stringify(row));
+    }
+    return hash.digest("hex");
+  }
   for (const [table, sql] of [
     ["labs", "SELECT * FROM labs WHERE id = ? ORDER BY id"],
     ["rooms", "SELECT * FROM rooms WHERE labId = ? ORDER BY id"],
@@ -179,7 +198,11 @@ function labFingerprint(labId: string) {
     ["connections", "SELECT portLinks.* FROM portLinks JOIN ports ON ports.id = portLinks.fromPortId JOIN devices ON devices.id = ports.deviceId WHERE devices.labId = ? ORDER BY portLinks.id"],
   ] as const) {
     hash.update(table);
-    hash.update(JSON.stringify(db.prepare(sql).all(labId)));
+    hash.update(JSON.stringify(db.prepare(sql).all(labId), (key, value) => {
+      if (table === "devices" && (key === "lastSeen" || key === "status")) return undefined;
+      if (table === "ports" && key === "linkState") return undefined;
+      return value;
+    }));
   }
   return hash.digest("hex");
 }
@@ -398,9 +421,25 @@ function runBatch(batch: McpProposalBatch, ids: CreatedIds, actor: string | null
 }
 
 function runProposal(proposal: PreparedProposal, actor: string | null) {
-  return proposal.kind === "create"
+  const summary = proposal.kind === "create"
     ? runBatch(proposal.batch, proposal.ids, actor)
     : runDeviceUpdates(proposal.batch, actor);
+  const addresses = new Set<string>();
+  for (const device of summary.devices) if (device.managementIp) addresses.add(device.managementIp);
+  for (const device of summary.deviceUpdates ?? []) {
+    for (const change of device.changes) {
+      if (change.field !== "managementIp") continue;
+      for (const ip of [change.before, change.after]) if (typeof ip === "string") addresses.add(ip);
+    }
+  }
+  if (addresses.size) {
+    summary.warnings.push("Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.");
+    summary.existingIpamAddresses = db.prepare(`
+      SELECT DISTINCT a.ipAddress FROM ipAssignments a JOIN subnets s ON s.id = a.subnetId
+      WHERE s.labId = ? AND a.ipAddress IN (SELECT value FROM json_each(?)) ORDER BY a.ipAddress
+    `).pluck().all(summary.labId, JSON.stringify([...addresses])) as string[];
+  }
+  return summary;
 }
 
 class PreviewRollback extends Error {
@@ -419,7 +458,7 @@ function saveProposal(ownerId: string, proposal: PreparedProposal) {
   if (drafts.size >= MAX_DRAFTS) throw new ValidationError("Too many pending MCP proposals.", 429);
   try {
     db.transaction(() => {
-      const fingerprint = labFingerprint(labId);
+      const fingerprint = proposalFingerprint(proposal);
       throw new PreviewRollback(runProposal(proposal, null), fingerprint);
     }).immediate();
   } catch (error) {
@@ -485,11 +524,18 @@ export function applyMcpProposal(ownerId: string, id: string) {
     throw new ValidationError("Write access to this lab is required.", 403);
   }
   const summary = db.transaction(() => {
-    if (labFingerprint(draft.proposal.batch.labId) !== draft.fingerprint) {
-      drafts.delete(id);
-      throw new ValidationError("Inventory changed since preview. Create a new proposal.", 409);
+    try {
+      if (proposalFingerprint(draft.proposal) === draft.fingerprint) {
+        // Recheck derived changes and warnings under the write lock. A changed
+        // shared guest, duplicate MAC or IPAM allocation rolls the batch back.
+        const applied = runProposal(draft.proposal, owner.username);
+        if (isDeepStrictEqual(applied, draft.summary)) return applied;
+      }
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
     }
-    return runProposal(draft.proposal, owner.username);
+    drafts.delete(id);
+    throw new ValidationError("Inventory changed since preview. Create a new proposal.", 409);
   }).immediate();
   drafts.delete(id);
   return summary;

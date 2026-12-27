@@ -146,6 +146,7 @@ export interface McpProposalRecord {
     ports: Array<{ id: string; deviceId: string; name: string }>;
     connections: Array<{ id: string; fromPortId: string; toPortId: string }>;
     warnings: string[];
+    existingIpamAddresses?: string[];
     deviceUpdates?: McpDeviceUpdate[];
   };
   batch?: unknown;

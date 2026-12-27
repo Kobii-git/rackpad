@@ -487,6 +487,7 @@ export const hi = {
   "Manufacturer": "निर्माता",
   "Model": "मॉडल",
   "Serial number": "सीरियल नंबर",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "प्रबंधन IP बदलने पर IPAM आवंटन पहले जैसे रहते हैं। IPAM में इन पतों की समीक्षा करें।",
   "Management IP": "प्रबंधन IP",
   "Network mode": "नेटवर्क मोड",
   "MAC address": "MAC पता",

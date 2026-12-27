@@ -487,6 +487,7 @@ export const bn = {
   "Manufacturer": "নির্মাতা",
   "Model": "মডেল",
   "Serial number": "সিরিয়াল নম্বর",
+  "Management IP changes leave IPAM allocations unchanged. Review these addresses in IPAM.": "ম্যানেজমেন্ট IP পরিবর্তন করলেও IPAM বরাদ্দ অপরিবর্তিত থাকে। IPAM-এ এই ঠিকানাগুলি পর্যালোচনা করুন।",
   "Management IP": "ম্যানেজমেন্ট IP",
   "Network mode": "নেটওয়ার্ক মোড",
   "MAC address": "MAC ঠিকানা",
