@@ -27,6 +27,298 @@ async function authenticate(page: Page, request: APIRequestContext) {
   return { Authorization: `Bearer ${token}` };
 }
 
+test("device and global port editors offer the correct host bridge", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const deviceIds: string[] = [];
+  async function createDevice(deviceType: string, parentDeviceId?: string) {
+    const response = await request.post("/api/devices", {
+      headers,
+      data: {
+        labId: "lab_home",
+        hostname: `bridge-${deviceType}-${crypto.randomUUID()}`,
+        deviceType,
+        parentDeviceId,
+        placement: parentDeviceId ? "virtual" : "room",
+      },
+    });
+    expect(response.status()).toBe(201);
+    const { id } = await response.json();
+    deviceIds.unshift(id);
+    return id as string;
+  }
+
+  async function createBridge(hostDeviceId: string, name: string) {
+    const response = await request.post("/api/virtual-switches", {
+      headers, data: { hostDeviceId, name, kind: "internal" },
+    });
+    expect(response.status()).toBe(201);
+    return (await response.json()).id as string;
+  }
+
+  try {
+    const host = await createDevice("server");
+    const unrelatedHost = await createDevice("server");
+    const guest = await createDevice("vm", host);
+    const container = await createDevice("container", host);
+    const bridge = await createBridge(host, "Parent bridge");
+    const unrelatedBridge = await createBridge(unrelatedHost, "Unrelated bridge");
+    for (const deviceId of [guest, container, host]) {
+      const port = await request.post("/api/ports", {
+        headers, data: { deviceId, name: "Fixture NIC", kind: "virtual" },
+      });
+      expect(port.status()).toBe(201);
+      const portId = (await port.json()).id as string;
+      await page.goto(`/devices/${deviceId}?tab=ports`);
+      await page.getByRole("row").filter({ hasText: "Fixture NIC" }).click();
+      const bridgeSelector = page.getByLabel("Virtual switch / bridge");
+      await expect(bridgeSelector.locator(`option[value="${unrelatedBridge}"]`)).toHaveCount(0);
+      await bridgeSelector.selectOption(bridge);
+      const saved = page.waitForResponse(response =>
+        response.request().method() === "PATCH" && response.url().endsWith(`/api/ports/${portId}`),
+      );
+      await page.getByRole("button", { name: "Save port", exact: true }).click();
+      expect((await saved).ok()).toBeTruthy();
+      await page.goto(`/ports?deviceId=${deviceId}&portId=${portId}`);
+      await expect(page.getByLabel("Virtual switch / bridge")).toHaveValue(bridge);
+    }
+  } finally {
+    for (const id of deviceIds) await request.delete(`/api/devices/${id}`, { headers });
+  }
+});
+
+test("both rows show SNMP markers and monitor actions stay inside the form", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const response = await request.post("/api/devices", {
+    headers,
+    data: { labId: "lab_home", hostname: `monitor-${crypto.randomUUID()}`, deviceType: "switch", placement: "room" },
+  });
+  expect(response.status()).toBe(201);
+  const deviceId = (await response.json()).id as string;
+  try {
+    for (let number = 1; number <= 10; number++) {
+      const port = await request.post("/api/ports", {
+        headers, data: { deviceId, name: `Fixture jack ${number}`, kind: "rj45" },
+      });
+      expect(port.status()).toBe(201);
+      const portId = (await port.json()).id as string;
+      const monitor = await request.post("/api/device-monitors", {
+        headers,
+        data: {
+          deviceId, name: `Fixture target ${number}`, type: "snmp", target: "10.234.40.2",
+          portId, snmpIfIndex: number, snmpOid: `1.3.6.1.2.1.2.2.1.8.${number}`,
+          enabled: number <= 2,
+        },
+      });
+      expect(monitor.ok()).toBeTruthy();
+    }
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto(`/devices/${deviceId}?tab=ports`);
+    for (const number of [1, 2, 3, 4]) {
+      const cell = page.getByRole("button", { name: new RegExp(`^Fixture jack ${number}\\b`) });
+      await expect(cell).toBeVisible();
+      await expect(cell.getByTitle("SNMP verified")).toHaveCount(number <= 2 ? 1 : 0);
+    }
+
+    await page.getByRole("tab", { name: "Monitoring" }).click();
+    const targets = page.getByTestId("device-monitor-target");
+    await expect(targets).toHaveCount(10);
+    await targets.first().click();
+    const editor = page.getByTestId("device-monitor-editor");
+    for (const name of ["Run now", "Delete target", "Save target"]) {
+      await expect(editor.getByRole("button", { name, exact: true })).toBeVisible();
+    }
+    const editorBox = (await editor.boundingBox())!;
+    const lastTargetBox = (await targets.last().boundingBox())!;
+    expect(editorBox.y + editorBox.height).toBeLessThan(lastTargetBox.y + lastTargetBox.height);
+
+    const bindings = page.locator("details").filter({ hasText: "Review SNMP port bindings" });
+    await bindings.locator("summary").click();
+    await bindings.getByLabel("ifIndex").selectOption("2");
+    await expect(bindings).toContainText("Fixture target 2 → Fixture jack 2");
+    await bindings.getByLabel("Select a port").selectOption({ label: "Fixture jack 3" });
+    await bindings.getByRole("button", { name: "Apply changes" }).click();
+    await expect(bindings).toContainText("Ports · Fixture jack 3");
+    await expect(bindings).toContainText("Fixture target 2 → Fixture jack 3");
+    await page.reload();
+    await bindings.locator("summary").click();
+    await bindings.getByLabel("ifIndex").selectOption("2");
+    await expect(bindings).toContainText("Fixture target 2 → Fixture jack 3");
+    await bindings.getByLabel("Select a port").selectOption({ label: "None" });
+    await bindings.getByRole("button", { name: "Apply changes" }).click();
+    await expect(bindings).toContainText("Fixture target 2 → None");
+    await expect(bindings).toContainText("Ports · None");
+    await targets.first().click();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const save = editor.getByRole("button", { name: "Save target", exact: true });
+    await save.scrollIntoViewIfNeeded();
+    await expect(save).toBeInViewport();
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(391);
+  } finally {
+    await request.delete(`/api/devices/${deviceId}`, { headers });
+  }
+});
+
+test("port views distinguish observed link speed from configured capacity", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const deviceResponse = await request.post("/api/devices", {
+    headers,
+    data: { labId: "lab_home", hostname: `speed-${crypto.randomUUID()}`, deviceType: "switch", placement: "room" },
+  });
+  expect(deviceResponse.status()).toBe(201);
+  const deviceId = (await deviceResponse.json()).id as string;
+  try {
+    const port = await request.post("/api/ports", {
+      headers, data: { deviceId, name: "Speed fixture", kind: "rj45", linkState: "up", speed: "2.5G" },
+    });
+    expect(port.status()).toBe(201);
+    const portId = (await port.json()).id as string;
+    const monitor = await request.post("/api/device-monitors", {
+      headers,
+      data: {
+        deviceId, name: "Fixture link", type: "snmp", target: "10.234.40.2", portId,
+        snmpOid: "1.3.6.1.2.1.2.2.1.8.11", snmpIfIndex: 11, enabled: true,
+      },
+    });
+    expect(monitor.ok()).toBeTruthy();
+    const monitorId = (await monitor.json()).id as string;
+
+    const checkedAt = "2026-12-26T12:00:00.000Z";
+    let observedLinkSpeedMbps: number | null = 1000;
+    await page.route("**/api/device-monitors", async route => {
+      const response = await route.fetch();
+      const monitors = await response.json() as Array<{ id: string }>;
+      await route.fulfill({
+        response,
+        json: monitors.map(entry => entry.id === monitorId
+          ? { ...entry, lastCheckAt: checkedAt, observedLinkSpeedMbps }
+          : entry),
+      });
+    });
+
+    for (const url of [`/devices/${deviceId}?tab=ports`, `/ports?deviceId=${deviceId}`]) {
+      await page.goto(url);
+      const gridPort = page.getByRole("button", { name: /^Speed fixture\b/ });
+      await expect(gridPort).toContainText("2.5G");
+      await expect(gridPort).toContainText("SNMP 1 Gbps");
+      const row = page.getByRole("row").filter({ hasText: "Speed fixture" });
+      await expect(row).toContainText("Capacity 2.5G");
+      await expect(row).toContainText("Observed link speed 1 Gbps");
+      await expect(row.locator("time")).toHaveAttribute("datetime", checkedAt);
+      await gridPort.hover();
+      await expect(page.getByRole("tooltip")).toContainText("Observed link speed 1 Gbps");
+    }
+
+    observedLinkSpeedMbps = null;
+    await page.reload();
+    const row = page.getByRole("row").filter({ hasText: "Speed fixture" });
+    await expect(row).toContainText("Capacity 2.5G");
+    await expect(row).not.toContainText("Observed link speed");
+    await expect(page.getByRole("button", { name: /^Speed fixture\b/ })).not.toContainText("1 Gbps");
+  } finally {
+    await request.delete(`/api/devices/${deviceId}`, { headers });
+  }
+});
+
+test("Docker auto-import host can be selected and cleared on a saved source", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const response = await request.post("/api/devices", {
+    headers,
+    data: { labId: "lab_home", hostname: "scheduled-docker-test-host", deviceType: "server" },
+  });
+  expect(response.status()).toBe(201);
+  const host = await response.json() as { id: string };
+  const source = {
+    id: "e2e-docker-source", labId: "lab_home", name: "Fixture Docker source",
+    endpoint: "https://docker.example.test", hasToken: false, enabled: true, verifyTls: true,
+    autoImportHostDeviceId: null as string | null,
+    lastSyncMessage: "Synced 1 container(s), 1 recreated, 1 imported, 0 missing, 0 skipped.",
+  };
+  const saved: Array<string | null> = [];
+  try {
+    await page.route("**/api/imports/docker/sources?*", route => route.fulfill({ json: [source] }));
+    await page.route(`**/api/imports/docker/sources/${source.id}`, async route => {
+      expect(route.request().method()).toBe("PATCH");
+      source.autoImportHostDeviceId = route.request().postDataJSON().autoImportHostDeviceId;
+      saved.push(source.autoImportHostDeviceId);
+      await route.fulfill({ json: source });
+    });
+    await page.goto("/imports");
+    const control = page.getByLabel("Auto-import host");
+    await expect(control).toHaveValue("");
+    await expect(page.getByText(source.lastSyncMessage)).toBeVisible();
+    await control.selectOption(host.id);
+    await expect.poll(() => saved).toEqual([host.id]);
+    await expect(control).toBeEnabled();
+    await expect(control).toHaveValue(host.id);
+    await control.selectOption("");
+    await expect.poll(() => saved).toEqual([host.id, null]);
+    await expect(control).toHaveValue("");
+  } finally {
+    await request.delete(`/api/devices/${host.id}`, { headers });
+  }
+});
+
+test("Docker stacks group containers by host and saved source in Compute", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const ids: string[] = [];
+  const createDevice = async (
+    hostname: string,
+    deviceType: string,
+    parentDeviceId?: string,
+  ) => {
+    const response = await request.post("/api/devices", {
+      headers,
+      data: { labId: "lab_home", hostname, deviceType, parentDeviceId,
+        placement: parentDeviceId ? "virtual" : undefined },
+    });
+    expect(response.status(), await response.text()).toBe(201);
+    const { id } = await response.json() as { id: string };
+    ids.push(id);
+    return id;
+  };
+
+  try {
+    const host = await createDevice("stack-fixture-host", "server");
+    const otherHost = await createDevice("stack-fixture-host-two", "server");
+    const web = await createDevice("shop-web-1", "container", host);
+    const db = await createDevice("shop-db-1", "container", host);
+    const worker = await createDevice("shop-worker-1", "container", host);
+    const proxy = await createDevice("shop-proxy-1", "container", host);
+    const cache = await createDevice("shop-cache-1", "container", otherHost);
+    await createDevice("fixture-standalone", "container", host);
+    await page.route("**/api/imports/docker/stacks?labId=lab_home", route => route.fulfill({
+      json: [
+        { deviceId: web, sourceId: "docker-a", sourceName: "Engine A", kind: "compose", name: "shop" },
+        { deviceId: db, sourceId: "docker-a", sourceName: "Engine A", kind: "compose", name: "shop" },
+        { deviceId: worker, sourceId: "docker-b", sourceName: "Engine B", kind: "compose", name: "shop" },
+        { deviceId: proxy, sourceId: "docker-a", sourceName: "Engine A", kind: "swarm", name: "shop" },
+        { deviceId: cache, sourceId: "docker-a", sourceName: "Engine A", kind: "compose", name: "shop" },
+      ],
+    }));
+
+    await page.goto("/compute");
+    const stack = page.getByRole("region", { name: "shop", exact: true });
+    await expect(stack).toHaveCount(4);
+    const project = stack.filter({ has: page.getByRole("link", { name: "shop-web-1" }) });
+    await expect(project.getByRole("link", { name: "shop-db-1" })).toBeVisible();
+    await expect(project.getByRole("link")).toHaveCount(2);
+    await expect(stack.filter({ hasText: "Docker Compose · Engine B" }).getByRole("link", { name: "shop-worker-1" })).toBeVisible();
+    await expect(stack.filter({ hasText: "Docker Swarm · Engine A" }).getByRole("link", { name: "shop-proxy-1" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "fixture-standalone" })).toBeVisible();
+    await expect(stack.getByRole("link", { name: "fixture-standalone" })).toHaveCount(0);
+
+    await page.goto(`/devices/${host}?tab=compute`);
+    const panel = page.getByTestId("device-compute-panel");
+    await expect(panel.getByRole("region", { name: "shop", exact: true })).toHaveCount(3);
+    await expect(panel.getByRole("link", { name: "shop-web-1" })).toHaveAttribute("href", `/devices/${web}`);
+    await expect(panel.getByRole("link", { name: "shop-cache-1" })).toHaveCount(0);
+    await expect(panel.getByRole("link", { name: "fixture-standalone" })).toBeVisible();
+  } finally {
+    for (const id of ids.reverse()) await request.delete(`/api/devices/${id}`, { headers });
+  }
+});
+
 test("template naming makes built-in duplication and custom rename discoverable", async ({
   page,
   request,

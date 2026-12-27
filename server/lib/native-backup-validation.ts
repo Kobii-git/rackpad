@@ -2,6 +2,7 @@ import { isDeepStrictEqual } from "node:util";
 import { validateStoredProxmoxObservations } from "./integrations/proxmox-observation-model.js";
 import { validateStoredProxmoxSyncRecords } from "./integrations/proxmox-sync-review-model.js";
 import { validateStoredExternalHealth } from "./integrations/external-health-validation.js";
+import { DOCKER_STACK_CHECK_SQL } from "./docker-stack.js";
 import { validateDocumentationPdf } from "./documentation-pdf.js";
 import { validateStoredFloorplans } from "./floorplans.js";
 import { validatePublicReferenceRows } from "./public-references.js";
@@ -53,6 +54,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "ignoreTlsErrors",
     "snmpCommunityEnc",
     ...PENDING_ALERT_FIELDS,
+    "observedLinkSpeedMbps",
   ],
   deviceServices: [
     "id",
@@ -179,6 +181,8 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "lastSyncedAt",
     "createdAt",
     "updatedAt",
+    "stackKind",
+    "stackName",
   ],
   dockerImportSources: [
     "id",
@@ -193,6 +197,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "updatedAt",
     "enabled",
     "verifyTls",
+    "autoImportHostDeviceId",
   ],
   integrationRecordBindings: ["id","connectionId","providerRecordId","deviceId","sourceIdentity","updatedAt"],
   integrationLatestReadings: ["connectionId","providerRecordId","recordName","readingKey","label","value","unit","health","observedAt","collectedAt","collectionError"],
@@ -711,6 +716,21 @@ export function validateRackpadSqliteDatabase(
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Proxmox sync review schema.`);
   }
+  if (schema.version < 68 && database.prepare(
+    "SELECT 1 FROM pragma_table_info('deviceMonitors') WHERE name = 'observedLinkSpeedMbps' COLLATE NOCASE",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy SNMP link-speed schema.`);
+  }
+  if (schema.version < 69 && database.prepare(
+    "SELECT 1 FROM pragma_table_info('dockerImportSources') WHERE name = 'autoImportHostDeviceId'",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Docker auto-import schema.`);
+  }
+  if (schema.version < 70 && database.prepare(
+    "SELECT 1 FROM pragma_table_info('dockerContainerLinks') WHERE name COLLATE NOCASE IN ('stackKind', 'stackName')",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Docker stack schema.`);
+  }
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
@@ -736,6 +756,9 @@ export function validateRackpadSqliteDatabase(
       continue;
     }
     for (const column of requiredColumns) {
+      if (schema.version < 68 && table === "deviceMonitors" && column === "observedLinkSpeedMbps") continue;
+      if (schema.version < 70 && table === "dockerContainerLinks" && (column === "stackKind" || column === "stackName")) continue;
+      if (schema.version < 69 && table === "dockerImportSources" && column === "autoImportHostDeviceId") continue;
       if (schema.version < 65 && table === "vlans" && column === "segmentId") continue;
       if (schema.version < 63 && ((table === "ports" && column === "mtu") ||
           (table === "ipAssignments" && column === "skipDiscovery"))) continue;
@@ -837,6 +860,18 @@ export function validateRackpadSqliteDatabase(
     }
   }
 
+  if (schema.version >= 69 && database.prepare(`
+    SELECT 1 FROM dockerImportSources AS source LEFT JOIN devices AS host ON source.autoImportHostDeviceId = host.id
+    WHERE source.autoImportHostDeviceId IS NOT NULL AND (host.id IS NULL OR host.labId <> source.labId)
+    LIMIT 1
+  `).get()) {
+    throw new RackpadSqliteValidationError(`${label} contains a Docker auto-import host outside its source lab.`);
+  }
+  if (schema.version >= 70 && database.prepare(
+    `SELECT 1 FROM dockerContainerLinks WHERE NOT (${DOCKER_STACK_CHECK_SQL}) LIMIT 1`,
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} contains invalid Docker stack metadata.`);
+  }
   const foreignKeyFailures = database.pragma("foreign_key_check") as unknown[];
   if (foreignKeyFailures.length > 0) {
     throw new RackpadSqliteValidationError(

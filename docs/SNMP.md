@@ -10,8 +10,7 @@ only as historical design evidence and must not be used as a feature-status list
 ## What you get
 
 - **SNMP monitors** (v1 / v2c / v3) alongside ICMP / TCP / HTTP / HTTPS checks
-- **IF-MIB interface monitoring** — per-port link state, with `ifHighSpeed` used to
-  fill in a port's speed when it's blank
+- **IF-MIB interface monitoring** — per-port link state and observed link speed
 - **SNMP-verified badges** in Ports, the Dashboard, and the Visualizer
 - **Trap receiver** (v1 / v2c / authenticated v3) for `linkUp` / `linkDown` with device auto-learn
 - **Inventory sync** (opt-in) — preview/apply VLANs, subnets, and conflict-free
@@ -76,8 +75,26 @@ invalid authentication never triggers a downgrade to v2c or unsigned v3.
 
 An SNMP monitor can be linked to a specific port via its `ifIndex`. When linked,
 poll results (and matching traps) drive the port's link-state badge across Ports,
-the Dashboard, and the Visualizer. Discover/import reads IF-MIB so a port's speed
-can be auto-filled from `ifHighSpeed` when it isn't set manually.
+the Dashboard, and the Visualizer. When a poll reports that the interface is up,
+Rackpad attempts to read `ifHighSpeed` for that same interface. Ports shows the
+device-reported speed and check time alongside the configured capacity. The
+reported value depends on the device's IF-MIB implementation. A down interface
+or an unavailable speed reading clears the observation without affecting the
+availability check. Discover/import leaves the configured capacity alone.
+
+Discovery prefers an existing `ifIndex` binding, then looks for a unique port
+label. On single-switch Omada interfaces such as `two-gigabitEthernet 1/0/11`,
+it can match the physical number to `Port 11`. Ambiguous matches and logical
+interfaces without an explicit binding remain unlinked.
+
+To repair an earlier import, open **Monitoring → Review SNMP port bindings**.
+Select an ifIndex and compare the stored port with each listed ifOperStatus
+monitor. Choose its physical port and apply the change, or choose **None** to
+unlink it. This updates the stored binding and the listed monitors together.
+If a port is already assigned, move or clear its old index first. For example,
+if Port 1 holds the index for Port 28, move that index to Port 28 before
+linking the first interface. Repeat for each affected interface. No discovery,
+monitor deletion or automatic reassignment of other interfaces is needed.
 
 ## Traps
 

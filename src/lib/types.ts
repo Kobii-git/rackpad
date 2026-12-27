@@ -1089,6 +1089,7 @@ export interface DockerImportSource {
   hasToken: boolean;
   enabled: boolean;
   verifyTls: boolean;
+  autoImportHostDeviceId: ID | null;
   lastSyncAt?: string | null;
   lastSyncStatus?: string | null;
   lastSyncMessage?: string | null;
@@ -1196,6 +1197,7 @@ export interface DiscoveredSnmpInterface {
 }
 
 export interface DeviceMonitor {
+  observedLinkSpeedMbps?: number | null;
   pendingAlertKind?: "down" | "recovery" | "repeat" | null;
   pendingAlertAt?: string | null;
   lastAlertAttemptAt?: string | null;

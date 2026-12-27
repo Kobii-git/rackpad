@@ -32,7 +32,8 @@ import {
   updatePortTemplateRecord,
   useStore,
 } from "@/lib/store";
-import { buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
+import { buildObservedPortSpeeds, buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
+import { getPortVirtualSwitches } from "@/lib/virtual-switches";
 import type {
   Device,
   DeviceType,
@@ -521,6 +522,10 @@ export default function PortView() {
     () => portsByDeviceId[selectedDeviceId] ?? [],
     [portsByDeviceId, selectedDeviceId],
   );
+  const observedPortSpeeds = useMemo(
+    () => buildObservedPortSpeeds(deviceMonitors, devicePorts),
+    [deviceMonitors, devicePorts],
+  );
   const snmpVerifiedPortIds = useMemo(
     () =>
       selectedDeviceId
@@ -576,13 +581,10 @@ export default function PortView() {
   const allVisiblePortsSelected =
     visibleDevicePorts.length > 0 &&
     visibleDevicePorts.every((port) => selectedPortIds.has(port.id));
-  const candidateVirtualSwitches = useMemo(() => {
-    if (!device) return [];
-    const hostDeviceId = device.parentDeviceId ?? device.id;
-    return virtualSwitches.filter(
-      (virtualSwitch) => virtualSwitch.hostDeviceId === hostDeviceId,
-    );
-  }, [device, virtualSwitches]);
+  const candidateVirtualSwitches = useMemo(
+    () => getPortVirtualSwitches(device, virtualSwitches),
+    [device, virtualSwitches],
+  );
 
   useEffect(() => {
     if (!visibleDevicePorts.length) {
@@ -1240,6 +1242,7 @@ export default function PortView() {
                       vlansById={vlanById}
                       virtualSwitchesById={virtualSwitchById}
                       snmpVerifiedPortIds={snmpVerifiedPortIds}
+                      observedPortSpeeds={observedPortSpeeds}
                       onSelectPort={selectPort}
                       selectedPortId={selectedPortId}
                     />
@@ -1260,6 +1263,7 @@ export default function PortView() {
                           vlansById={vlanById}
                           virtualSwitchesById={virtualSwitchById}
                           snmpVerifiedPortIds={snmpVerifiedPortIds}
+                          observedPortSpeeds={observedPortSpeeds}
                           onSelectPort={selectPort}
                           selectedPortId={selectedPortId}
                           selectedPortIds={selectedPortIds}
@@ -1290,6 +1294,7 @@ export default function PortView() {
                         vlansById={vlanById}
                         virtualSwitchesById={virtualSwitchById}
                         snmpVerifiedPortIds={snmpVerifiedPortIds}
+                        observedPortSpeeds={observedPortSpeeds}
                         onSelectPort={selectPort}
                         selectedPortId={selectedPortId}
                         selectedPortIds={selectedPortIds}

@@ -187,9 +187,9 @@ skipped record kinds are called out in the preview warnings.
   `INTEGRATION_STATUS_SYNC_INTERVAL_MS` (default 5 minutes, `0` disables)
   Rackpad re-runs each enabled connection's lightweight test call and updates
   the status badge, product/version summary, and last error on the
-  Integrations panel. Disabled connections are skipped. Docker/Portainer
-  container *status* refresh has its own loop
-  (`DOCKER_STATUS_SYNC_INTERVAL_MS`).
+  Integrations panel. Disabled connections are skipped. [Docker / Portainer
+  inventory sync](DOCKER_IMPORT.md#scheduled-sync) has its own loop
+  (`DOCKER_STATUS_SYNC_INTERVAL_MS`) with per-source opt-in for new containers.
 - **Automatic (opt-in): scheduled inventory sync.** See below.
 - **Manual (default):** inventory. Pulling VLANs, subnets, DHCP ranges, and
   device previews — and applying them to IPAM — is a human action behind the

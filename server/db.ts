@@ -15,6 +15,7 @@ import {
 } from "./lib/physical-layout.js";
 import { legacyShelfGeometry } from "./lib/legacy-shelf-geometry.js";
 import { CURRENT_SCHEMA_VERSION } from "./schema-version.js";
+import { DOCKER_STACK_CHECK_SQL } from "./lib/docker-stack.js";
 import { upgradeLegacySecurityState } from "./lib/security-migration.js";
 
 export { CURRENT_SCHEMA_VERSION } from "./schema-version.js";
@@ -1762,6 +1763,35 @@ const SCHEMA_MIGRATIONS = [
       CREATE TRIGGER proxmox_sync_record_device_change AFTER UPDATE OF labId, deviceType ON devices
         WHEN NEW.labId != OLD.labId OR NEW.deviceType != OLD.deviceType
         BEGIN DELETE FROM proxmoxSyncRecords WHERE deviceId = NEW.id; END;
+    `,
+  },
+  {
+    version: 68,
+    sql: `
+      ALTER TABLE deviceMonitors ADD COLUMN observedLinkSpeedMbps INTEGER
+        CHECK (observedLinkSpeedMbps IS NULL OR
+          (type = 'snmp' AND lastCheckAt IS NOT NULL AND
+            typeof(observedLinkSpeedMbps) = 'integer' AND observedLinkSpeedMbps BETWEEN 1 AND 4294967295));
+    `,
+  },
+  {
+    version: 69,
+    sql: `
+      ALTER TABLE dockerImportSources ADD COLUMN autoImportHostDeviceId TEXT
+        REFERENCES devices(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED;
+      CREATE TRIGGER docker_auto_import_host_lab_change AFTER UPDATE OF labId ON devices
+        WHEN OLD.labId IS NOT NEW.labId
+        BEGIN
+          UPDATE dockerImportSources SET autoImportHostDeviceId = NULL
+          WHERE autoImportHostDeviceId = NEW.id AND labId <> NEW.labId;
+        END;
+    `,
+  },
+  {
+    version: 70,
+    sql: `
+      ALTER TABLE dockerContainerLinks ADD COLUMN stackKind TEXT;
+      ALTER TABLE dockerContainerLinks ADD COLUMN stackName TEXT CHECK(${DOCKER_STACK_CHECK_SQL});
     `,
   },
 ] as const;

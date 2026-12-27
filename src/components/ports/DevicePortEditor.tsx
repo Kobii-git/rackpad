@@ -28,6 +28,7 @@ import type {
 import { Save, Trash2 } from "lucide-react";
 import { formatPortLabel } from "@/lib/utils";
 import { deviceTypeBase } from "@/lib/device-types";
+import { getPortVirtualSwitches } from "@/lib/virtual-switches";
 
 function formatVlanReference(vlanId: string, vlansById: Record<string, Vlan>) {
   const vlan = vlansById[vlanId];
@@ -212,9 +213,7 @@ export function DevicePortEditor({
       }, {}),
     [virtualSwitches],
   );
-  const candidateVirtualSwitches = virtualSwitches.filter(
-    (entry) => entry.hostDeviceId === device.id,
-  );
+  const candidateVirtualSwitches = getPortVirtualSwitches(device, virtualSwitches);
   const aggregatePort = port?.aggregatePortId
     ? devicePorts.find((entry) => entry.id === port.aggregatePortId)
     : undefined;
