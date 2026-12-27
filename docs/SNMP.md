@@ -15,6 +15,8 @@ only as historical design evidence and must not be used as a feature-status list
 - **Trap receiver** (v1 / v2c / authenticated v3) for `linkUp` / `linkDown` with device auto-learn
 - **Inventory sync** (opt-in) — preview/apply VLANs, subnets, and conflict-free
   DHCP scopes from a device into IPAM, manually or on a per-device schedule
+- **Switch topology review** (opt-in) for LLDP, CDP and forwarding table
+  suggestions on the logical canvas
 
 ## Quick start (v2c)
 
@@ -141,12 +143,49 @@ panel on a device's detail page to preview a diff and apply it.
   Scheduled mirror runs do not delete inventory automatically. Last success or
   failure is retained with the schedule.
 
+## Switch topology review
+
+1. Set `SNMP_INVENTORY_SYNC=1` and retain `RACKPAD_SECRET_KEY`. Record a
+   management IP for each authorized switch. Use a read-only lab credential.
+2. Open **Device → Monitoring → Lab SNMP credentials** to add it. In
+   **SNMP inventory sync**, select the credential and choose **Save · Credential**.
+   This sets the device default used by monitoring, traps and inventory sync.
+   Check existing monitors and schedules before changing it. To remove
+   the default, select **Inline / device default** and **Clear · Credential**.
+3. Check physical port names and **Review SNMP port bindings**. Then open
+   [Review links](VISUALIZER.md#review-switch-links) in the logical canvas.
+   Only **Run now** reads selected switches. It uses their saved management
+   addresses on UDP 161 and never follows learned addresses.
+
+Rackpad reads a fixed set of columns with at most three concurrent reads per
+switch, 512 rows per column and a 12-second budget for starting requests.
+Incomplete columns are discarded. **Partial data** means a subset of columns
+was read. A successful or partial read replaces that switch's active suggestions.
+A total failure retains the previous suggestions with their original timestamps.
+No sync creates or changes a documented cable.
+
+- [LLDP](https://raw.githubusercontent.com/librenms/librenms/master/mibs/LLDP-MIB)
+  uses the advertised local port identifier. [CDP](https://raw.githubusercontent.com/cisco/cisco-mibs/main/v2/CISCO-CDP-MIB.my)
+  uses the switch interface index. Both need a unique recorded peer hostname
+  and matching physical port names. Matching ignores case and surrounding spaces.
+- [BRIDGE-MIB](https://www.rfc-editor.org/rfc/rfc4188.html) and
+  [Q-BRIDGE-MIB](https://www.rfc-editor.org/rfc/rfc4363.html) map a learned
+  MAC through the bridge port to an interface index. Rackpad skips incomplete
+  tables, shared interfaces, ambiguous MAC addresses and known wireless clients.
+  A switch can learn a MAC across intermediate equipment. Verify the actual
+  cable before confirming any suggestion.
+
+The review stores inventory IDs, protocol, observation time and dismissal
+state. It discards raw neighbor rows. Errors identify the selected switch
+without returning provider messages or secrets. Keep backups protected as
+they include the existing encrypted lab credential store.
+
 ## Environment variables
 
 | Variable              | Default   | Purpose                                                                                                                          |
 | --------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------- |
 | `RACKPAD_SECRET_KEY`  | _(unset)_ | Encrypts SNMP credentials and inline monitor communities. Required to store those secrets. Use a long random value (`openssl rand -hex 32`). |
-| `SNMP_INVENTORY_SYNC` | `0`       | Set `1` to enable VLAN, subnet, and conflict-checked DHCP scope sync.                                                            |
+| `SNMP_INVENTORY_SYNC` | `0`       | Set `1` to enable VLAN, subnet and conflict-checked DHCP scope sync and manual switch topology review. |
 | `SNMP_TRAP_ENABLED`   | `0`       | Enable/disable the trap receiver.                                                                                                |
 | `SNMP_TRAP_PORT`      | `1162`    | UDP port the trap receiver binds.                                                                                                |
 | `SNMP_TRAP_BIND`      | `0.0.0.0` | Interface the trap receiver binds to.                                                                                            |

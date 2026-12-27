@@ -1030,6 +1030,134 @@ test("Proxmox sync review shows field changes and missing devices with manual li
   }
 });
 
+test("topology review lets an operator assign a saved switch credential without running sync", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const name = "credential-" + crypto.randomUUID().slice(0, 8);
+  const device = await request.post("/api/devices", {
+    headers, data: { labId: "lab_home", hostname: name, placement: "room", deviceType: "switch" },
+  });
+  expect(device.status()).toBe(201);
+  const { id } = await device.json();
+  let credentialId: string | undefined;
+  try {
+    const credential = await request.post("/api/snmp-credentials", {
+      headers, data: { labId: "lab_home", name, version: "2c", community: "offline-fixture" },
+    });
+    expect(credential.status()).toBe(201);
+    credentialId = String((await credential.json()).id);
+    await page.route("**/api/snmp-sync/profiles", route => route.fulfill({ json: [] }));
+    await page.goto("/devices/" + id + "?tab=monitoring");
+    const selector = page.getByRole("combobox", { name: "SNMP inventory sync · Credential" });
+    await selector.selectOption(credentialId);
+    await page.getByRole("button", { name: "Save · Credential" }).click();
+    await expect(page.getByText("Device default for monitoring, traps and SNMP sync · " + name)).toBeVisible();
+    await page.reload();
+    await expect(selector).toHaveValue(credentialId);
+    await selector.selectOption("");
+    await page.getByRole("button", { name: "Clear · Credential" }).click();
+    await expect(page.getByText(/Device default for monitoring/)).toHaveCount(0);
+    expect((await (await request.get("/api/devices/" + id, { headers })).json()).snmpCredentialId).toBeNull();
+  } finally {
+    await request.delete("/api/devices/" + id, { headers });
+    if (credentialId) await request.delete("/api/snmp-credentials/" + credentialId, { headers });
+  }
+});
+
+test("topology review requires explicit switch selection and both endpoints before confirming evidence", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const headers = await authenticate(page, request);
+  const name = "topology-" + crypto.randomUUID().slice(0, 8);
+  const ids: string[] = [], ports: string[] = [];
+  try {
+    for (const deviceType of ["switch", "server"]) {
+      const device = await request.post("/api/devices", { headers, data: {
+        labId: "lab_home", hostname: name + "-" + deviceType, placement: "room", deviceType,
+      } });
+      expect(device.status()).toBe(201);
+      const { id } = await device.json();
+      ids.push(id);
+      const port = await request.post("/api/ports", { headers, data: {
+        deviceId: id, name: deviceType === "switch" ? "Gi1" : "eth0", kind: "rj45", position: 1,
+      } });
+      expect(port.status()).toBe(201);
+      ports.push((await port.json()).id);
+    }
+    const extra = await request.post("/api/ports", { headers, data: {
+      deviceId: ids[0], name: "Gi2", kind: "rj45", position: 2,
+    } });
+    expect(extra.status()).toBe(201);
+    ports.push((await extra.json()).id);
+    let excluded = false, pending = false, confirmed = false, dismissed = false;
+    await page.route("**/api/topology/**", async route => {
+      const req = route.request();
+      if (req.url().endsWith("/sync")) {
+        expect(req.postDataJSON()).toEqual({ deviceIds: [ids[0]] });
+        pending = true;
+      } else if (req.url().endsWith("/exclusions/" + ports[0])) {
+        expect(req.postDataJSON()).toEqual({ excluded: !excluded });
+        excluded = !excluded;
+      } else if (req.url().endsWith("/dismiss/other")) {
+        dismissed = true;
+      } else {
+        expect(req.method()).toBe("GET");
+      }
+      await route.fulfill({ json: {
+        enabled: true, configured: [ids[0]], excluded: excluded ? [ports[0]] : [],
+        interfaces: ports, available: excluded ? [ports[1]] : ports,
+        candidates: pending ? [...(dismissed ? [] : [{
+          id: "other", fromDeviceId: ids[0], fromPortId: ports[2], peerDeviceId: ids[1], peerPortId: ports[1],
+          observedAt: new Date().toISOString(), sources: ["LLDP"],
+        }]), {
+          id: "proof", fromDeviceId: ids[0], fromPortId: ports[0], peerDeviceId: ids[1], peerPortId: null,
+          observedAt: new Date().toISOString(), sources: ["FDB"],
+        }] : [],
+        results: [{ deviceId: ids[0], status: "partial", count: dismissed ? 1 : 2 }],
+      } });
+    });
+    await page.route("**/api/port-links", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      const payload = route.request().postDataJSON();
+      expect(payload).toMatchObject({
+        fromPortId: ports[0], toPortId: ports[1], topologyEvidenceId: "proof", physicalMode: true,
+      });
+      confirmed = true;
+      pending = false;
+      await route.fulfill({ status: 201, json: { ...payload, id: "reviewed" } });
+    });
+    await page.goto("/visualizer");
+    await page.getByLabel("Visualizer layout", { exact: true }).selectOption("logical");
+    await page.getByRole("button", { name: "Review links" }).click();
+    const review = page.getByRole("dialog", { name: "Review links" });
+    const sync = review.getByRole("button", { name: "Run now" });
+    await expect(sync).toBeDisabled();
+    await review.getByLabel("Select device").selectOption(ids[0]);
+    const port = review.getByRole("checkbox", { name: "Gi1" });
+    await port.click();
+    await expect(review.getByText("Exclude interfaces · 1")).toBeVisible();
+    await port.click();
+    await expect(review.getByText("Exclude interfaces · 0")).toBeVisible();
+    await review.getByRole("checkbox", { name: name + "-switch" }).check();
+    await sync.click();
+    await expect(review.getByText(/Partial data/)).toBeVisible();
+    await expect(review.getByText(/Inferred · FDB/)).toBeVisible();
+    await review.getByRole("article").filter({ hasText: "LLDP" }).getByRole("button", { name: "Dismiss" }).click();
+    await expect(review.getByText(/Inferred · LLDP/)).toHaveCount(0);
+    const create = review.getByRole("button", { name: "Create cable" });
+    await expect(create).toBeDisabled();
+    expect(confirmed).toBe(false);
+    await review.getByRole("combobox", { name: "Physical port" }).selectOption(ports[1]);
+    await create.click();
+    await expect(create).toHaveCount(0);
+    expect(confirmed).toBe(true);
+    await review.getByText(/Confirmed links ·/).click();
+    await expect(review.getByText(name + "-switch · Gi1 ↔ " + name + "-server · eth0")).toBeVisible();
+    await review.getByRole("button", { name: "Close" }).click();
+    await expect(review).toHaveCount(0);
+  } finally {
+    for (const id of ids.reverse()) await request.delete("/api/devices/" + id, { headers });
+  }
+});
+
 test("logical canvas keeps owner positions across refreshes and leaves rack layouts available", async ({ page, request }) => {
   await page.setViewportSize({ width: 1600, height: 900 });
   const headers = await authenticate(page, request);

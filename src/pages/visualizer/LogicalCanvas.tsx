@@ -23,6 +23,7 @@ import {
   type LogicalNode, type Point,
 } from "./logical-model";
 import { useLogicalCanvas } from "./useLogicalCanvas";
+import { TopologyDialog } from "./TopologyDialog";
 
 type Translate = (key: TranslationKey) => string;
 const kinds: Record<Category, [LucideIcon, TranslationKey | null, string]> = {
@@ -298,6 +299,7 @@ export default function LogicalCanvas() {
   const { t } = useI18n();
   const inventory = useStore(s => s);
   const [live, setLive] = useState(true);
+  const [review, setReview] = useState(false);
   const [filters, change] = useState(initial);
   const [showPanel, setShowPanel] = useState(() => window.matchMedia("(min-width: 768px)").matches);
   const [active, select] = useState<string>();
@@ -351,11 +353,15 @@ export default function LogicalCanvas() {
           <input type="checkbox" checked={filters.inferred} onChange={() => change({ ...filters, inferred: !filters.inferred })} />
           <span className="w-5 border-t-2 border-dashed border-[var(--warning)]" />{t("Inferred links")}
         </label>
+        <Button variant="outline" size="sm" disabled={saving} onClick={() => setReview(true)}>
+          <Cable />{t("Review links")}
+        </Button>
         <button type="button" disabled={saving} className={iconButton + " ms-auto"} aria-label={t("Refresh")} onClick={() => void refresh()}>
           <RefreshCw size={15} />
         </button>
         {saving && <span role="status">{t("Saving...")}</span>}
       </div>
+      {review && <TopologyDialog close={() => { setReview(false); void refresh(); }} />}
       {failure && <div role="alert" className="flex items-center gap-3 bg-[var(--danger-soft)] px-4 py-2">
         {failure === "read" ? t("Unavailable") : failure === "conflict" ? t("Position changed. Refresh and try again.") : t("Could not save position.")}
         <Button variant="outline" size="sm" onClick={() => void refresh()}>{t("Refresh")}</Button>

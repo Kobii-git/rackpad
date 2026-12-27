@@ -66,6 +66,28 @@ Where an inference source is available, its suggestions use dashed lines and an
 **Inferred** label. Recorded relationships take priority, including a cable
 explicitly hidden in the inventory.
 
+### Review switch links
+
+Open **Review links** on the logical canvas. Viewers can inspect results.
+Lab editors and administrators can select up to eight configured switches
+and choose **Run now**. The switch list shows the outcome for each device.
+Opening this panel or refreshing the canvas only reads saved observations.
+See [SNMP setup and matching rules](SNMP.md#switch-topology-review) for
+credential assignment, interface bindings and limits.
+
+- **Inferred links** shows the source, time and proposed ports. Check both
+  ends against your equipment. Use the selectors to correct either port or
+  change the peer. A device MAC alone leaves its port unknown.
+- **Create cable** requires two free physical interfaces. The new cable
+  appears in **Confirmed links** and the ordinary cable inventory. Its notes
+  and audit record identify the evidence and any correction. Edit or remove
+  it as you would any manually entered cable.
+- **Dismiss** keeps the same endpoint pair out of future syncs. Correcting a
+  suggestion also dismisses the original pair. **Exclude interfaces** skips
+  the checked ports until you uncheck them and run another sync.
+- **Connected clients** shows saved Wi-Fi associations separately. Wireless
+  membership does not establish a wired connection.
+
 ## Physical layouts
 
 - Rack-mounted equipment grouped in the left rack-elevation zone, with racks
@@ -285,7 +307,7 @@ calculated.
 
 ## Current Limits
 
-- Edit inventory records, port links and rack geometry in their own workspaces.
+- Edit inventory records, existing port links and rack geometry in their own workspaces.
 - The Visualizer does not scan the network or create cables automatically.
 - SVG rendering is intended for current homelab and small lab datasets. Very large deployments may need future virtualization.
 

@@ -52,6 +52,7 @@ export function SnmpSyncPanel({
   const [profileId, setProfileId] = useState("standard-l2-l3");
   const [policy, setPolicy] = useState<SnmpSyncPolicy>("merge");
   const [credentialId, setCredentialId] = useState(snmpCredentialId ?? "");
+  const [savingCredential, setSavingCredential] = useState(false);
   const [preview, setPreview] = useState<SnmpSyncPreview | null>(null);
   const [allowDeletes, setAllowDeletes] = useState(false);
   const [loadingProfiles, setLoadingProfiles] = useState(true);
@@ -140,6 +141,22 @@ export function SnmpSyncPanel({
       0
     );
   }, [preview]);
+
+  async function saveDeviceCredential() {
+    setSavingCredential(true);
+    setMessage("");
+    setError("");
+    try {
+      await api.updateDevice(deviceId, { snmpCredentialId: credentialId || null });
+      setPreview(null);
+      await onApplied();
+      setMessage(t("SNMP credential saved."));
+    } catch {
+      setError(t("Something went wrong. Try again."));
+    } finally {
+      setSavingCredential(false);
+    }
+  }
 
   async function handlePreview() {
     if (!target?.trim()) {
@@ -274,7 +291,7 @@ export function SnmpSyncPanel({
         <Button
           variant="outline"
           size="sm"
-          disabled={disabled || previewLoading || !target?.trim()}
+          disabled={disabled || previewLoading || savingCredential || !target?.trim()}
           onClick={() => void handlePreview()}
         >
           <RefreshCcw className="size-3.5" />
@@ -318,7 +335,8 @@ export function SnmpSyncPanel({
           <span className="rk-field-label">{t("Credential")}</span>
           <select
             value={credentialId}
-            disabled={disabled}
+            aria-label={t("SNMP inventory sync") + " · " + t("Credential")}
+            disabled={disabled || savingCredential}
             onChange={(event) => setCredentialId(event.target.value)}
             className="mt-1 h-8 w-full rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg)] px-2 text-sm"
           >
@@ -331,6 +349,22 @@ export function SnmpSyncPanel({
           </select>
         </label>
       </div>
+
+      {(credentialId || snmpCredentialId) && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-xs">
+          <span>
+            {t("Device default for monitoring, traps and SNMP sync")} ·{" "}
+            {credentials.find(c => c.id === snmpCredentialId)?.name ?? t("None")}
+          </span>
+          <Button
+            size="sm" variant="outline"
+            disabled={disabled || previewLoading || applyLoading || savingCredential || credentialId === (snmpCredentialId ?? "")}
+            onClick={() => void saveDeviceCredential()}
+          >
+            {credentialId ? t("Save") : t("Clear")} · {t("Credential")}
+          </Button>
+        </div>
+      )}
 
       {selectedProfile ? (
         <div className="text-xs text-[var(--color-fg-subtle)]">

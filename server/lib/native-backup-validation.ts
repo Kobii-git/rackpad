@@ -11,6 +11,7 @@ import { validateStoredDocumentation } from "./documentation-model.js";
 import { validateStoredFloorplans } from "./floorplans.js";
 import { validateStorageSources } from "./storage-observation-model.js";
 import { validateStoredCanvas } from "./logical-canvas.js";
+import { validateStoredTopology } from "./topology-schema.js";
 import { validatePublicReferenceRows } from "./public-references.js";
 import { parsePendingAlertState, PENDING_ALERT_FIELDS } from './notification-state.js';
 import { optionalHeaderColor, optionalLabelPosition } from "./presentation.js";
@@ -423,6 +424,8 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
   rooms: ["id", "labId", "name", "description", "location", "notes", "headerColor"],
   roomFloorplans: ["roomId", "backgroundImageId", "revision", "updatedAt"],
   logicalCanvasPositions: ["deviceId", "vlanId", "ssidId", "x", "y"],
+  topologyExclusions: ["portId"],
+  topologyEvidence: ["id", "fromPortId", "peerDeviceId", "peerPortId", "source", "observedAt", "dismissed"],
   roomFloorplanMarkers: ["id", "roomId", "deviceId", "rackId", "x", "y", "label", "updatedAt"],
   schemaVersion: ["id", "version", "updatedAt"],
   snmpCredentials: [
@@ -752,6 +755,11 @@ export function validateRackpadSqliteDatabase(
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy documentation metadata.`);
   }
+  if (schema.version < 77 && database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name COLLATE NOCASE IN ('topologyEvidence', 'topologyExclusions')",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy topology schema.`);
+  }
   if (schema.version < 73 && database.prepare(
     "SELECT 1 FROM sqlite_master WHERE name = 'logicalCanvasPositions' COLLATE NOCASE",
   ).get()) {
@@ -791,6 +799,7 @@ export function validateRackpadSqliteDatabase(
     if (schema.version < 66 && table === "proxmoxObservations") continue;
     if (schema.version < 67 && table === "proxmoxSyncRecords") continue;
     if (schema.version < 73 && table === "logicalCanvasPositions") continue;
+    if (schema.version < 77 && (table === "topologyEvidence" || table === "topologyExclusions")) continue;
     if (schema.version < 61 && ["integrationRecordBindings","integrationLatestReadings","externalMonitorMappings"].includes(table)) continue;
     if (schema.version < 60 && (table === "roomFloorplans" || table === "roomFloorplanMarkers")) continue;
     if (schema.version === 50 && (table === "deviceStackMembers" || table === "deviceStackMemberMacs")) continue;
@@ -959,6 +968,10 @@ export function validateRackpadSqliteDatabase(
   }
   if (schema.version >= 76 && !validMachineState(database)) {
     throw new RackpadSqliteValidationError(`${label} contains invalid machine API records.`);
+  }
+  if (schema.version >= 77) {
+    try { validateStoredTopology(database); }
+    catch { throw new RackpadSqliteValidationError(`${label} contains invalid topology evidence.`); }
   }
   const foreignKeyFailures = database.pragma("foreign_key_check") as unknown[];
   if (foreignKeyFailures.length > 0) {

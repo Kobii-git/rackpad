@@ -4,6 +4,7 @@ import { db } from "../db.js";
 import { writeAuditLogEntry } from "../lib/audit-log.js";
 import { assertLabRead, assertLabWrite } from "../lib/lab-access.js";
 import { canvasOwners } from "../lib/logical-canvas.js";
+import { topologyCandidates } from "../lib/topology.js";
 import { ValidationError } from "../lib/validation.js";
 
 const coordinate = z.int().min(-1_000_000).max(1_000_000);
@@ -59,7 +60,11 @@ export const logicalCanvasRoutes: FastifyPluginAsync = async (app) => {
         LEFT JOIN deviceMonitors m ON m.deviceId = d.id AND m.enabled = 1 AND m.type <> 'none'
         WHERE d.labId = ? GROUP BY d.id
       `).all(labId),
-      inferredLinks: [],
+      inferredLinks: topologyCandidates(labId).map(item => ({
+        fromDeviceId: item.fromDeviceId,
+        toDeviceId: item.peerDeviceId,
+        source: item.sources.join(", "),
+      })),
     };
   });
 

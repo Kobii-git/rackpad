@@ -2727,6 +2727,7 @@ export async function deleteStoragePoolRecord(id: string): Promise<void> {
 export interface CreateCableInput {
   fromPortId: string;
   toPortId: string;
+  topologyEvidenceId?: string;
   cableType?: string;
   cableLength?: string;
   color?: string;

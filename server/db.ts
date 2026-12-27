@@ -1,5 +1,6 @@
 import { MACHINE_SCHEMA } from "./lib/machine-schema.js";
 import { AVAILABILITY_SCHEMA } from "./lib/availability-schema.js";
+import { TOPOLOGY_SCHEMA } from "./lib/topology-schema.js";
 import path from "node:path";
 import { backfillAuditScopes } from "./lib/audit-scope.js";
 import { fileURLToPath } from "node:url";
@@ -1873,6 +1874,7 @@ const SCHEMA_MIGRATIONS = [
     `,
   },
   { version: 76, sql: MACHINE_SCHEMA },
+  { version: 77, sql: TOPOLOGY_SCHEMA },
 ] as const;
 
 const applySchema = db.transaction(() => {

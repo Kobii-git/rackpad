@@ -324,6 +324,7 @@ export type PortLinkBulkPatch = Nullable<
 >;
 export type PortLinkCreate = Omit<PortLink, "id"> & {
   id?: string;
+  topologyEvidenceId?: string;
   physicalMode?: boolean;
   confirmUnusual?: boolean;
 };
@@ -607,7 +608,48 @@ export interface ReferenceLookupResult {
   endpoints: Array<{ portId: string; portName: string; deviceId: string; hostname: string; labId: string }>;
 }
 
+export type TopologyCandidate = {
+  id: string;
+  fromDeviceId: string;
+  fromPortId: string;
+  peerDeviceId: string;
+  peerPortId: string | null;
+  observedAt: string;
+  sources: string[];
+};
+export type TopologyResult = {
+  deviceId: string;
+  status: "ok" | "partial" | "unconfigured" | "failed" | "busy" | "changed";
+  count: number;
+};
+export type TopologyReview = {
+  enabled: boolean;
+  configured: string[];
+  excluded: string[];
+  interfaces: string[];
+  available: string[];
+  candidates: TopologyCandidate[];
+};
+
 export const api = {
+  getTopology(labId: string, signal?: AbortSignal) {
+    return request<TopologyReview>(`/topology/${encodeURIComponent(labId)}`, { signal });
+  },
+  syncTopology(labId: string, deviceIds: string[]) {
+    return request<TopologyReview & { results: TopologyResult[] }>(`/topology/${encodeURIComponent(labId)}/sync`, {
+      method: "POST", body: JSON.stringify({ deviceIds }),
+    });
+  },
+  dismissTopology(labId: string, id: string) {
+    return request<TopologyReview>(`/topology/${encodeURIComponent(labId)}/dismiss/${encodeURIComponent(id)}`, {
+      method: "POST",
+    });
+  },
+  excludeTopologyPort(labId: string, portId: string, excluded: boolean) {
+    return request<TopologyReview>(`/topology/${encodeURIComponent(labId)}/exclusions/${encodeURIComponent(portId)}`, {
+      method: "PUT", body: JSON.stringify({ excluded }),
+    });
+  },
   getLogicalCanvas(labId: string, signal?: AbortSignal) {
     return request<CanvasData>(`/logical-canvas/${encodeURIComponent(labId)}`, { signal });
   },

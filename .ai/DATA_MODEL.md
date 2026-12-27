@@ -326,6 +326,15 @@ and is configurable per lab for 1–90 days. Logical restore discards synthetic
 rebuild events and pending inventory notifications. Legacy snapshots start
 with empty history and retain ICMP schedules.
 
+Schema 77 adds `topologyEvidence` and `topologyExclusions`. Evidence references
+a switch port and a same-lab peer with an optional port for FDB observations.
+Only an explicit sync of selected credentialed switches collects evidence.
+Dismissals suppress the same physical pair across subsequent syncs. Exclusions
+follow port IDs. Owner removal cascades and identity changes or cable creation
+clear stale suggestions. Confirmation uses the ordinary audited `portLinks`
+transaction and records provenance in cable notes. Logical and native backups
+validate topology owners. Legacy snapshots start with empty tables.
+
 Schema 76 adds `machineTokens`, `machineObservations`, `machineProposals`,
 `machineWebhooks` and `machineDeliveries`. Service token hashes and encrypted
 webhook settings are omitted from portable and downloadable native backups.

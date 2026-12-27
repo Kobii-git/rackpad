@@ -1,5 +1,14 @@
 // Apply later migrations in reverse order when constructing legacy fixtures.
-export const DOWNGRADE_TO_76 = "";
+export const DOWNGRADE_TO_77 = "";
+export const DOWNGRADE_TO_76 = `
+  ${DOWNGRADE_TO_77}
+  DROP TRIGGER topology_link_insert;
+  DROP TRIGGER topology_link_update;
+  DROP TRIGGER topology_port_update;
+  DROP TRIGGER topology_device_update;
+  DROP TABLE topologyEvidence;
+  DROP TABLE topologyExclusions;
+`;
 export const DOWNGRADE_TO_75 = `
   ${DOWNGRADE_TO_76}
   DROP TABLE machineDeliveries;

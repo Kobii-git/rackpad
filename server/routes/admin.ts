@@ -14,6 +14,7 @@ import { INTEGRATION_PROVIDERS, INTEGRATION_PROVIDER_INFO, type IntegrationProvi
 import { validateFloorplanRows } from "../lib/floorplans.js";
 import { validateStorageSources } from "../lib/storage-observation-model.js";
 import { validateCanvasPositions } from "../lib/logical-canvas.js";
+import { validateStoredTopology } from "../lib/topology-schema.js";
 import { validatePublicReferenceRows } from "../lib/public-references.js";
 import { backfillAuditScopes, parseAuditLabIds } from "../lib/audit-scope.js";
 import { parsePendingAlertState } from '../lib/notification-state.js';
@@ -341,6 +342,8 @@ const exportBackupSnapshot = db.transaction(
         externalMonitorMappings: db.prepare("SELECT * FROM externalMonitorMappings ORDER BY monitorId").all(),
         roomFloorplans: db.prepare("SELECT * FROM roomFloorplans ORDER BY roomId").all(),
         logicalCanvasPositions: db.prepare("SELECT * FROM logicalCanvasPositions ORDER BY deviceId, vlanId, ssidId").all(),
+        topologyEvidence: db.prepare("SELECT * FROM topologyEvidence ORDER BY id").all(),
+        topologyExclusions: db.prepare("SELECT * FROM topologyExclusions ORDER BY portId").all(),
         roomFloorplanMarkers: db.prepare("SELECT * FROM roomFloorplanMarkers ORDER BY id").all(),
         auditLog: db
           .prepare("SELECT * FROM auditLog ORDER BY ts DESC, id DESC")
@@ -1325,6 +1328,8 @@ const restoreBackupSnapshot = db.transaction(
         ? [] : data.logicalCanvasPositions,
       "data.logicalCanvasPositions",
     );
+    const topologyEvidence = versionedRows("topologyEvidence", 77);
+    const topologyExclusions = versionedRows("topologyExclusions", 77);
     const roomFloorplanMarkers = normalizeArrayRecordArray(data.roomFloorplanMarkers ?? [], "data.roomFloorplanMarkers");
     const labs = normalizeArrayRecordArray(data.labs, "data.labs");
     const rooms = normalizeArrayRecordArray(data.rooms ?? [], "data.rooms");
@@ -1799,6 +1804,8 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM auditLog;
     DELETE FROM roomFloorplans;
     DELETE FROM logicalCanvasPositions;
+    DELETE FROM topologyEvidence;
+    DELETE FROM topologyExclusions;
     DELETE FROM roomFloorplanMarkers;
     DELETE FROM referenceImages;
     DELETE FROM deviceImages;
@@ -3149,6 +3156,21 @@ const restoreBackupSnapshot = db.transaction(
         row.notes ?? null,
       );
     }
+    const insertExclusion = db.prepare("INSERT INTO topologyExclusions (portId) VALUES (?)");
+    const insertEvidence = db.prepare(`
+      INSERT INTO topologyEvidence (id, fromPortId, peerDeviceId, peerPortId, source, observedAt, dismissed)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    try {
+      for (const row of topologyExclusions) insertExclusion.run(row.portId);
+      for (const row of topologyEvidence) {
+        insertEvidence.run(row.id, row.fromPortId, row.peerDeviceId, row.peerPortId ?? null,
+          row.source, row.observedAt, row.dismissed);
+      }
+      validateStoredTopology(db);
+    } catch {
+      throw new ValidationError("Invalid topology inventory in backup.", 422, "BACKUP_INTEGRITY_INVALID");
+    }
     for (const row of appSettings) {
       insertAppSetting.run(
         row.key,
@@ -3296,6 +3318,8 @@ const restoreBackupSnapshot = db.transaction(
         referenceImages: referenceImages.length,
         roomFloorplans: roomFloorplans.length,
         logicalCanvasPositions: logicalCanvasPositions.length,
+        topologyEvidence: topologyEvidence.length,
+        topologyExclusions: topologyExclusions.length,
         roomFloorplanMarkers: roomFloorplanMarkers.length,
         deviceServices: deviceServices.length,
         portTemplates: portTemplates.length,
