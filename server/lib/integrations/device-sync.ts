@@ -86,6 +86,7 @@ export function sanitizeImportableDevices(
   value: unknown,
   warnings: string[] = [],
   preserveProviderRecordIds = false,
+  preserveProxmoxRefs = false,
 ): IntegrationImportableDevice[] {
   if (!Array.isArray(value)) return [];
   const devices: IntegrationImportableDevice[] = [];
@@ -188,6 +189,8 @@ export function sanitizeImportableDevices(
     const metadata = sanitizeDeviceMetadata(row.metadata);
     devices.push({
       ...(metadata ? { metadata } : {}),
+      ...(preserveProxmoxRefs && typeof row.proxmoxRef === "string" && /^(?:host:[a-z0-9][a-z0-9.-]{0,119}|(?:qemu|lxc):[1-9]\d{2,8})$/i.test(row.proxmoxRef)
+        ? { proxmoxRef: row.proxmoxRef } : {}),
       providerRecordId:
         stableId ??
         providerRecordId(
@@ -334,6 +337,14 @@ export interface IntegrationDeviceSyncResult {
   createdIpAssignmentIds: string[];
   linkedAccessPoints: number;
   skipped: string[];
+  refreshedLastSeen?: { hosts: number; guests: number };
+  proxmoxMatches?: Array<{ source: IntegrationImportableDevice; deviceId: string }>;
+}
+
+export interface ProxmoxSyncBindings {
+  byRef: ReadonlyMap<string, string>;
+  reservedDeviceIds: ReadonlySet<string>;
+  unverifiedRefs: ReadonlySet<string>;
 }
 
 function normalizeMac(value: string | null | undefined) {
@@ -698,6 +709,7 @@ function classifyIntegrationDevices(
   labId: string,
   importableDevices: IntegrationImportableDevice[],
   connectionId?: string,
+  proxmoxBindings?: ProxmoxSyncBindings,
 ) {
   const existing = existingLabDevices(labId);
   const indexed = importableDevices
@@ -711,22 +723,37 @@ function classifyIntegrationDevices(
     addCount(scopeCounts, deviceScopeKey(source));
   }
 
+  const existingById = new Map(existing.map(row => [row.id, row]));
+  function applyKnownProxmoxBinding(entry: ClassifiedDevice): ClassifiedDevice {
+    if (!proxmoxBindings) return entry;
+    const { source, diff, index } = entry;
+    const boundId = source.proxmoxRef && proxmoxBindings.byRef.get(source.proxmoxRef);
+    const target = boundId ? existingById.get(boundId) : undefined;
+    if (target && deviceTypeBase(target.deviceType) === source.deviceType) {
+      return { ...entry, diff: { ...diff, action: "exists", existingId: target.id, existingHostname: target.hostname, reason: null } };
+    }
+    if (boundId || (source.proxmoxRef && proxmoxBindings.unverifiedRefs.has(source.proxmoxRef)) ||
+        (diff.existingId && proxmoxBindings.reservedDeviceIds.has(diff.existingId))) {
+      return conflictDiff(source, index, "The Proxmox identity does not match the device's saved source.");
+    }
+    return entry;
+  }
   const physicalDevices = indexed
     .filter(({ source }) => !isGuestType(source.deviceType))
     .map(({ source, index }) =>
-      classifyDevice(source, index, existing, macCounts, scopeCounts, []),
+      applyKnownProxmoxBinding(classifyDevice(source, index, existing, macCounts, scopeCounts, [])),
     );
   const guestDevices = indexed
     .filter(({ source }) => isGuestType(source.deviceType))
     .map(({ source, index }) =>
-      classifyDevice(
+      applyKnownProxmoxBinding(classifyDevice(
         source,
         index,
         existing,
         macCounts,
         scopeCounts,
         physicalDevices,
-      ),
+      )),
     );
   if (connectionId) {
     const connection = db
@@ -784,11 +811,49 @@ function classifyIntegrationDevices(
   };
 }
 
+function refreshMatchedProxmoxLastSeen(
+  labId: string,
+  classification: ReturnType<typeof classifyIntegrationDevices>,
+  observedAt: string,
+  matches: NonNullable<IntegrationDeviceSyncResult["proxmoxMatches"]>,
+  bindings?: ProxmoxSyncBindings,
+) {
+  const counts = { hosts: 0, guests: 0 };
+  const existing = new Map(classification.existing.map((row) => [row.id, row]));
+  const claims = new Map<string, number>();
+  for (const { diff } of classification.devices) {
+    if (diff.action === "exists" && diff.existingId) addCount(claims, diff.existingId);
+  }
+  const advance = db.prepare(`
+    UPDATE devices SET lastSeen = @observedAt
+    WHERE id = @deviceId AND labId = @labId
+      AND (lastSeen IS NULL OR julianday(lastSeen) < julianday(@observedAt))
+  `);
+
+  for (const { source, diff } of classification.devices) {
+    if (diff.action !== "exists" || !diff.existingId || claims.get(diff.existingId) !== 1) continue;
+    const guest = isGuestType(source.deviceType);
+    if (!guest && source.deviceType !== "server") continue;
+    const device = existing.get(diff.existingId);
+    if (!device || (device.deviceType !== source.deviceType && deviceTypeBase(device.deviceType) !== source.deviceType)) continue;
+
+    if (guest && (!source.proxmoxRef || bindings?.byRef.get(source.proxmoxRef) !== device.id)) {
+      // A MAC alone does not prove that a guest belongs to a different host.
+      const parent = resolveHost(source.parentName, classification.physicalDevices, classification.existing);
+      if (parent.kind !== "existing" || parent.id !== device.parentDeviceId) continue;
+    }
+    counts[guest ? "guests" : "hosts"] += advance.run({ deviceId: device.id, labId, observedAt }).changes;
+    if (source.proxmoxRef) matches.push({ source, deviceId: device.id });
+  }
+  return counts;
+}
+
 // Merge semantics only: existing devices and SSIDs are matched (by MAC,
 // then hostname/display name) and left untouched; only missing records
 // are offered for creation.
 export function buildIntegrationDeviceSyncPlan(input: {
   connectionId?: string;
+  proxmoxBindings?: ProxmoxSyncBindings;
   labId: string;
   importableDevices: IntegrationImportableDevice[];
   wifi: IntegrationWifiInventory | null;
@@ -798,6 +863,7 @@ export function buildIntegrationDeviceSyncPlan(input: {
     input.labId,
     input.importableDevices,
     input.connectionId,
+    input.proxmoxBindings,
   );
   const devices = classified.devices.map(({ diff }) => diff);
 
@@ -907,6 +973,8 @@ export function applyIntegrationDeviceSync(input: {
   wifi: IntegrationWifiInventory | null;
   virtualSwitches?: IntegrationVirtualSwitchSpec[] | null;
   selectedProviderRecordIds?: ReadonlySet<string>;
+  refreshProxmoxLastSeenAt?: string;
+  proxmoxBindings?: ProxmoxSyncBindings;
   vendor: string;
   actor: string;
 }): IntegrationDeviceSyncResult {
@@ -950,9 +1018,17 @@ export function applyIntegrationDeviceSync(input: {
       input.labId,
       input.importableDevices,
       input.bindingConnectionId,
+      input.proxmoxBindings,
     );
+    if (input.refreshProxmoxLastSeenAt) {
+      result.proxmoxMatches = [];
+      result.refreshedLastSeen = refreshMatchedProxmoxLastSeen(
+        input.labId, classification, input.refreshProxmoxLastSeenAt, result.proxmoxMatches, input.proxmoxBindings,
+      );
+    }
     const currentPlan = buildIntegrationDeviceSyncPlan({
       connectionId: input.bindingConnectionId,
+      proxmoxBindings: input.proxmoxBindings,
       labId: input.labId,
       importableDevices: input.importableDevices,
       wifi: input.wifi,
@@ -1080,9 +1156,8 @@ export function applyIntegrationDeviceSync(input: {
         ? resolveClassifiedHostId(device.parentName)
         : null;
       if (diff.action === "exists") {
-        // Existing devices are deliberately left untouched. Controller
-        // metadata can be reviewed and adopted through a future provenance-
-        // aware update flow rather than silently mutating manual inventory.
+        // Controller metadata is kept out of existing inventory. An opt-in
+        // Proxmox sync can advance only the Last seen timestamp above.
         if (selectedProviderRecordIds) {
           result.skipped.push(
             `${name}: now matches an existing Rackpad device; pull inventory again.`,
@@ -1198,6 +1273,7 @@ export function applyIntegrationDeviceSync(input: {
       }
       createdDeviceIdByProviderRecordId.set(diff.providerRecordId, deviceId);
       result.createdDeviceIds.push(deviceId);
+      if (device.proxmoxRef) result.proxmoxMatches?.push({ source: device, deviceId });
       if (device.deviceType === "ap") apDeviceIds.push(deviceId);
 
       device.ports.forEach((port, index) => {

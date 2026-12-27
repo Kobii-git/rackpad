@@ -618,3 +618,52 @@ test("multiple port addresses and a reserved discovery exclusion persist in Netw
     await request.delete(`/api/subnets/${subnet.id}`, { headers });
   }
 });
+
+test("Proxmox sync review shows field changes and missing devices with manual links", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const connection = await request.post("/api/integrations/connections", {
+    headers,
+    data: {
+      labId: "lab_home", provider: "proxmox", name: "Sync review fixture",
+      baseUrl: "https://pve.example.test:8006", authKind: "api-token",
+      authId: "fixture@pve!reader", authSecret: "fixture-review-token",
+    },
+  });
+  expect(connection.status()).toBe(201);
+  const { id } = await connection.json();
+  const url = `**/api/integrations/connections/${id}/proxmox-sync-reviews`;
+  const observedAt = "2026-08-15T11:00:00.000Z";
+  const token = "a".repeat(64);
+  let pending = true;
+  await page.route(url, route => route.fulfill({ json: [
+    ...(pending ? [{
+      deviceId: "fixture-host", hostname: "pve-review", labName: "Home", observedAt, token,
+      missingSince: null, changes: [{ field: "cpuCores", before: 8, after: 16 }],
+    }] : []),
+    { deviceId: "fixture-vm", hostname: "missing-vm", labName: "Home", observedAt, token, missingSince: observedAt, changes: [] },
+  ] }));
+  await page.route(`${url}/fixture-host`, async route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ decision: "apply", token });
+    pending = false;
+    await route.fulfill({ status: 204 });
+  });
+  try {
+    await page.goto("/imports");
+    await page.getByRole("tab", { name: "Integrations", exact: true }).click();
+    const review = page.locator("details").filter({ has: page.locator("summary").getByText("Proxmox sync review", { exact: true }) });
+    await review.getByText("Proxmox sync review", { exact: true }).click();
+    const values = review.getByRole("row").filter({ hasText: "CPU cores" });
+    await expect(values.getByRole("cell", { name: "8", exact: true })).toBeVisible();
+    await expect(values.getByRole("cell", { name: "16", exact: true })).toBeVisible();
+    const missing = review.getByRole("listitem").filter({ has: page.getByRole("link", { name: "missing-vm" }) });
+    await expect(missing.getByText("Missing", { exact: true })).toBeVisible();
+    await expect(missing.getByRole("link")).toHaveAttribute("href", "/devices/fixture-vm");
+    await expect(missing.getByRole("button")).toHaveCount(0);
+    await review.getByRole("button", { name: "Apply changes", exact: true }).click();
+    await expect(review.getByRole("link", { name: "pve-review" })).toHaveCount(0);
+    await expect(missing).toBeVisible();
+  } finally {
+    await request.delete(`/api/integrations/connections/${id}`, { headers });
+  }
+});

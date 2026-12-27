@@ -1,4 +1,5 @@
 import { parseStoredProxmoxObservation } from "../lib/integrations/proxmox-observation-model.js";
+import { parseStoredProxmoxSyncRecord, validateStoredProxmoxSyncRecords } from "../lib/integrations/proxmox-sync-review-model.js";
 import { validateDocumentationPdf } from "../lib/documentation-pdf.js";
 import { parseIntegrationOptions } from "../lib/integrations/options.js";
 import { validateExternalHealthRows } from "../lib/integrations/external-health-validation.js";
@@ -298,6 +299,7 @@ const exportBackupSnapshot = db.transaction(
           )
           .all(),
         proxmoxObservations: db.prepare("SELECT * FROM proxmoxObservations ORDER BY labId, connectionId, vmid").all(),
+        proxmoxSyncRecords: db.prepare("SELECT * FROM proxmoxSyncRecords ORDER BY connectionId, labId, deviceId").all(),
         documentationAttachments: db
           .prepare("SELECT * FROM documentationAttachments ORDER BY documentationPageId, createdAt, id")
           .all(),
@@ -1289,6 +1291,8 @@ const restoreBackupSnapshot = db.transaction(
     const legacySecurity = Number(snapshot.schemaVersion ?? 0) < 50;
     const data = asObject(snapshot.data);
     const proxmoxObservations = normalizeArrayRecordArray(data.proxmoxObservations ?? [], "data.proxmoxObservations");
+    const proxmoxSyncRecords = normalizeArrayRecordArray(data.proxmoxSyncRecords ?? [], "data.proxmoxSyncRecords")
+      .map(parseStoredProxmoxSyncRecord);
     const integrationRecordBindings = normalizeArrayRecordArray(data.integrationRecordBindings ?? [], "data.integrationRecordBindings");
     const integrationLatestReadings = normalizeArrayRecordArray(data.integrationLatestReadings ?? [], "data.integrationLatestReadings");
     const externalMonitorMappings = normalizeArrayRecordArray(data.externalMonitorMappings ?? [], "data.externalMonitorMappings");
@@ -1739,6 +1743,7 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM ipAssignments;
     DELETE FROM integrationSyncSchedules;
     DELETE FROM proxmoxObservations;
+    DELETE FROM proxmoxSyncRecords;
     DELETE FROM integrationConnections;
     DELETE FROM snmpSyncSchedules;
     DELETE FROM discoveryScanSchedules;
@@ -3084,6 +3089,24 @@ const restoreBackupSnapshot = db.transaction(
         }
         throw new ValidationError("Backup contains an invalid or duplicate Proxmox observation.", 422, "BACKUP_INTEGRITY_INVALID");
       }
+    }
+    const insertProxmoxSyncRecord = db.prepare(`
+      INSERT INTO proxmoxSyncRecords (
+        connectionId, labId, deviceId, revision, sourceId, sourceKey, observedAt, missingSince, changes, dismissedChanges
+      ) VALUES (@connectionId, @labId, @deviceId, @revision, @sourceId, @sourceKey, @observedAt, @missingSince, @changes, @dismissedChanges)
+    `);
+    for (const row of proxmoxSyncRecords) {
+      try { insertProxmoxSyncRecord.run(row); }
+      catch (error) {
+        if (!(error instanceof Error && "code" in error && String(error.code).startsWith("SQLITE_CONSTRAINT"))) throw error;
+        throw new ValidationError("Backup contains an invalid or duplicate Proxmox sync record.", 422, "BACKUP_INTEGRITY_INVALID");
+      }
+    }
+    try {
+      validateStoredProxmoxSyncRecords(db);
+    } catch (error) {
+      if (!(error instanceof ValidationError)) throw error;
+      throw new ValidationError("Backup contains an invalid Proxmox sync record scope.", 422, "BACKUP_INTEGRITY_INVALID");
     }
     validateStackIntegrity(db);
     const restoredAt = new Date().toISOString();

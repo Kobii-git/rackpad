@@ -36,6 +36,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/Tabs";
 import { Mono } from "@/components/shared/Mono";
 import { IntegrationIcon } from "@/components/import/IntegrationIcons";
 import { ProxmoxObservationsPanel } from "@/components/import/ProxmoxObservationsPanel";
+import { ProxmoxSyncReviewPanel } from "@/components/import/ProxmoxSyncReviewPanel";
 import { api } from "@/lib/api";
 import {
   initialIntegrationSelection,
@@ -1694,6 +1695,15 @@ export function IntegrationsPanel() {
                     )}
                   {connection.provider === "proxmox" && (
                     <ProxmoxObservationsPanel connection={connection} canEdit={canEdit} />
+                  )}
+                  {connection.provider === "proxmox" && admin && (
+                    <ProxmoxSyncReviewPanel
+                      key={connection.id}
+                      connectionId={connection.id}
+                      enabled={connection.enabled}
+                      providerName={info?.label ?? connection.provider}
+                      lastRun={connectionSchedules.map(schedule => schedule.lastRunAt).join(",")}
+                    />
                   )}
                   {syncOpen && (
                     <div className="space-y-3 border-t border-[var(--color-line)] pt-2">

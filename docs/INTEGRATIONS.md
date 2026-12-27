@@ -211,7 +211,7 @@ runs write without a per-run review.
 - **Schedule:** pick a basic preset (every 15/30 minutes, hourly, every
   6 hours, daily, weekly) or switch to **Custom cron (advanced)** for a
   five-field cron expression (`minute hour day-of-month month day-of-week`).
-  Cron expressions and displayed run-history timestamps use UTC. The scheduler
+  Cron expressions use UTC. The scheduler
   ticks once a minute and catches up runs missed by short stalls.
 - **Mode** — the same two non-destructive modes are available in the preview
   dialog and schedules:
@@ -223,15 +223,54 @@ runs write without a per-run review.
   several labs with the same controller data; the default is the
   connection's own lab. The same per-connection pull toggles apply, and
   when the connection's device or SSID pulls are enabled, scheduled runs
-  also import new devices and SSIDs (always merge-only regardless of the
-  schedule mode — existing records are never modified or deleted).
-- **Errors without instability:** failures are recorded on the schedule
-  (status badge plus the exact error message on the schedule — nothing
-  modal) and audited. Consecutive failures back off exponentially (5m, 10m,
+  also import new devices and SSIDs in either mode. Proxmox auto-sync
+  advances Last seen for verified matches as described below.
+- **Errors and retries:** the schedule shows the latest run status and
+  diagnostic. Consecutive failures back off exponentially (5m, 10m,
   20m, ... capped at 6 hours) per schedule, runs are strictly sequential,
   and overlapping ticks are skipped, so a dead or slow controller cannot
   pile up work or hammer the network. Saving a schedule again clears its
   backoff, and **Run now** executes it immediately for testing.
+
+### Proxmox run history and Last seen
+
+In **Audit**, select `integration.proxmox.sync.run` in the action filter.
+Each completed Proxmox auto-sync records the schedule, trigger, result, and
+counts per target lab, including successful runs with zero inventory changes.
+Collection warnings are counted. Failures record the stage and retry delay.
+The latest result also appears under **Auto-sync** on the connection.
+
+Both preset schedules and custom cron expressions use this history. For an
+external cron job, use the same authenticated administrator endpoint as
+**Run now** (`POST /api/integrations/schedules/{id}/run`). Audit identifies
+these runs as on demand and records the authenticated user.
+
+An existing host or guest uniquely matched in a target lab advances its
+**Last seen** when Proxmox returns it. This includes a stopped guest that
+appears in the inventory. The host and guest pull switches still apply.
+Guests with a verified Proxmox identity can still match after a rename or move
+between nodes. Other guests must resolve to their recorded host. Missing or
+ambiguous records keep their previous timestamp. An older collection cannot
+replace a newer timestamp.
+
+### Proxmox sync review
+
+Open **Proxmox sync review** on the saved connection in **Imports → Integrations**.
+An administrator can compare Rackpad and Proxmox values for the hostname, CPU
+cores, memory, and storage of a matched host or guest. **Apply changes** updates
+the listed fields and writes an Audit entry. **Dismiss** keeps the Rackpad values
+and suppresses that same proposal on later runs. Refresh after an external cron
+run to load the latest reviews.
+
+A complete sync establishes the identities of devices tracked by that
+connection. A later successful, complete sync can flag a tracked device
+**Missing**. Absence detection requires Proxmox VE 9.3 or later, a stable source
+identity, online cluster members, consistent inventory, and sufficient read
+permissions. An incomplete run can update positively matched devices and skips
+new missing flags. A guest that moves outside the selected nodes or becomes a
+template remains present in the cluster. A confirmed reappearance clears the
+flag. Use the linked device record to review it and, if appropriate, delete it
+manually in **Devices**.
 
 ## Device and WiFi import
 

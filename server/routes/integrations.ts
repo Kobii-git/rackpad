@@ -34,6 +34,7 @@ import {
   buildIntegrationNetworkPreview,
 } from "../lib/integrations/network-sync.js";
 import { isValidCronExpression } from "../lib/integrations/cron.js";
+import { decideProxmoxSyncReview, listProxmoxSyncReviews } from "../lib/integrations/proxmox-sync-review.js";
 import {
   runIntegrationSyncSchedule,
   withIntegrationSyncLock,
@@ -803,7 +804,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
             "This connection is disabled. Enable it before running auto-sync.",
         });
       }
-      const result = await runIntegrationSyncSchedule(req.params.id);
+      const result = await runIntegrationSyncSchedule(req.params.id, req.authUser!.username);
       const schedule = getIntegrationSyncScheduleRow(req.params.id);
       return {
         result,
@@ -811,6 +812,31 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
       };
     },
   );
+
+  app.get<{ Params: { id: string } }>("/connections/:id/proxmox-sync-reviews", async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const connection = getIntegrationConnectionRow(req.params.id);
+    if (connection?.provider !== "proxmox") throw new ValidationError("Proxmox connection not found.", 404);
+    return listProxmoxSyncReviews(req.params.id, integrationPreviewConnectionRevision(connection));
+  });
+
+  app.post<{ Params: { id: string; deviceId: string } }>("/connections/:id/proxmox-sync-reviews/:deviceId", async (req, reply) => {
+    if (!requireAdmin(req, reply)) return;
+    const body = asObject(req.body);
+    const decision = optionalEnum(body, "decision", ["apply", "dismiss"] as const);
+    if (!decision) throw new ValidationError("A Proxmox review decision is required.");
+    const token = requiredString(body, "token", { maxLength: 64 });
+    return withIntegrationSyncLock(req.params.id, () => {
+      const connection = getIntegrationConnectionRow(req.params.id);
+      if (connection?.provider !== "proxmox") throw new ValidationError("Proxmox connection not found.", 404);
+      if (!connection.enabled) throw new ValidationError("Enable the Proxmox connection before reviewing changes.", 409);
+      decideProxmoxSyncReview({
+        connectionId: req.params.id, revision: integrationPreviewConnectionRevision(connection),
+        deviceId: req.params.deviceId, decision, token, actor: req.authUser!.username,
+      });
+      return reply.status(204).send();
+    });
+  });
 
   // Imports the previewed controller devices (with their ports) and WiFi
   // inventory as real records. Merge-only: existing devices and SSIDs are

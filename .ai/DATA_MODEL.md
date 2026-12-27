@@ -79,6 +79,10 @@ they include account password hashes and infrastructure data.
 Integration connections and schedules are restorable application data.
 Credential ciphertext is preserved without decrypting or exposing it; restore
 compatibility depends on retaining the same `RACKPAD_SECRET_KEY`.
+Proxmox scheduled and on-demand runs use lab-scoped `auditLog` entries for
+history and update `devices.lastSeen` monotonically for uniquely matched hosts
+and guests. Inventory writes, timestamp advances, and the successful run audit
+entry share one transaction. Logical and native backups already cover both tables.
 
 Hardware templates, device-type defaults, device physical-layout snapshots,
 extended device geometry, and nullable shared room-canvas rack coordinates
@@ -252,3 +256,13 @@ table. Removing the device or connection also removes the observation, as does
 moving the device out of its lab or changing its type from VM. Logical and native
 recovery preserve the row. Native snapshots from schema 65 and earlier migrate
 to an empty table. Roll back with the pre-upgrade database or volume snapshot.
+
+Schema 67 adds `proxmoxSyncRecords`. It stores the latest proposed and dismissed
+field values and missing timestamp per connection, target lab, and device.
+A complete collection can bind a stable provider identity within that scope.
+Later complete collections from the same source can mark bound devices missing.
+Device deletion, lab movement, type changes, custom type reparenting, and
+connection deletion remove the affected records. Logical and native backups
+preserve reviews and validate their lab, provider, device type, and field values.
+Native validation also requires the review table's keys and scope triggers.
+Older snapshots migrate to an empty table.

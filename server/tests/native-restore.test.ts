@@ -129,6 +129,7 @@ test("native recovery preserves Proxmox observations and accepts a schema 65 sna
     fixture(legacy, "schema 65", 65);
     const legacyWriter = new Database(legacy);
     try {
+      legacyWriter.exec("DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;");
       legacyWriter.exec("DROP TRIGGER proxmox_observation_device_change; DROP TABLE proxmoxObservations;");
     } finally {
       legacyWriter.close();
@@ -143,6 +144,91 @@ test("native recovery preserves Proxmox observations and accepts a schema 65 sna
     try {
       assert.deepEqual(migrated.prepare("SELECT version FROM schemaVersion").get(), { version: CURRENT_SCHEMA_VERSION });
       assert.deepEqual(migrated.prepare("SELECT * FROM proxmoxObservations").all(), []);
+    } finally {
+      migrated.close();
+    }
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("native recovery preserves Proxmox sync review and migrates schema 66", async () => {
+  const directory = temporaryRestoreDirectory();
+  const active = path.join(directory, "active.db");
+  const source = path.join(directory, "source.db");
+  const legacy = path.join(directory, "legacy.db");
+  const timestamp = "2026-12-01T10:00:00.000Z";
+  try {
+    fixture(active, "before");
+    fixture(source, "with Proxmox sync reviews");
+    const writer = new Database(source);
+    writer.exec(`
+      INSERT INTO labs (id, name) VALUES ('pve-lab', 'Fixture lab');
+      INSERT INTO appSettings (key, value, updatedAt)
+      VALUES ('deviceTypes', '{"custom":[{"id":"pve_hypervisor","parentType":"server"}]}', '${timestamp}');
+      INSERT INTO devices (id, labId, hostname, deviceType) VALUES ('pve-node', 'pve-lab', 'pve1', 'pve_hypervisor');
+      INSERT INTO integrationConnections (id, labId, provider, name, baseUrl, authKind, createdAt, updatedAt)
+      VALUES ('pve-one', 'pve-lab', 'proxmox', 'Fixture connection', 'https://pve.example.test',
+        'api-token', '${timestamp}', '${timestamp}');
+    `);
+    writer.prepare(`INSERT INTO proxmoxSyncRecords
+      (connectionId, labId, deviceId, revision, sourceId, sourceKey, observedAt, missingSince)
+      VALUES ('pve-one', 'pve-lab', 'pve-node', ?, ?, 'host:pve1', ?, ?)`)
+      .run("a".repeat(64), "b".repeat(20), timestamp, timestamp);
+    writer.close();
+
+    await restoreNativeBackup({ source, active });
+    const restored = new Database(active, { readonly: true });
+    try {
+      assert.deepEqual(restored.prepare("SELECT sourceKey, missingSince FROM proxmoxSyncRecords").get(), {
+        sourceKey: "host:pve1", missingSince: timestamp,
+      });
+    } finally {
+      restored.close();
+    }
+
+    const invalid = new Database(source);
+    invalid.exec("UPDATE proxmoxSyncRecords SET sourceId = 'invalid'");
+    invalid.close();
+    await assert.rejects(restoreNativeBackup({ source, active }), /contains invalid Proxmox sync reviews/);
+    assert.equal(marker(active), "with Proxmox sync reviews");
+
+    const wrongType = new Database(source);
+    wrongType.prepare("UPDATE proxmoxSyncRecords SET sourceId = ?, sourceKey = ?")
+      .run("b".repeat(20), `qemu:100:${"c".repeat(20)}:1000`);
+    wrongType.close();
+    await assert.rejects(restoreNativeBackup({ source, active }), /contains invalid Proxmox sync reviews/);
+
+    const whitespace = new Database(source);
+    whitespace.exec("UPDATE proxmoxSyncRecords SET sourceKey = 'host:pve1', changes = ' [ ] '");
+    whitespace.close();
+    await assert.rejects(restoreNativeBackup({ source, active }), /contains invalid Proxmox sync reviews/);
+
+    const missingConstraints = new Database(source);
+    missingConstraints.exec(`
+      CREATE TEMP TABLE reviewRows AS SELECT * FROM proxmoxSyncRecords;
+      DROP TRIGGER proxmox_sync_record_device_change;
+      DROP TABLE proxmoxSyncRecords;
+      CREATE TABLE proxmoxSyncRecords AS SELECT * FROM reviewRows;
+    `);
+    missingConstraints.close();
+    await assert.rejects(restoreNativeBackup({ source, active }), /missing required Proxmox sync review constraints/);
+    assert.equal(marker(active), "with Proxmox sync reviews");
+
+    fixture(legacy, "schema 66", 66);
+    const legacyWriter = new Database(legacy);
+    legacyWriter.exec("DROP TRIGGER proxmox_sync_record_device_change; DROP TABLE proxmoxSyncRecords;");
+    legacyWriter.close();
+    await restoreNativeBackup({ source: legacy, active });
+    const upgraded = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", "await import('./server/db.ts')"], {
+      encoding: "utf8",
+      env: { ...process.env, DATABASE_PATH: active },
+    });
+    assert.equal(upgraded.status, 0, upgraded.stderr);
+    const migrated = new Database(active, { readonly: true });
+    try {
+      assert.deepEqual(migrated.prepare("SELECT * FROM proxmoxSyncRecords").all(), []);
+      assert.deepEqual(migrated.prepare("SELECT version FROM schemaVersion").get(), { version: CURRENT_SCHEMA_VERSION });
     } finally {
       migrated.close();
     }

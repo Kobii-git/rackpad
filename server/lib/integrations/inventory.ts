@@ -88,6 +88,7 @@ export interface IntegrationDeviceMetadata {
 
 export interface IntegrationImportableDevice {
   providerRecordId?: string;
+  proxmoxRef?: string;
   name: string;
   deviceType:
     | "switch"
@@ -133,6 +134,12 @@ export interface IntegrationInventory {
   wifi?: IntegrationWifiInventory | null;
   virtualSwitches?: IntegrationVirtualSwitchSpec[];
   warnings: string[];
+  proxmoxDevicesIncomplete?: boolean;
+  proxmoxCoverage?: {
+    sourceId: string;
+    records: ReadonlyMap<string, string>;
+    complete: boolean;
+  };
 }
 
 export interface IntegrationScope {
@@ -150,6 +157,10 @@ export interface IntegrationClient {
   fetchInventory(
     connection: IntegrationConnectionSecrets,
     context?: ExternalCollectionContext,
+  ): Promise<IntegrationInventory>;
+  fetchProxmoxAutoSyncInventory?(
+    connection: IntegrationConnectionSecrets,
+    trackedVmids: readonly number[],
   ): Promise<IntegrationInventory>;
   listScopes?(
     connection: IntegrationConnectionSecrets,
