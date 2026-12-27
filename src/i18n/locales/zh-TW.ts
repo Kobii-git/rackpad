@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../base";
 
 export const zhTW = {
+  "Parity check": "同位元檢查",
   "Allow names": "允許的名稱",
   "Ignore names": "忽略的名稱",
   "Record IP addresses and port mappings": "記錄 IP 位址和連接埠對應",

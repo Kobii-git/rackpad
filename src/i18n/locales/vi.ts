@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../base";
 
 export const vi = {
+  "Parity check": "Kiểm tra tính chẵn lẻ",
   "Allow names": "Tên được phép",
   "Ignore names": "Tên bỏ qua",
   "Record IP addresses and port mappings": "Ghi địa chỉ IP và ánh xạ cổng",

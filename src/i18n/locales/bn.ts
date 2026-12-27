@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../base";
 
 export const bn = {
+  "Parity check": "প্যারিটি পরীক্ষা",
   "Allow names": "অনুমোদিত নাম",
   "Ignore names": "উপেক্ষিত নাম",
   "Record IP addresses and port mappings": "আইপি ঠিকানা ও পোর্ট ম্যাপিং রেকর্ড করুন",

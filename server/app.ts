@@ -41,6 +41,7 @@ import { deviceServicesRoutes } from "./routes/device-services.js";
 import { referenceImagesRoutes } from "./routes/reference-images.js";
 import { importsRoutes } from "./routes/imports.js";
 import { integrationsRoutes } from "./routes/integrations.js";
+import { storageObservationRoutes } from "./routes/storage-observations.js";
 import { storageRoutes } from "./routes/storage.js";
 import {
   hardwareTemplatesRoutes,
@@ -470,6 +471,7 @@ export async function createApp() {
   await app.register(adminRoutes, { prefix: "/api/admin" });
   await app.register(importsRoutes, { prefix: "/api/imports" });
   await app.register(integrationsRoutes, { prefix: "/api/integrations" });
+  await app.register(storageObservationRoutes, { prefix: "/api/storage/observations" });
   await app.register(storageRoutes, { prefix: "/api/storage" });
   await app.register(hardwareTemplatesRoutes, {
     prefix: "/api/hardware-templates",

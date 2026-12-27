@@ -1846,6 +1846,31 @@ const SCHEMA_MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 75,
+    sql: `
+      CREATE TABLE storageSources (
+        deviceId TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+        labId TEXT NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
+        endpoint TEXT, secretEnc TEXT, enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+        attemptedAt TEXT, observedAt TEXT, failed INTEGER NOT NULL DEFAULT 0 CHECK(failed IN (0,1)),
+        snapshot TEXT, revision TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX storage_sources_lab ON storageSources(labId);
+      CREATE TABLE storageDiskMappings (
+        deviceId TEXT NOT NULL REFERENCES storageSources(deviceId) ON DELETE CASCADE,
+        diskKey TEXT NOT NULL CHECK(length(diskKey) BETWEEN 1 AND 180),
+        driveId TEXT UNIQUE REFERENCES storageDrives(id) ON DELETE CASCADE,
+        PRIMARY KEY (deviceId, diskKey)
+      ) STRICT;
+      CREATE TRIGGER storage_source_move AFTER UPDATE OF labId ON devices WHEN OLD.labId <> NEW.labId BEGIN
+        DELETE FROM storageSources WHERE deviceId = NEW.id;
+      END;
+      CREATE TRIGGER storage_mapping_move AFTER UPDATE OF labId ON storageDrives WHEN OLD.labId <> NEW.labId BEGIN
+        DELETE FROM storageDiskMappings WHERE driveId = NEW.id;
+      END;
+    `,
+  },
 ] as const;
 
 const applySchema = db.transaction(() => {

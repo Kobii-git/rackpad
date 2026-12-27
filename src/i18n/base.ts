@@ -1,4 +1,5 @@
 export const en = {
+  "Parity check": "Parity check",
   "Allow names": "Allow names",
   "Ignore names": "Ignore names",
   "Record IP addresses and port mappings": "Record IP addresses and port mappings",

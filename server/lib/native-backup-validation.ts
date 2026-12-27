@@ -8,6 +8,7 @@ import { DOCKER_STACK_CHECK_SQL } from "./docker-stack.js";
 import { validateDocumentationPdf } from "./documentation-pdf.js";
 import { validateStoredDocumentation } from "./documentation-model.js";
 import { validateStoredFloorplans } from "./floorplans.js";
+import { validateStorageSources } from "./storage-observation-model.js";
 import { validateStoredCanvas } from "./logical-canvas.js";
 import { validatePublicReferenceRows } from "./public-references.js";
 import { parsePendingAlertState, PENDING_ALERT_FIELDS } from './notification-state.js';
@@ -472,6 +473,8 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "credentialId",
     "lastTrapAt",
   ],
+  storageSources: ["deviceId", "labId", "endpoint", "secretEnc", "enabled", "attemptedAt", "observedAt", "failed", "snapshot", "revision"],
+  storageDiskMappings: ["deviceId", "diskKey", "driveId"],
   storageDrives: [
     "id",
     "labId",
@@ -765,12 +768,16 @@ export function validateRackpadSqliteDatabase(
   ).get(table)))) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy availability schema.`);
   }
+  if (schema.version < 75 && database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name COLLATE NOCASE IN ('storageSources','storageDiskMappings','storage_source_move','storage_mapping_move')",
+  ).get()) throw new RackpadSqliteValidationError(label + " contains inconsistent legacy storage sources.");
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
   )) {
     if (schema.version < 72 && Object.hasOwn(AVAILABILITY_COLUMNS, table)) continue;
     if (schema.version < 64 && table === "documentationAttachments") continue;
+    if (schema.version < 75 && (table === "storageSources" || table === "storageDiskMappings")) continue;
     if (schema.version < 74 && (table === "documentationSources" || table === "documentationPageMetadata")) continue;
     if (schema.version < 65 && table === "networkSegments") continue;
     if (schema.version < 66 && table === "proxmoxObservations") continue;
@@ -937,6 +944,10 @@ export function validateRackpadSqliteDatabase(
   if (schema.version >= 73) {
     try { validateStoredCanvas(database); }
     catch { throw new RackpadSqliteValidationError(`${label} contains invalid logical canvas positions.`); }
+  }
+  if (schema.version >= 75) {
+    try { validateStorageSources(database); }
+    catch { throw new RackpadSqliteValidationError(label + " contains invalid storage observations."); }
   }
   const foreignKeyFailures = database.pragma("foreign_key_check") as unknown[];
   if (foreignKeyFailures.length > 0) {

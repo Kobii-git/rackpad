@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../base";
 
 export const id = {
+  "Parity check": "Pemeriksaan paritas",
   "Allow names": "Nama yang diizinkan",
   "Ignore names": "Nama yang diabaikan",
   "Record IP addresses and port mappings": "Catat alamat IP dan pemetaan porta",

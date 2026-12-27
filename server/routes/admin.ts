@@ -11,6 +11,7 @@ import { validateExternalHealthRows } from "../lib/integrations/external-health-
 import { requireFreshExternalReadings } from "../lib/integrations/external-health.js";
 import { INTEGRATION_PROVIDERS, INTEGRATION_PROVIDER_INFO, type IntegrationProvider } from "../lib/integrations/types.js";
 import { validateFloorplanRows } from "../lib/floorplans.js";
+import { validateStorageSources } from "../lib/storage-observation-model.js";
 import { validateCanvasPositions } from "../lib/logical-canvas.js";
 import { validatePublicReferenceRows } from "../lib/public-references.js";
 import { backfillAuditScopes, parseAuditLabIds } from "../lib/audit-scope.js";
@@ -233,6 +234,9 @@ const exportBackupSnapshot = db.transaction(
             .prepare("SELECT * FROM driveBayTemplates ORDER BY name, id")
             .all() as Record<string, unknown>[]
         ).map((row) => parseRow(row, ["deviceTypes", "sections"])),
+        storageSources: db.prepare(`SELECT deviceId,labId,endpoint,attemptedAt,observedAt,failed,snapshot
+          FROM storageSources ORDER BY deviceId`).all(),
+        storageDiskMappings: db.prepare("SELECT * FROM storageDiskMappings ORDER BY deviceId,diskKey").all(),
         storageDrives: db
           .prepare(
             "SELECT * FROM storageDrives ORDER BY labId, manufacturer, model, id",
@@ -1303,6 +1307,10 @@ const restoreBackupSnapshot = db.transaction(
 
     const legacySecurity = Number(snapshot.schemaVersion ?? 0) < 50;
     const data = asObject(snapshot.data);
+    function versionedRows(table: string, introduced: number) {
+      if (Number(snapshot.schemaVersion ?? 0) < introduced && data[table] === undefined) return [];
+      return normalizeArrayRecordArray(data[table], `data.${table}`);
+    }
     const proxmoxObservations = normalizeArrayRecordArray(data.proxmoxObservations ?? [], "data.proxmoxObservations");
     const proxmoxSyncRecords = normalizeArrayRecordArray(data.proxmoxSyncRecords ?? [], "data.proxmoxSyncRecords")
       .map(parseStoredProxmoxSyncRecord);
@@ -1354,6 +1362,8 @@ const restoreBackupSnapshot = db.transaction(
       data.driveBayTemplates ?? [],
       "data.driveBayTemplates",
     );
+    const storageSources = versionedRows("storageSources", 75);
+    const storageDiskMappings = versionedRows("storageDiskMappings", 75);
     const storageDrives = normalizeArrayRecordArray(
       data.storageDrives ?? [],
       "data.storageDrives",
@@ -1399,7 +1409,7 @@ const restoreBackupSnapshot = db.transaction(
       discoveryPresence: "INSERT INTO discoveryPresence",
     } satisfies Record<keyof typeof AVAILABILITY_COLUMNS, string>;
     const availability = (Object.keys(historyInserts) as (keyof typeof historyInserts)[]).map(table => ({
-      table, columns: AVAILABILITY_COLUMNS[table], rows: normalizeArrayRecordArray(data[table] ?? [], `data.${table}`),
+      table, columns: AVAILABILITY_COLUMNS[table], rows: versionedRows(table, 72),
     }));
     const discoveryScanSchedules = normalizeArrayRecordArray(
       data.discoveryScanSchedules ?? [],
@@ -1421,8 +1431,8 @@ const restoreBackupSnapshot = db.transaction(
       data.documentationPages ?? [],
       "data.documentationPages",
     );
-    const documentationSources = normalizeArrayRecordArray(data.documentationSources ?? [], "data.documentationSources");
-    const documentationPageMetadata = normalizeArrayRecordArray(data.documentationPageMetadata ?? [], "data.documentationPageMetadata");
+    const documentationSources = versionedRows("documentationSources", 74);
+    const documentationPageMetadata = versionedRows("documentationPageMetadata", 74);
     const documentationAttachments = normalizeArrayRecordArray(
       data.documentationAttachments ?? [],
       "data.documentationAttachments",
@@ -1804,6 +1814,8 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM deviceStackMemberMacs;
     DELETE FROM deviceStackMembers;
     DELETE FROM virtualSwitches;
+    DELETE FROM storageDiskMappings;
+    DELETE FROM storageSources;
     DELETE FROM storagePoolDrives;
     DELETE FROM storagePools;
     DELETE FROM driveSlots;
@@ -2507,6 +2519,19 @@ const restoreBackupSnapshot = db.transaction(
         row.driveId,
         row.createdAt ?? new Date().toISOString(),
       );
+    }
+    // Logical restore preserves the last good snapshot, never live access.
+    try {
+      const source = db.prepare(`INSERT INTO storageSources
+        (deviceId,labId,endpoint,attemptedAt,observedAt,failed,snapshot,revision) VALUES (?,?,?,?,?,?,?,?)`);
+      const mapping = db.prepare("INSERT INTO storageDiskMappings (deviceId,diskKey,driveId) VALUES (?,?,?)");
+      for (const row of storageSources) {
+        source.run(row.deviceId, row.labId, row.endpoint, row.attemptedAt, row.observedAt, row.failed, row.snapshot, createId("revision"));
+      }
+      for (const row of storageDiskMappings) mapping.run(row.deviceId, row.diskKey, row.driveId);
+      validateStorageSources(db);
+    } catch {
+      throw new ValidationError("Invalid storage observations.", 422, "BACKUP_INTEGRITY_INVALID");
     }
     for (const row of dockerContainerLinks) {
       insertDockerContainerLink.run(

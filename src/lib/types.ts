@@ -1453,6 +1453,32 @@ export interface DriveSlot {
   updatedAt: string;
 }
 
+export type ObservedHealth = "healthy" | "degraded" | "failed" | "unknown";
+
+export interface StorageSource {
+  deviceId: string;
+  endpoint: string | null;
+  hasKey: boolean;
+  enabled: boolean;
+  stale: boolean;
+  failed: boolean;
+  attemptedAt: string | null;
+  observedAt: string | null;
+  snapshot: {
+    host: string;
+    version: string;
+    state: string;
+    health: ObservedHealth;
+    parity: { state: string; checkedAt: string | null; errors: number | null } | null;
+    pools: { name: string; disks: string[]; datasets: string[]; health: ObservedHealth }[];
+    disks: {
+      key: string; bay: string; device: string | null; role: string; model: string | null; serial: string | null;
+      capacityBytes: number | null; smart: string; temperatureC: number | null; health: ObservedHealth;
+      state: string; driveId: string | null; manual: boolean;
+    }[];
+  } | null;
+}
+
 export interface StorageDrive {
   id: ID;
   labId: ID;

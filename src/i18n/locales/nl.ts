@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../base";
 
 export const nl = {
+  "Parity check": "Pariteitscontrole",
   "Allow names": "Toegestane namen",
   "Ignore names": "Te negeren namen",
   "Record IP addresses and port mappings": "IP-adressen en poorttoewijzingen vastleggen",

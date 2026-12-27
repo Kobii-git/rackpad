@@ -228,6 +228,46 @@ test("port views distinguish observed link speed from configured capacity", asyn
   }
 });
 
+test("storage observations show stale disks, mapping controls and distinct manual inventory", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const response = await request.post("/api/devices", {
+    headers, data: { labId: "lab_home", hostname: "fixture-nas", deviceType: "storage" },
+  });
+  expect(response.status()).toBe(201);
+  const { id } = await response.json();
+  try {
+    const row = { deviceId: id, endpoint: "https://nas.example.test/graphql", enabled: true, hasKey: true,
+      attemptedAt: "2026-10-10T10:45:00Z", observedAt: "2026-10-10T09:45:00Z", stale: true, failed: true,
+      snapshot: { host: "fixture-nas", version: "7", state: "STARTED", health: "degraded",
+        parity: { state: "FAILED", errors: 3 }, pools: [{ name: "cache", disks: ["one"], health: "degraded", datasets: [] }],
+        disks: [{ key: "one", bay: "disk1", device: "sdb", role: "cache", model: "Example drive",
+          serial: "observed-serial", capacityBytes: 1000000000, smart: "FAILED", temperatureC: 42,
+          state: "DISK_OK", health: "failed", driveId: null, manual: false }] } };
+    await page.route("**/api/storage/observations/lab_home", route => route.fulfill({ json: [row] }));
+    await page.route("**/api/storage/observations/lab_home/*/mapping", route => {
+      expect(route.request().postDataJSON()).toEqual({ diskKey: "one", driveId: null, automatic: false });
+      row.snapshot.disks[0].manual = true;
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto("/storage");
+    const panel = page.getByTestId("storage-health");
+    await expect(panel).toContainText("Needs attention");
+    await expect(panel).toContainText("Stale");
+    await expect(panel).toContainText("observed-serial");
+    await expect(panel.getByLabel("API key", { exact: false }).first()).toHaveValue("");
+    await panel.getByRole("combobox", { name: "disk1" }).selectOption({ label: "Unassigned" });
+    await expect.poll(() => row.snapshot.disks[0].manual).toBe(true);
+    await page.reload();
+    await expect(panel.getByRole("combobox", { name: "disk1" })).toHaveValue("");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.goto("/storage?tab=drives");
+    await expect(page.getByText("observed-serial")).toHaveCount(0);
+  } finally {
+    await request.delete("/api/devices/" + id, { headers });
+  }
+});
+
 test("Docker auto-import host can be selected and cleared on a saved source", async ({ page, request }) => {
   const headers = await authenticate(page, request);
   const response = await request.post("/api/devices", {

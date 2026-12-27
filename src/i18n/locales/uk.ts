@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../base";
 
 export const uk = {
+  "Parity check": "Перевірка парності",
   "Allow names": "Дозволені назви",
   "Ignore names": "Ігноровані назви",
   "Record IP addresses and port mappings": "Записувати IP-адреси та зіставлення портів",

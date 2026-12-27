@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../base";
 
 export const fa = {
+  "Parity check": "بررسی توازن",
   "Allow names": "نام‌های مجاز",
   "Ignore names": "نام‌های مستثنا",
   "Record IP addresses and port mappings": "ثبت نشانی‌های IP و نگاشت‌های درگاه",

@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../base";
 
 export const ko = {
+  "Parity check": "패리티 검사",
   "Allow names": "허용할 이름",
   "Ignore names": "무시할 이름",
   "Record IP addresses and port mappings": "IP 주소 및 포트 매핑 기록",

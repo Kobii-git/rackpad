@@ -1,4 +1,4 @@
-import type { ExternalHealthView } from "./types";
+import type { ExternalHealthView, StorageSource } from "./types";
 import type { CanvasData, CanvasMove } from "../pages/visualizer/logical-model";
 import type {
   AvailabilityHistoryData,
@@ -1397,6 +1397,24 @@ export const api = {
     return request<void>(`/storage/drive-slots/${id}`, { method: "DELETE" });
   },
 
+  getStorageObservations(labId: string, signal?: AbortSignal) {
+    return request<StorageSource[]>(`/storage/observations/${encodeURIComponent(labId)}`, { signal });
+  },
+  saveStorageSource(labId: string, deviceId: string, data: { endpoint: string; enabled: boolean; apiKey?: string; clearKey?: boolean }) {
+    return request<void>(`/storage/observations/${encodeURIComponent(labId)}/${encodeURIComponent(deviceId)}`, {
+      method: "PUT", body: JSON.stringify(data),
+    });
+  },
+  mapStorageDisk(labId: string, deviceId: string, data: { diskKey: string; driveId: string | null; automatic: boolean }) {
+    return request<void>(`/storage/observations/${encodeURIComponent(labId)}/${encodeURIComponent(deviceId)}/mapping`, {
+      method: "PUT", body: JSON.stringify(data),
+    });
+  },
+  refreshStorage(labId: string, deviceId: string) {
+    return request<void>(`/storage/observations/${encodeURIComponent(labId)}/${encodeURIComponent(deviceId)}/refresh`, {
+      method: "POST",
+    });
+  },
   getStorageDrives(params?: { labId?: string; deviceId?: string }) {
     return request<StorageDrive[]>("/storage/drives", undefined, params);
   },

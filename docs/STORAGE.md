@@ -27,6 +27,35 @@ Open **Storage** in the sidebar. The workspace provides four views:
 
 The command palette also searches drive serials, manufacturers, and models.
 
+## Read-only Unraid observations
+
+Under **Storage → Overview → Health**, select the inventory device, enter the
+HTTPS address of your Unraid server and a read-only API key, then save and
+choose **Refresh**. Enable **Auto-sync · Hourly** to poll in the background.
+Rackpad needs its existing secret encryption key and a trusted TLS certificate.
+It only submits the fixed inventory query. No NAS mounts or SSH keys are needed.
+
+The [Unraid API guide](https://docs.unraid.net/API/how-to-use-the-api/) explains
+API access. The query reads `info`, `array` and `disks` from the
+[GraphQL schema](https://github.com/unraid/api/blob/main/api/generated-schema.graphql).
+Versions that omit those fields or deny any part of the query report an error.
+The provider shows the array, parity result and cache groups inferred from
+Unraid bay names. It does not infer filesystem datasets from shares.
+
+A successful refresh replaces only the latest observations. Failed or partial
+responses keep the previous reading visible and mark it stale. A reading also
+becomes stale after two hours without success. Disk status, SMART state,
+temperature, capacity and host identity are reported separately from inventory.
+A missing value is unknown. An exact unique serial can link to an existing drive.
+Choose another drive to override the link, **Unassigned** to suppress matching
+or **Automatic** to restore serial matching. These choices leave documented
+drive placement, pool membership, device capacity and NAS configuration intact.
+
+Changing the endpoint clears the old server’s observations and mappings.
+Use **Clear · API key** to remove stored access and disable polling. Logical
+backups retain readings and mappings but omit credentials and restore polling
+disabled. Protect native backups as sensitive data.
+
 ### Storage workspace
 
 ![Rackpad Storage drive inventory showing installed, unassigned, and pulled media across devices](./screenshots/storage.png)

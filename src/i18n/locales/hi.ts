@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../base";
 
 export const hi = {
+  "Parity check": "समता जाँच",
   "Allow names": "अनुमत नाम",
   "Ignore names": "अनदेखे नाम",
   "Record IP addresses and port mappings": "आईपी पते और पोर्ट मैपिंग रिकॉर्ड करें",

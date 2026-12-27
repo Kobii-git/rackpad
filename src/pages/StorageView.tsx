@@ -82,6 +82,7 @@ import type {
   StoragePoolType,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { StorageHealth } from "@/components/shared/StorageHealth";
 
 type WorkspaceTab = "overview" | "drives" | "pools" | "templates";
 
@@ -287,6 +288,7 @@ export default function StorageView() {
               driveById={driveById}
               deviceById={deviceById}
             />
+            <StorageHealth key={lab.id} labId={lab.id} canEdit={canEdit} />
           </TabsContent>
           <TabsContent value="drives">
             <DriveInventory

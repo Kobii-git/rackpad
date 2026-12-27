@@ -293,6 +293,11 @@ Compute renders groups under the existing parent device, scoped to the saved
 Docker source. Logical and native backups preserve the pair. Legacy links
 upgrade with both fields null and acquire a group from their next observation.
 
+Schema 75 stores one optional `storageSources` reading per device and explicit
+`storageDiskMappings` to lab-owned drives. A null mapping suppresses automatic
+serial matching. Changing device lab clears its source. Logical restore disables
+polling and discards credentials. Drive and pool inventory remain manual.
+
 Schema 74 adds lab-owned `documentationSources` and page-owned
 `documentationPageMetadata`. Folder, position, tags, type and derived state
 are independent of page identity. A source-relative path maps to one page in

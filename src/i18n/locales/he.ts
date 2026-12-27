@@ -1,6 +1,7 @@
 import type { TranslationMap } from "../base";
 
 export const he = {
+  "Parity check": "בדיקת זוגיות",
   "Allow names": "שמות מותרים",
   "Ignore names": "שמות להתעלמות",
   "Record IP addresses and port mappings": "תיעוד כתובות IP ומיפויי יציאות",
