@@ -148,6 +148,14 @@ test("both rows show SNMP markers and monitor actions stay inside the form", asy
     await bindings.getByRole("button", { name: "Apply changes" }).click();
     await expect(bindings).toContainText("Fixture target 2 → None");
     await expect(bindings).toContainText("Ports · None");
+    await bindings.getByLabel("Select a port").selectOption({ label: "Fixture jack 4" });
+    await targets.filter({ hasText: "Fixture target 2" }).click();
+    page.once("dialog", dialog => dialog.accept());
+    await editor.getByRole("button", { name: "Delete target" }).click();
+    await expect(targets).toHaveCount(9);
+    await expect(bindings.getByLabel("ifIndex")).toHaveValue("1");
+    await expect(bindings.getByLabel("Select a port")).toHaveValue("");
+    await expect(bindings.getByRole("button", { name: "Apply changes" })).toBeDisabled();
     await targets.first().click();
     await page.setViewportSize({ width: 390, height: 844 });
     const save = editor.getByRole("button", { name: "Save target", exact: true });
