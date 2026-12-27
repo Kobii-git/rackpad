@@ -223,7 +223,7 @@ From the GitHub repo alone, you can already preview the major Rackpad workspaces
 - Discovery for staged imports, MAC/vendor hints, and duplicate detection
 - Monitoring for multi-target ICMP, TCP, HTTP, and HTTPS checks
 - Networks for consolidated VLANs, subnets, DHCP scopes, reservations, IP zones, assignments, and mismatch review
-- Documentation for Markdown notes, runbooks, and inline pictures
+- Documentation folders, linked Markdown runbooks, GitHub sync previews, inline pictures and PDFs
 - Imports for review-first Hyper-V and Proxmox host, VM, and container onboarding
 - Integrations for Proxmox, UniFi, Omada, OPNsense, and Dockhand previews plus opt-in UTC schedules
 - Reports for printable/PDF, Excel-compatible, and CSV exports

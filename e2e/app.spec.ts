@@ -3059,6 +3059,9 @@ test("all primary routes load without document overflow in both demo labs", asyn
   await page.goto("/");
 
   for (const labName of ["Home Lab", "Studio / Office"]) {
+    // An immediate count during startup can miss the current lab, whose
+    // menu entry is intentionally disabled.
+    await expect(page.getByRole("button", { name: /^Lab (Home Lab|Studio \/ Office)$/ })).toBeVisible();
     const labButton = page.getByRole("button", {
       name: new RegExp(`Lab ${labName}`),
     });
@@ -5027,6 +5030,88 @@ test("beta feedback relationships and JSON snapshot action are visible", async (
   const source = page.getByTestId("device-overview-storage-source");
   await expect(source).toHaveText("Usable topology");
   await expect(source.locator("..")).toContainText("48000 GB");
+});
+
+test("documentation tree keeps backlinks, search, metadata and a reviewed Git preview", async ({ page, request }) => {
+  await authenticate(page);
+  const headers = { authorization: `Bearer ${token}` };
+  const createdIds: string[] = [];
+  const add = async (title: string, content: string, folder: string) => {
+    const result = await request.post("/api/documentation", { headers, data: { labId: "lab_home", title, content, folder } });
+    expect(result.status()).toBe(201);
+    const { id } = await result.json() as { id: string };
+    createdIds.push(id);
+    return id;
+  };
+  try {
+    const target = await add("Core test switch", "Link label ABC987", "Lab/Devices");
+    const referring = await add("Core test map", `[Switch](/documentation?pageId=${target})`, "Lab");
+    await page.goto("/documentation?pageId=" + target);
+    const tree = page.getByRole("navigation", { name: "Documentation" });
+    const editor = page.getByTestId("documentation-editor");
+    const search = page.getByPlaceholder("Search documentation...");
+    await expect(tree.getByRole("button", { name: /Core test switch/ })).toBeVisible();
+    await expect(editor.getByText("Backlinks", { exact: true })).toBeVisible();
+    await editor.locator("summary").filter({ hasText: "Metadata" }).click();
+    await editor.getByLabel("Folder", { exact: true }).fill("Lab/Network");
+    await editor.getByLabel("Tags (comma-separated)").fill("core-test, edge-test");
+    await editor.getByLabel("Type", { exact: true }).fill("manual");
+    await editor.getByLabel("Position", { exact: true }).fill("9");
+    await editor.getByLabel("Derived page").check();
+    await expect(page.getByRole("button", { name: "Git sync" })).toBeDisabled();
+    const saved = page.waitForResponse(response => response.request().method() === "PATCH" &&
+      response.url().endsWith("/api/documentation/" + target));
+    await editor.getByRole("button", { name: "Save", exact: true }).click();
+    expect((await saved).status()).toBe(200);
+    await page.reload();
+    await expect(tree.getByText("Network", { exact: true })).toBeVisible();
+    await expect(tree.getByText("Derived page")).toBeVisible();
+    for (const query of ["ABC987", "Core test switch", "edge-test", "Lab/Network"]) {
+      await search.fill(query);
+      await expect(tree.getByRole("button", { name: /Core test switch/ })).toBeVisible();
+      await expect(tree.getByRole("button", { name: /Core test map/ })).toHaveCount(0);
+    }
+    await search.clear();
+    await editor.getByRole("button", { name: "Core test map" }).click();
+    await expect(page).toHaveURL(new RegExp("pageId=" + referring));
+    await expect(page.getByTestId("documentation-preview").getByRole("link", { name: "Switch" }))
+      .toHaveAttribute("href", "/documentation?pageId=" + target);
+
+    let reviewed = false;
+    await page.route("**/api/documentation/git/preview", async route => {
+      const body = route.request().postDataJSON();
+      expect(body).toMatchObject({ repository: "example/manuals", branch: "main", root: "docs", labId: "lab_home" });
+      reviewed = body.mapping["network/switch.md"] === target;
+      await route.fulfill({ json: {
+        previewId: "fixture", source: { ...body, id: "source", treeSha: "a".repeat(40) },
+        entries: [{ path: "network/switch.md", title: "Core test switch", action: reviewed ? "adopt" : "conflict",
+          pageId: target, proposed: { content: "Incoming text" } }],
+      } });
+    });
+    await page.route("**/api/documentation/git/apply", async route => {
+      expect(route.request().postDataJSON()).toEqual({ labId: "lab_home", previewId: "fixture" });
+      await route.fulfill({ json: { changed: 1 } });
+    });
+    await page.getByRole("button", { name: "Git sync" }).click();
+    const dialog = page.getByRole("dialog", { name: "Git sync" });
+    await dialog.getByLabel("GitHub repository").fill("example/manuals");
+    await dialog.getByLabel("Path", { exact: true }).fill("docs");
+    await dialog.getByRole("button", { name: "Preview sync" }).click();
+    await dialog.locator("summary").filter({ hasText: "Conflict" }).click();
+    await expect(dialog.getByText("Incoming text")).toBeVisible();
+    const reviewA11y = await new AxeBuilder({ page }).include("dialog[open]").analyze();
+    expect(reviewA11y.violations.filter(item => item.impact === "critical" || item.impact === "serious")).toEqual([]);
+    await dialog.getByLabel("Link", { exact: true }).fill(target);
+    await expect(dialog.getByRole("button", { name: "Apply preview" })).toBeDisabled();
+    await dialog.getByRole("button", { name: "Preview sync" }).click();
+    await expect(dialog.locator("summary")).toContainText("Link");
+    expect(reviewed).toBe(true);
+    await dialog.getByRole("button", { name: "Apply preview" }).click();
+    await expect(dialog.getByRole("status")).toContainText("Success");
+    await dialog.getByRole("button", { name: "Close" }).click();
+  } finally {
+    for (const id of createdIds) await request.delete("/api/documentation/" + id, { headers });
+  }
 });
 
 test("documentation images open safely with mouse and keyboard", async ({

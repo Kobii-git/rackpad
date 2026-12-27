@@ -3,12 +3,16 @@ import type { FastifyPluginAsync } from "fastify";
 import { db } from "../db.js";
 import {
   appendLabFilter,
+  assertLabRead,
   assertLabReadFromRow,
   assertLabWrite,
   assertLabWriteFromRow,
   resolveLabIdsForList,
 } from "../lib/lab-access.js";
 import { createId } from "../lib/ids.js";
+import { docProperties } from "../lib/documentation-model.js";
+import { PAGE_QUERY, publicPage, updatePageProperties } from "../lib/documentation-pages.js";
+import { applyDocumentation, previewDocumentation } from "../lib/documentation-sync.js";
 import {
   MAX_DOCUMENTATION_PDF_BASE64,
   pdfDownloadDisposition,
@@ -40,8 +44,29 @@ export const documentationRoutes: FastifyPluginAsync = async (app) => {
       return reply.status(filter.status).send({ error: filter.error });
     }
 
-    const { sql, params } = appendLabFilter("SELECT * FROM documentationPages", [], filter.labIds);
-    return db.prepare(`${sql} ORDER BY updatedAt DESC, title, id`).all(...params);
+    const { sql, params } = appendLabFilter(PAGE_QUERY, [], filter.labIds, "p.labId");
+    return db.prepare(`${sql} ORDER BY p.updatedAt DESC, p.title, p.id`).all(...params).map(publicPage);
+  });
+
+  app.get<{ Querystring: { labId: string } }>("/git/sources", async (req, reply) => {
+    const labId = requiredString(req.query, "labId", { maxLength: 80 });
+    if (!assertLabRead(req, reply, labId)) return;
+    return db.prepare("SELECT * FROM documentationSources WHERE labId=? ORDER BY syncedAt DESC, id").all(labId);
+  });
+
+  app.post("/git/preview", { bodyLimit: 1024 * 1024 }, async (req, reply) => {
+    const body = asObject(req.body);
+    const labId = requiredString(body, "labId", { maxLength: 80 });
+    if (!assertLabWrite(req, reply, labId)) return;
+    reply.header("Cache-Control", "no-store");
+    return previewDocumentation({ ...body, labId }, req.authUser.id);
+  });
+
+  app.post("/git/apply", async (req, reply) => {
+    const body = asObject(req.body);
+    const labId = requiredString(body, "labId", { maxLength: 80 });
+    if (!assertLabWrite(req, reply, labId)) return;
+    return applyDocumentation(requiredString(body, "previewId", { maxLength: 80 }), labId, req.authUser);
   });
 
   app.get<{ Querystring: { deviceId?: string; pageId?: string } }>(
@@ -177,10 +202,10 @@ export const documentationRoutes: FastifyPluginAsync = async (app) => {
 
   app.get<{ Params: { id: string } }>("/:id", async (req, reply) => {
     const row = db
-      .prepare("SELECT * FROM documentationPages WHERE id = ?")
+      .prepare(PAGE_QUERY + " WHERE p.id = ?")
       .get(req.params.id) as Record<string, unknown> | undefined;
     if (!assertLabReadFromRow(req, reply, row)) return;
-    return row;
+    return publicPage(row);
   });
 
   app.post("/", async (req, reply) => {
@@ -198,24 +223,20 @@ export const documentationRoutes: FastifyPluginAsync = async (app) => {
     const lab = db.prepare("SELECT id FROM labs WHERE id = ?").get(labId);
     if (!lab) throw new ValidationError("Selected lab does not exist.", 422);
 
+    const properties = docProperties.safeParse(body);
+    if (!properties.success) throw new ValidationError("Invalid page metadata.", 422);
     const now = new Date().toISOString();
-    db.prepare(
-      `
-      INSERT INTO documentationPages (id, labId, title, content, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `,
-    ).run(id, labId, title, content, now, now);
-
-    return reply
-      .status(201)
-      .send(
-        db.prepare("SELECT * FROM documentationPages WHERE id = ?").get(id),
-      );
+    db.transaction(() => {
+      db.prepare("INSERT INTO documentationPages (id, labId, title, content, createdAt, updatedAt) VALUES (?, ?, ?, ?, ?, ?)")
+        .run(id, labId, title, content, now, now);
+      updatePageProperties(id, properties.data);
+    })();
+    return reply.status(201).send(publicPage(db.prepare(PAGE_QUERY + " WHERE p.id = ?").get(id)));
   });
 
   app.patch<{ Params: { id: string } }>("/:id", async (req, reply) => {
     const existing = db
-      .prepare("SELECT * FROM documentationPages WHERE id = ?")
+      .prepare(PAGE_QUERY + " WHERE p.id = ?")
       .get(req.params.id) as Record<string, unknown> | undefined;
     if (!assertLabWriteFromRow(req, reply, existing)) return;
 
@@ -238,20 +259,21 @@ export const documentationRoutes: FastifyPluginAsync = async (app) => {
       values.push(content ?? "");
     }
 
-    if (updates.length === 0) {
+    const editMetadata = Object.keys(docProperties.shape).some(key => Object.hasOwn(body, key));
+    const properties = docProperties.safeParse({ ...publicPage(existing), ...body });
+    if (!properties.success) throw new ValidationError("Invalid page metadata.", 422);
+    if (updates.length === 0 && !editMetadata) {
       return reply.status(400).send({ error: "No valid fields to update" });
     }
 
     updates.push("updatedAt = ?");
     values.push(new Date().toISOString(), req.params.id);
 
-    db.prepare(
-      `UPDATE documentationPages SET ${updates.join(", ")} WHERE id = ?`,
-    ).run(...values);
-
-    return db
-      .prepare("SELECT * FROM documentationPages WHERE id = ?")
-      .get(req.params.id);
+    db.transaction(() => {
+      db.prepare(`UPDATE documentationPages SET ${updates.join(", ")} WHERE id = ?`).run(...values);
+      if (editMetadata) updatePageProperties(req.params.id, properties.data);
+    })();
+    return publicPage(db.prepare(PAGE_QUERY + " WHERE p.id = ?").get(req.params.id));
   });
 
   app.delete<{ Params: { id: string } }>("/:id", (req, reply) => withAuditedDeletion(req, reply, { entityType: "DocumentationPage", entityId: req.params.id, action: "documentation.delete" }, () => {

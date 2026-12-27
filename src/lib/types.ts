@@ -914,9 +914,40 @@ export interface DocumentationPage {
   labId: ID;
   title: string;
   content: string;
+  folder?: string;
+  position?: number;
+  tags?: string[];
+  pageType?: string;
+  derived?: boolean;
+  sourceId?: string | null;
+  sourcePath?: string | null;
   createdAt: string;
   updatedAt: string;
 }
+
+export type DocumentationSource = {
+  id: string;
+  labId: string;
+  repository: string;
+  branch: string;
+  root: string;
+  treeSha: string;
+  syncedAt: string;
+};
+
+export type DocumentationSyncPreview = {
+  previewId: string;
+  source: Omit<DocumentationSource, "syncedAt">;
+  expiresAt: number;
+  entries: {
+    path: string;
+    pageId?: string;
+    previousPath?: string;
+    title: string;
+    action: "create" | "update" | "move" | "adopt" | "unchanged" | "missing" | "conflict";
+    proposed?: Pick<DocumentationPage, "content" | "folder" | "tags" | "pageType" | "position" | "derived">;
+  }[];
+};
 
 export interface DocumentationDeviceLink {
   id: ID;

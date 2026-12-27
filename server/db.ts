@@ -1816,6 +1816,36 @@ const SCHEMA_MIGRATIONS = [
       );
     `,
   },
+  {
+    version: 74,
+    sql: `
+      CREATE TABLE documentationSources (
+        id TEXT PRIMARY KEY NOT NULL,
+        labId TEXT NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
+        repository TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        root TEXT NOT NULL,
+        treeSha TEXT NOT NULL,
+        syncedAt TEXT NOT NULL,
+        UNIQUE(labId, repository, branch, root)
+      );
+      CREATE TABLE documentationPageMetadata (
+        pageId TEXT PRIMARY KEY NOT NULL REFERENCES documentationPages(id) ON DELETE CASCADE,
+        folder TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL DEFAULT 0,
+        pageType TEXT NOT NULL DEFAULT '',
+        tags TEXT NOT NULL DEFAULT '[]',
+        derived INTEGER NOT NULL DEFAULT 0 CHECK(derived IN (0,1)),
+        sourceId TEXT REFERENCES documentationSources(id),
+        sourcePath TEXT,
+        blobSha TEXT,
+        syncedHash TEXT,
+        CHECK((sourceId IS NULL AND sourcePath IS NULL AND blobSha IS NULL AND syncedHash IS NULL) OR
+          (sourceId IS NOT NULL AND sourcePath IS NOT NULL AND blobSha IS NOT NULL AND syncedHash IS NOT NULL)),
+        UNIQUE(sourceId, sourcePath)
+      );
+    `,
+  },
 ] as const;
 
 const applySchema = db.transaction(() => {

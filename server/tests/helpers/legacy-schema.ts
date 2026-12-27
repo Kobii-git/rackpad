@@ -1,5 +1,10 @@
 // Apply later migrations in reverse order when constructing legacy fixtures.
-export const DOWNGRADE_TO_73 = "";
+export const DOWNGRADE_TO_74 = "";
+export const DOWNGRADE_TO_73 = `
+  ${DOWNGRADE_TO_74}
+  DROP TABLE documentationPageMetadata;
+  DROP TABLE documentationSources;
+`;
 export const DOWNGRADE_TO_70 = `
   ${DOWNGRADE_TO_73}
   DROP TABLE logicalCanvasPositions;

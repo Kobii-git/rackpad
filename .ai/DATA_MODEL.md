@@ -293,6 +293,15 @@ Compute renders groups under the existing parent device, scoped to the saved
 Docker source. Logical and native backups preserve the pair. Legacy links
 upgrade with both fields null and acquire a group from their next observation.
 
+Schema 74 adds lab-owned `documentationSources` and page-owned
+`documentationPageMetadata`. Folder, position, tags, type and derived state
+are independent of page identity. A source-relative path maps to one page in
+the same lab. The Git blob ID and last applied page hash support idempotent
+updates and local edit detection. Existing pages retain their IDs and default
+to the root. Logical and native restore validate metadata and same-lab mapping.
+Tokens and preview plans are transient. Roll back with the pre-upgrade
+database and paired image.
+
 Schema 73 adds `logicalCanvasPositions`. Each pin has exactly one unique owner
 in `devices`, `vlans` or `wifiSsids`. Its lab follows that record and deletion
 cascades. The authenticated canvas routes check lab scope and compare the

@@ -23,6 +23,8 @@ import type {
   DiscoveredSnmpInterface,
   DocumentationAttachment,
   DocumentationPage,
+  DocumentationSource,
+  DocumentationSyncPreview,
   DockerImportSource,
   DiscoveredDevice,
   DiscoveryScanJobResponse,
@@ -246,7 +248,7 @@ export type ReferenceImagePatch = Nullable<
   Pick<ReferenceImage, "label" | "notes" | "face">
 >;
 export type DocumentationPagePatch = Nullable<
-  Pick<DocumentationPage, "title" | "content">
+  Pick<DocumentationPage, "title" | "content" | "folder" | "position" | "tags" | "pageType" | "derived">
 >;
 export type LabPatch = Nullable<Omit<Lab, "id">>;
 export type RoomPatch = Nullable<Omit<Room, "id" | "labId">>;
@@ -863,6 +865,25 @@ export const api = {
 
   getDocumentationPages(params?: { labId?: string }) {
     return request<DocumentationPage[]>("/documentation", undefined, params);
+  },
+
+  getDocumentationSources(labId: string) {
+    return request<DocumentationSource[]>("/documentation/git/sources", undefined, { labId });
+  },
+
+  previewDocumentationSource(body: Pick<DocumentationSource, "labId" | "repository" | "branch" | "root"> & {
+    token?: string;
+    mapping?: Record<string, string>;
+  }) {
+    return request<DocumentationSyncPreview>("/documentation/git/preview", {
+      method: "POST", body: JSON.stringify(body),
+    });
+  },
+
+  applyDocumentationSource(labId: string, previewId: string) {
+    return request<{ changed: number }>("/documentation/git/apply", {
+      method: "POST", body: JSON.stringify({ labId, previewId }),
+    });
   },
 
   getDocumentationAttachments(pageId: string, signal?: AbortSignal) {

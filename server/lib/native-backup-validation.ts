@@ -6,6 +6,7 @@ import { validateStoredExternalHealth } from "./integrations/external-health-val
 import { storedInventoryOptions, storedNetwork } from "./docker-observations.js";
 import { DOCKER_STACK_CHECK_SQL } from "./docker-stack.js";
 import { validateDocumentationPdf } from "./documentation-pdf.js";
+import { validateStoredDocumentation } from "./documentation-model.js";
 import { validateStoredFloorplans } from "./floorplans.js";
 import { validateStoredCanvas } from "./logical-canvas.js";
 import { validatePublicReferenceRows } from "./public-references.js";
@@ -266,6 +267,8 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "updatedAt",
   ],
   documentationAttachments: ["id", "documentationPageId", "fileName", "dataBase64", "byteLength", "createdAt"],
+  documentationSources: ["id", "labId", "repository", "branch", "root", "treeSha", "syncedAt"],
+  documentationPageMetadata: ["pageId", "folder", "position", "pageType", "tags", "derived", "sourceId", "sourcePath", "blobSha", "syncedHash"],
   documentationDeviceLinks: [
     "id",
     "documentationPageId",
@@ -739,6 +742,11 @@ export function validateRackpadSqliteDatabase(
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Docker stack schema.`);
   }
+  if (schema.version < 74 && database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name COLLATE NOCASE IN ('documentationSources', 'documentationPageMetadata')",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy documentation metadata.`);
+  }
   if (schema.version < 73 && database.prepare(
     "SELECT 1 FROM sqlite_master WHERE name = 'logicalCanvasPositions' COLLATE NOCASE",
   ).get()) {
@@ -763,6 +771,7 @@ export function validateRackpadSqliteDatabase(
   )) {
     if (schema.version < 72 && Object.hasOwn(AVAILABILITY_COLUMNS, table)) continue;
     if (schema.version < 64 && table === "documentationAttachments") continue;
+    if (schema.version < 74 && (table === "documentationSources" || table === "documentationPageMetadata")) continue;
     if (schema.version < 65 && table === "networkSegments") continue;
     if (schema.version < 66 && table === "proxmoxObservations") continue;
     if (schema.version < 67 && table === "proxmoxSyncRecords") continue;
@@ -813,6 +822,13 @@ export function validateRackpadSqliteDatabase(
     );
   }
 
+  if (schema.version >= 74) {
+    try {
+      validateStoredDocumentation(database);
+    } catch {
+      throw new RackpadSqliteValidationError(`${label} contains invalid documentation metadata.`);
+    }
+  }
   if (schema.version >= 66) {
     try {
       validateStoredProxmoxObservations(database);

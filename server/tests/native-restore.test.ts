@@ -1,4 +1,4 @@
-import { DOWNGRADE_TO_70 } from "./helpers/legacy-schema.js";
+import { DOWNGRADE_TO_70, DOWNGRADE_TO_73 } from "./helpers/legacy-schema.js";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import {
@@ -85,6 +85,44 @@ test("offline native restore validates, preserves mode, and creates a safety sna
       readdirSync(directory).some((name) => name.startsWith(".rackpad-")),
       false,
     );
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+});
+
+test("native recovery upgrades schema 73 documentation without replacing linked pages", async () => {
+  const directory = temporaryRestoreDirectory();
+  const active = path.join(directory, "active.db");
+  const source = path.join(directory, "source.db");
+  try {
+    fixture(active, "before");
+    fixture(source, "schema 73", 73);
+    const legacy = new Database(source);
+    try {
+      legacy.exec(`
+        ${DOWNGRADE_TO_73}
+        INSERT INTO labs (id,name) VALUES ('lab','Fixture');
+        INSERT INTO devices (id,labId,hostname,deviceType) VALUES ('device','lab','core','switch');
+        INSERT INTO documentationPages(id,labId,title,content,createdAt,updatedAt) VALUES ('page','lab','Manual','old','date','date');
+        INSERT INTO documentationDeviceLinks(id,documentationPageId,deviceId,createdAt) VALUES ('link','page','device','date');
+      `);
+    } finally {
+      legacy.close();
+    }
+    await restoreNativeBackup({ source, active });
+    const upgrade = spawnSync(process.execPath, ["--import", "tsx", "--input-type=module", "-e", "await import('./server/db.ts')"], {
+      encoding: "utf8", env: { ...process.env, DATABASE_PATH: active },
+    });
+    assert.equal(upgrade.status, 0, upgrade.stderr);
+    validateNativeRestoreDatabase(active);
+    const db = new Database(active, { readonly: true });
+    try {
+      assert.deepEqual(db.prepare("SELECT content,deviceId FROM documentationPages JOIN documentationDeviceLinks ON documentationPageId=documentationPages.id").get(),
+        { content: "old", deviceId: "device" });
+      assert.deepEqual(db.prepare("SELECT * FROM documentationPageMetadata").all(), []);
+    } finally {
+      db.close();
+    }
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

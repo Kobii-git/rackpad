@@ -4,6 +4,8 @@ import { parseStoredProxmoxSyncRecord, validateStoredProxmoxSyncRecords } from "
 import { storedInventoryOptions, storedNetwork } from "../lib/docker-observations.js";
 import { parseDockerStack } from "../lib/docker-stack.js";
 import { validateDocumentationPdf } from "../lib/documentation-pdf.js";
+import { validateStoredDocumentation } from "../lib/documentation-model.js";
+import { invalidateDocumentationPreviews } from "../lib/documentation-sync.js";
 import { parseIntegrationOptions } from "../lib/integrations/options.js";
 import { validateExternalHealthRows } from "../lib/integrations/external-health-validation.js";
 import { requireFreshExternalReadings } from "../lib/integrations/external-health.js";
@@ -308,6 +310,8 @@ const exportBackupSnapshot = db.transaction(
           .all(),
         proxmoxObservations: db.prepare("SELECT * FROM proxmoxObservations ORDER BY labId, connectionId, vmid").all(),
         proxmoxSyncRecords: db.prepare("SELECT * FROM proxmoxSyncRecords ORDER BY connectionId, labId, deviceId").all(),
+        documentationSources: db.prepare("SELECT * FROM documentationSources ORDER BY labId, id").all(),
+        documentationPageMetadata: db.prepare("SELECT * FROM documentationPageMetadata ORDER BY pageId").all(),
         documentationAttachments: db
           .prepare("SELECT * FROM documentationAttachments ORDER BY documentationPageId, createdAt, id")
           .all(),
@@ -1417,6 +1421,8 @@ const restoreBackupSnapshot = db.transaction(
       data.documentationPages ?? [],
       "data.documentationPages",
     );
+    const documentationSources = normalizeArrayRecordArray(data.documentationSources ?? [], "data.documentationSources");
+    const documentationPageMetadata = normalizeArrayRecordArray(data.documentationPageMetadata ?? [], "data.documentationPageMetadata");
     const documentationAttachments = normalizeArrayRecordArray(
       data.documentationAttachments ?? [],
       "data.documentationAttachments",
@@ -1778,6 +1784,8 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM roomFloorplanMarkers;
     DELETE FROM referenceImages;
     DELETE FROM deviceImages;
+    DELETE FROM documentationPageMetadata;
+    DELETE FROM documentationSources;
     DELETE FROM documentationAttachments;
     DELETE FROM documentationDeviceLinks;
     DELETE FROM documentationPages;
@@ -2911,6 +2919,21 @@ const restoreBackupSnapshot = db.transaction(
         row.updatedAt ?? row.createdAt ?? now,
       );
     }
+    const insertDocSource = db.prepare(`
+      INSERT INTO documentationSources (id, labId, repository, branch, root, treeSha, syncedAt)
+      VALUES (@id, @labId, @repository, @branch, @root, @treeSha, @syncedAt)
+    `);
+    const insertDocMetadata = db.prepare(`
+      INSERT INTO documentationPageMetadata (pageId, folder, position, pageType, tags, derived, sourceId, sourcePath, blobSha, syncedHash)
+      VALUES (@pageId, @folder, @position, @pageType, @tags, @derived, @sourceId, @sourcePath, @blobSha, @syncedHash)
+    `);
+    try {
+      for (const row of documentationSources) insertDocSource.run(row);
+      for (const row of documentationPageMetadata) insertDocMetadata.run(row);
+      validateStoredDocumentation(db);
+    } catch {
+      throw new ValidationError("Backup contains invalid documentation metadata.", 422, "BACKUP_INTEGRITY_INVALID");
+    }
     const insertDocumentationAttachment = db.prepare(`
       INSERT INTO documentationAttachments (id, documentationPageId, fileName, dataBase64, byteLength, createdAt)
       VALUES (?, ?, ?, ?, ?, ?)
@@ -3223,6 +3246,8 @@ const restoreBackupSnapshot = db.transaction(
         discoveryScanSchedules: discoveryScanSchedules.length,
         snmpSyncSchedules: snmpSyncSchedules.length,
         documentationPages: documentationPages.length,
+        documentationSources: documentationSources.length,
+        documentationPageMetadata: documentationPageMetadata.length,
         documentationDeviceLinks: documentationDeviceLinks.length,
         proxmoxObservations: proxmoxObservations.length,
         documentationAttachments: documentationAttachments.length,
@@ -3525,6 +3550,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const restored = restoreBackupSnapshot(snapshot, req.authUser.username);
     invalidateNotificationAttempts();
     invalidateMonitorObservations();
+    invalidateDocumentationPreviews();
     requireFreshExternalReadings();
     return reply.send(restored);
   });
