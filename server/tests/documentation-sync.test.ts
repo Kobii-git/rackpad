@@ -194,6 +194,14 @@ test("178 existing IDs, backlinks, device links, derived pages and PDFs survive 
   assert.equal((await request(target + "/attachments")).length, 1);
   const snapshot = await request("/api/admin/export");
   assert.equal(snapshot.data.documentationSources.length, 1);
+  for (const field of ["documentationSources", "documentationPageMetadata", "availabilityEvents"]) {
+    const missing = structuredClone(snapshot);
+    delete missing.data[field];
+    await request("/api/admin/restore", missing, 400);
+    missing.data[field] = null;
+    await request("/api/admin/restore", missing, 400);
+    assert.equal((await request(target)).folder, "network/closet");
+  }
   const bad = structuredClone(snapshot);
   bad.data.documentationSources[0].labId = bad.data.labs.find((l: { id: string }) => l.id !== labId).id;
   await request("/api/admin/restore", bad, 422);

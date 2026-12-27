@@ -1303,6 +1303,10 @@ const restoreBackupSnapshot = db.transaction(
 
     const legacySecurity = Number(snapshot.schemaVersion ?? 0) < 50;
     const data = asObject(snapshot.data);
+    function versionedRows(table: string, introduced: number) {
+      if (Number(snapshot.schemaVersion ?? 0) < introduced && data[table] === undefined) return [];
+      return normalizeArrayRecordArray(data[table], `data.${table}`);
+    }
     const proxmoxObservations = normalizeArrayRecordArray(data.proxmoxObservations ?? [], "data.proxmoxObservations");
     const proxmoxSyncRecords = normalizeArrayRecordArray(data.proxmoxSyncRecords ?? [], "data.proxmoxSyncRecords")
       .map(parseStoredProxmoxSyncRecord);
@@ -1399,7 +1403,7 @@ const restoreBackupSnapshot = db.transaction(
       discoveryPresence: "INSERT INTO discoveryPresence",
     } satisfies Record<keyof typeof AVAILABILITY_COLUMNS, string>;
     const availability = (Object.keys(historyInserts) as (keyof typeof historyInserts)[]).map(table => ({
-      table, columns: AVAILABILITY_COLUMNS[table], rows: normalizeArrayRecordArray(data[table] ?? [], `data.${table}`),
+      table, columns: AVAILABILITY_COLUMNS[table], rows: versionedRows(table, 72),
     }));
     const discoveryScanSchedules = normalizeArrayRecordArray(
       data.discoveryScanSchedules ?? [],
@@ -1421,8 +1425,8 @@ const restoreBackupSnapshot = db.transaction(
       data.documentationPages ?? [],
       "data.documentationPages",
     );
-    const documentationSources = normalizeArrayRecordArray(data.documentationSources ?? [], "data.documentationSources");
-    const documentationPageMetadata = normalizeArrayRecordArray(data.documentationPageMetadata ?? [], "data.documentationPageMetadata");
+    const documentationSources = versionedRows("documentationSources", 74);
+    const documentationPageMetadata = versionedRows("documentationPageMetadata", 74);
     const documentationAttachments = normalizeArrayRecordArray(
       data.documentationAttachments ?? [],
       "data.documentationAttachments",
