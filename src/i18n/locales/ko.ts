@@ -52,6 +52,7 @@ export const ko = {
   "Removed": "제거됨",
   "Uptime uses known checks. Downtime excludes long gaps.": "가동률은 결과가 확인된 점검을 사용합니다. 긴 관측 공백은 중단 시간에서 제외됩니다.",
   "Proxmox observations": "Proxmox 관측",
+  "Automatically apply verified changes during future syncs in this lab": "이 랩의 향후 동기화에서 검증된 변경 사항 자동 적용",
   "Proxmox sync review": "Proxmox 동기화 검토",
   "Proxmox VMID": "Proxmox 게스트 VMID",
   "No linked Proxmox guests.": "연결된 Proxmox 게스트가 없습니다.",

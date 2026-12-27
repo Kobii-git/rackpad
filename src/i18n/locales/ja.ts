@@ -52,6 +52,7 @@ export const ja = {
   "Removed": "削除済み",
   "Uptime uses known checks. Downtime excludes long gaps.": "稼働率は結果が判明したチェックから算出します。長い観測の空白は停止時間から除外します。",
   "Proxmox observations": "Proxmox の観測結果",
+  "Automatically apply verified changes during future syncs in this lab": "このラボの次回以降の同期で検証済みの変更を自動的に適用する",
   "Proxmox sync review": "Proxmox 同期の確認",
   "Proxmox VMID": "Proxmox ゲストの VMID",
   "No linked Proxmox guests.": "リンク済みの Proxmox ゲストはありません。",

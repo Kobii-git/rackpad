@@ -35,7 +35,8 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 ### Changed
 
 - Proxmox sync records observations and audit history, shows proposed edits
-  and keeps missing devices available for review.
+  and keeps missing devices available for review. Administrators can opt in
+  to automatically confirm verified updates in the connection's own lab.
 - Scheduled Docker and Dockhand imports support name filters, optional
   network observations and stack grouping.
 - Upgrades from 1.10.0 advance the database from schema 66 to 79. Keep a

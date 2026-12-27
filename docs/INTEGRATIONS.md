@@ -91,10 +91,10 @@ the new record to an existing device. Unbinding preserves the local device.
   reported MTU and multiple eligible IPv4 addresses per interface. Review
   address conflicts in the import result and filter guests by host in Devices.
   Guests missing from a later pull remain in inventory.
-  Matching existing devices remain unchanged under the merge-only contract,
-  including manual connector choices, port IDs and cables. Previously imported
-  hosts are not automatically enriched; review and add their missing fields
-  explicitly in inventory. API permission failures remain visible in the preview.
+  Reviewed pulls preserve existing devices, connector choices, port IDs and
+  cables. Scheduled runs can update four fields when an administrator enables
+  [automatic confirmation](#proxmox-sync-review). API permission failures
+  remain visible in the preview.
   The offline `collect-proxmox.sh` upload on the Imports tab remains for
   hosts Rackpad cannot reach.
 
@@ -254,8 +254,8 @@ runs write without a per-run review.
   ticks once a minute and catches up runs missed by short stalls.
 - **Mode** — the same two non-destructive modes are available in the preview
   dialog and schedules:
-  - **Merge** adds missing records only.
-  - **Skip** adds and updates records but skips deletions.
+  - **Merge** adds missing network records only.
+  - **Skip** adds and updates network records but skips deletions.
   Mirror is intentionally unavailable until Rackpad can track record provenance
   per connection without risking manual or other-controller inventory.
 - **Target labs:** a checkbox multi-select. One schedule can populate
@@ -300,6 +300,29 @@ cores, memory, and storage of a matched host or guest. **Apply changes** updates
 the listed fields and writes an Audit entry. **Dismiss** keeps the Rackpad values
 and suppresses that same proposal on later runs. Refresh after an external cron
 run to load the latest reviews.
+
+**Manual** is the default. To let future runs apply verified changes, an
+administrator can check **Automatically apply verified changes during future
+syncs in this lab** and select **Save changes**. The choice applies to all
+scheduled and **Run now** jobs on this connection, in either network sync
+mode, for the connection's own lab. Other target labs retain manual review.
+Only administrators can edit the connection while this option is enabled.
+Clear the checkbox and save to restore manual confirmation. Saving the
+setting leaves existing proposals, dismissals and missing flags intact.
+
+A first complete collection binds the device identity. A later complete
+collection can confirm changes to hostname, CPU cores, memory and storage
+for that same identity. Rackpad leaves new, returning, disputed or ambiguous
+matches for review. It also skips automatic confirmation when a reviewed
+field changed during collection, another Proxmox connection has a binding
+for the device, or a saved VM observation conflicts with the match.
+A dismissed proposal stays dismissed while the values match.
+Neither mode removes missing devices or changes notes, ports or cables.
+
+Filter **Audit** by `integration.proxmox.sync.policy` for setting changes
+or `integration.proxmox.sync.auto-apply` for each device's previous and new
+values. The run summary counts automatic updates. A write or audit failure
+rolls the entire inventory run back and records the retry delay.
 
 A complete sync establishes the identities of devices tracked by that
 connection. A later successful, complete sync can flag a tracked device

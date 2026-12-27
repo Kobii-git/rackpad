@@ -52,6 +52,7 @@ export const fa = {
   "Removed": "حذف شد",
   "Uptime uses known checks. Downtime excludes long gaps.": "زمان فعالیت بر پایه بررسی‌های معلوم است. وقفه‌های طولانی در زمان قطعی محاسبه نمی‌شوند.",
   "Proxmox observations": "مشاهدات Proxmox",
+  "Automatically apply verified changes during future syncs in this lab": "اعمال خودکار تغییرات تأییدشده در همگام‌سازی‌های آینده این آزمایشگاه",
   "Proxmox sync review": "بازبینی همگام‌سازی Proxmox",
   "Proxmox VMID": "شناسه VMID مهمان Proxmox",
   "No linked Proxmox guests.": "هیچ مهمان Proxmox پیوند داده نشده است.",

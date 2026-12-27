@@ -52,6 +52,7 @@ export const de = {
   "Removed": "Entfernt",
   "Uptime uses known checks. Downtime excludes long gaps.": "Die Verfügbarkeit basiert auf bekannten Prüfungen. Lange Lücken zählen nicht als Ausfallzeit.",
   "Proxmox observations": "Proxmox-Beobachtungen",
+  "Automatically apply verified changes during future syncs in this lab": "Geprüfte Änderungen bei künftigen Synchronisierungen in diesem Labor automatisch übernehmen",
   "Proxmox sync review": "Proxmox-Synchronisierung prüfen",
   "Proxmox VMID": "VMID des Proxmox-Gasts",
   "No linked Proxmox guests.": "Keine verknüpften Proxmox-Gäste.",

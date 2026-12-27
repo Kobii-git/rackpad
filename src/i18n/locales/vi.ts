@@ -52,6 +52,7 @@ export const vi = {
   "Removed": "Đã xóa",
   "Uptime uses known checks. Downtime excludes long gaps.": "Thời gian hoạt động dựa trên kết quả kiểm tra đã biết. Thời gian ngừng không bao gồm khoảng trống dài.",
   "Proxmox observations": "Quan sát Proxmox",
+  "Automatically apply verified changes during future syncs in this lab": "Tự động áp dụng thay đổi đã xác minh trong các lần đồng bộ tiếp theo ở phòng lab này",
   "Proxmox sync review": "Xem lại đồng bộ Proxmox",
   "Proxmox VMID": "VMID của máy khách Proxmox",
   "No linked Proxmox guests.": "Chưa liên kết máy khách Proxmox nào.",

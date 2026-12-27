@@ -692,7 +692,7 @@ export function IntegrationsPanel() {
         await api.updateIntegrationConnection(editingId, {
           name: form.name.trim(),
           baseUrl: form.baseUrl.trim(),
-          options:form.provider==="nut"?{allowUnencrypted:form.allowUnencrypted}:{},
+          options: form.provider === "nut" ? { allowUnencrypted: form.allowUnencrypted } : undefined,
           authKind: form.authKind,
           authId: form.authId.trim() || null,
           ...(form.authSecret.trim()
@@ -1606,6 +1606,7 @@ export function IntegrationsPanel() {
             {connections.map((connection) => {
               const info = providerById[connection.provider];
               const busy = busyId === connection.id;
+              const allowConfiguration = canEdit && (admin || !connection.options?.autoConfirmProxmoxChanges);
               const summaryProduct = connection.lastSummary?.product;
               const summaryVersion = connection.lastSummary?.version;
               const connectionSchedules =
@@ -1716,7 +1717,7 @@ export function IntegrationsPanel() {
                       <Button
                         variant="outline"
                         size="sm"
-                        disabled={!canEdit || busy}
+                        disabled={!allowConfiguration || busy}
                         onClick={() => openEditForm(connection)}
                       >
                         <Pencil className="size-3.5" />
@@ -1761,6 +1762,14 @@ export function IntegrationsPanel() {
                       key={connection.id}
                       connectionId={connection.id}
                       enabled={connection.enabled}
+                      labName={lab.name}
+                      automatic={!!connection.options?.autoConfirmProxmoxChanges}
+                      savePolicy={async automatic => {
+                        const updated = await api.updateIntegrationConnection(connection.id, {
+                          options: { autoConfirmProxmoxChanges: automatic },
+                        });
+                        setConnections(list => list.map(item => item.id === updated.id ? updated : item));
+                      }}
                       providerName={info?.label ?? connection.provider}
                       lastRun={connectionSchedules.map(schedule => schedule.lastRunAt).join(",")}
                     />
@@ -1785,7 +1794,7 @@ export function IntegrationsPanel() {
                                 <input
                                   type="checkbox"
                                   checked={connection[field]}
-                                  disabled={!canEdit || busy}
+                                  disabled={!allowConfiguration || busy}
                                   onChange={(event) =>
                                     void handlePullToggle(
                                       connection,

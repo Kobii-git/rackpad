@@ -234,8 +234,9 @@ data, and marks restored readings refresh-required. Missing legacy fields defaul
 to disabled polling (60-second interval) and empty new tables.
 
 Schema 62 appends `integrationConnections.options`, a JSON object defaulting to
-`{}`. Only NUT accepts `allowUnencrypted` (boolean); all other option keys/providers
-are rejected in routes and recovery. Option changes invalidate outstanding health
+`{}`. NUT accepts `allowUnencrypted` and Proxmox accepts
+`autoConfirmProxmoxChanges`. Both options require booleans. Routes and
+recovery reject other keys. Option changes invalidate outstanding health
 and preview completions. Genuine schema-61 snapshots remain valid for migration.
 
 Schema 64 adds `documentationAttachments` as a page-owned PDF table with
@@ -266,6 +267,13 @@ connection deletion remove the affected records. Logical and native backups
 preserve reviews and validate their lab, provider, device type, and field values.
 Native validation also requires the review table's keys and scope triggers.
 Older snapshots migrate to an empty table.
+
+Proxmox automatic confirmation defaults off. Administrators can opt the
+connection's own lab into applying the reviewed fields during scheduled and
+on-demand runs. A policy change invalidates an in-flight collection while
+preserving existing identity bindings, dismissals and reviews. Automatic
+decisions require a previously bound device and fresh complete coverage.
+Updates and audit entries share the Proxmox run transaction.
 
 Schema 68 adds nullable `deviceMonitors.observedLinkSpeedMbps`. A linked
 SNMP interface monitor records one speed from its most recent poll, timestamped

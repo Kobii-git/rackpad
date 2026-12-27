@@ -52,6 +52,7 @@ export const bn = {
   "Removed": "সরানো হয়েছে",
   "Uptime uses known checks. Downtime excludes long gaps.": "পরিচিত পরীক্ষার ভিত্তিতে সচল সময় গণনা করা হয়। বন্ধ সময়ে দীর্ঘ বিরতি বাদ দেওয়া হয়।",
   "Proxmox observations": "Proxmox পর্যবেক্ষণ",
+  "Automatically apply verified changes during future syncs in this lab": "এই ল্যাবের ভবিষ্যৎ সিঙ্কে যাচাই করা পরিবর্তন স্বয়ংক্রিয়ভাবে প্রয়োগ করুন",
   "Proxmox sync review": "Proxmox সিঙ্ক পর্যালোচনা",
   "Proxmox VMID": "Proxmox গেস্টের VMID",
   "No linked Proxmox guests.": "কোনো Proxmox গেস্ট লিঙ্ক করা নেই।",

@@ -52,6 +52,7 @@ export const nl = {
   "Removed": "Verwijderd",
   "Uptime uses known checks. Downtime excludes long gaps.": "Beschikbaarheid gebruikt bekende controles. Lange meetpauzes tellen niet mee als uitvaltijd.",
   "Proxmox observations": "Proxmox-waarnemingen",
+  "Automatically apply verified changes during future syncs in this lab": "Geverifieerde wijzigingen automatisch toepassen bij volgende synchronisaties in dit lab",
   "Proxmox sync review": "Proxmox-synchronisatie beoordelen",
   "Proxmox VMID": "VMID van de Proxmox-gast",
   "No linked Proxmox guests.": "Geen gekoppelde Proxmox-gasten.",

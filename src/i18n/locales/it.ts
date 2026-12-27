@@ -52,6 +52,7 @@ export const it = {
   "Removed": "Rimosso",
   "Uptime uses known checks. Downtime excludes long gaps.": "La disponibilità usa i controlli noti. Le lunghe lacune di misurazione sono escluse dai tempi di inattività.",
   "Proxmox observations": "Osservazioni di Proxmox",
+  "Automatically apply verified changes during future syncs in this lab": "Applica automaticamente le modifiche verificate nelle prossime sincronizzazioni di questo laboratorio",
   "Proxmox sync review": "Revisione sincronizzazione Proxmox",
   "Proxmox VMID": "VMID della macchina guest Proxmox",
   "No linked Proxmox guests.": "Nessuna macchina guest Proxmox collegata.",

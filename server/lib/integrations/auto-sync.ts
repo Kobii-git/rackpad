@@ -27,7 +27,10 @@ import {
 import { INTEGRATION_PROVIDER_INFO, type IntegrationConnectionSecrets } from "./types.js";
 import type { IntegrationInventory } from "./inventory.js";
 import { integrationPreviewConnectionRevision } from "./preview-tokens.js";
-import { prepareProxmoxSyncReview, recordProxmoxSyncReview, trackedProxmoxVmids } from "./proxmox-sync-review.js";
+import {
+  prepareProxmoxSyncReview, proxmoxConfirmationBaseline, proxmoxReviewRevision,
+  recordProxmoxSyncReview, trackedProxmoxVmids,
+} from "./proxmox-sync-review.js";
 import { cronMatches, parseCronExpression } from "./cron.js";
 import { ValidationError } from "../validation.js";
 
@@ -95,7 +98,7 @@ function applyScheduledInventory(
   inventory: IntegrationInventory,
   targetLabs: string[],
   actor: string,
-  proxmoxRun?: { observedAt: string; revision: string },
+  proxmoxRun?: { observedAt: string; revision: string; baseline?: ReturnType<typeof proxmoxConfirmationBaseline> },
 ) {
   const labMessages: string[] = [];
   for (const labId of targetLabs) {
@@ -187,7 +190,12 @@ function applyScheduledInventory(
     if (review) {
       const evidence = inventory.proxmoxCoverage;
       const coverage = evidence && { ...evidence, complete: evidence.complete && sanitizationWarnings.length === 0 };
-      const { pending, newlyMissing } = recordProxmoxSyncReview(review, matches, coverage, proxmoxRun.observedAt);
+      // Additional target labs always retain manual review. Only a verified
+      // collection can authorize updates to an existing identity.
+      const automatic = labId === connection.labId && proxmoxRun.baseline && coverage?.complete
+        ? { actor, baseline: proxmoxRun.baseline, sources: importableDevices } : undefined;
+      const { pending, newlyMissing, applied } = recordProxmoxSyncReview(review, matches, coverage, proxmoxRun.observedAt, automatic);
+      if (applied) parts.push(`${applied} device update(s) automatically applied`);
       if (evidence?.complete && !coverage?.complete) parts.push("Missing-device checks skipped after inventory validation");
       if (pending || newlyMissing) parts.push(`${pending} device change(s) to review, ${newlyMissing} newly missing device(s)`);
     }
@@ -265,14 +273,17 @@ async function runIntegrationSyncScheduleUnlocked(
     if (!client) throw new Error("No client is available for this provider.");
     if (!connection.authSecret) throw new Error("The connection has no stored secret.");
 
-    const inventory = proxmox && revision && client.fetchProxmoxAutoSyncInventory
-      ? await client.fetchProxmoxAutoSyncInventory(connection, trackedProxmoxVmids(connection.id, targetLabs, revision))
+    const reviewRevision = proxmox && revision ? proxmoxReviewRevision(row) : null;
+    const baseline = reviewRevision && connection.options?.autoConfirmProxmoxChanges && targetLabs.includes(labId)
+      ? proxmoxConfirmationBaseline(connection.id, labId, reviewRevision) : undefined;
+    const inventory = reviewRevision && client.fetchProxmoxAutoSyncInventory
+      ? await client.fetchProxmoxAutoSyncInventory(connection, trackedProxmoxVmids(connection.id, targetLabs, reviewRevision))
       : await client.fetchInventory(connection);
     const apply = () => {
       if (!configurationIsCurrent()) return configurationChanged();
       applying = true;
       const message = applyScheduledInventory(schedule, connection, inventory, targetLabs, actor,
-        proxmox && revision ? { observedAt, revision } : undefined);
+        reviewRevision ? { observedAt, revision: reviewRevision, baseline } : undefined);
       if (gwn && connection.syncWifi && inventory.gwnWireless && targetLabs.includes(labId)) {
         storeGwnWireless(connection.id, observedAt, inventory.gwnWireless);
       }

@@ -52,6 +52,7 @@ export const th = {
   "Removed": "ลบแล้ว",
   "Uptime uses known checks. Downtime excludes long gaps.": "คำนวณเวลาทำงานจากการตรวจสอบที่ทราบผล โดยไม่นับช่วงว่างยาวเป็นเวลาหยุดทำงาน",
   "Proxmox observations": "ข้อมูลที่สังเกตจาก Proxmox",
+  "Automatically apply verified changes during future syncs in this lab": "ใช้การเปลี่ยนแปลงที่ตรวจสอบแล้วโดยอัตโนมัติเมื่อซิงค์แล็บนี้ในครั้งถัดไป",
   "Proxmox sync review": "ตรวจสอบการซิงค์ Proxmox",
   "Proxmox VMID": "VMID ของเกสต์ Proxmox",
   "No linked Proxmox guests.": "ไม่มีเกสต์ Proxmox ที่เชื่อมโยง",

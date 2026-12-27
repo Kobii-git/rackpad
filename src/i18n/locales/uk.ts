@@ -52,6 +52,7 @@ export const uk = {
   "Removed": "Видалено",
   "Uptime uses known checks. Downtime excludes long gaps.": "Доступність обчислюється за відомими перевірками. Довгі прогалини вимірювань не враховуються як простій.",
   "Proxmox observations": "Спостереження Proxmox",
+  "Automatically apply verified changes during future syncs in this lab": "Автоматично застосовувати перевірені зміни під час наступних синхронізацій у цій лабораторії",
   "Proxmox sync review": "Перевірка синхронізації Proxmox",
   "Proxmox VMID": "VMID гостьової системи Proxmox",
   "No linked Proxmox guests.": "Немає прив’язаних гостьових систем Proxmox.",

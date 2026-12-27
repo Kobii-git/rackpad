@@ -20,6 +20,9 @@ interface Props {
   enabled: boolean;
   lastRun: string;
   providerName: string;
+  labName: string;
+  automatic: boolean;
+  savePolicy: (automatic: boolean) => Promise<void>;
 }
 
 export function ProxmoxSyncReviewPanel(props: Props) {
@@ -33,11 +36,12 @@ export function ProxmoxSyncReviewPanel(props: Props) {
   );
 }
 
-function SyncReviews({ connectionId, enabled, lastRun, providerName }: Props) {
+function SyncReviews({ connectionId, enabled, lastRun, providerName, labName, automatic, savePolicy }: Props) {
   const { t } = useI18n();
   const [rows, setRows] = useState<ProxmoxSyncReview[]>();
   const [refresh, setRefresh] = useState(0);
   const [working, setWorking] = useState(false);
+  const [choice, setChoice] = useState<boolean>();
   const [error, setError] = useState<string>();
   const request = useRef<AbortController | null>(null);
   const action = useRef<AbortController | null>(null);
@@ -77,8 +81,40 @@ function SyncReviews({ connectionId, enabled, lastRun, providerName }: Props) {
     }
   }
 
+  async function save() {
+    if (working || choice === undefined || choice === automatic) return;
+    setWorking(true);
+    setError(undefined);
+    try {
+      await savePolicy(choice);
+      setChoice(undefined);
+    } catch {
+      setError(t("Something went wrong. Try again."));
+    } finally {
+      setWorking(false);
+    }
+  }
+
   return (
     <div className="space-y-3 py-2 text-sm">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-[var(--color-line)] p-3">
+        <div className="space-y-1">
+          <label className="flex items-center gap-2">
+            <input type="checkbox" disabled={working} checked={choice ?? automatic}
+              onChange={event => setChoice(event.target.checked)} />
+            {t("Automatically apply verified changes during future syncs in this lab")}
+          </label>
+          <p className="text-xs text-[var(--text-secondary)]">
+            <bdi>{labName}</bdi> · {Object.values(FIELD_LABELS).map(label => t(label)).join(", ")}
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <span role="status">{automatic ? t("Automatic") : t("Manual")}</span>
+          <Button size="sm" disabled={working || choice === undefined || choice === automatic} onClick={() => void save()}>
+            {t("Save changes")}
+          </Button>
+        </div>
+      </div>
       <Button size="sm" variant="outline" disabled={working} onClick={() => {
         setError(undefined);
         setRefresh(previous => previous + 1);

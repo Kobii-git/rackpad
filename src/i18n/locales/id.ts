@@ -52,6 +52,7 @@ export const id = {
   "Removed": "Dihapus",
   "Uptime uses known checks. Downtime excludes long gaps.": "Waktu aktif memakai hasil pemeriksaan yang diketahui. Jeda panjang tidak dihitung sebagai waktu henti.",
   "Proxmox observations": "Pengamatan Proxmox",
+  "Automatically apply verified changes during future syncs in this lab": "Terapkan perubahan terverifikasi secara otomatis saat sinkronisasi berikutnya di lab ini",
   "Proxmox sync review": "Tinjau sinkronisasi Proxmox",
   "Proxmox VMID": "VMID mesin tamu Proxmox",
   "No linked Proxmox guests.": "Tidak ada mesin tamu Proxmox yang tertaut.",

@@ -52,6 +52,7 @@ export const zhTW = {
   "Removed": "已移除",
   "Uptime uses known checks. Downtime excludes long gaps.": "正常運作時間依已知檢查結果計算。停機時間不含長時間的觀測空白。",
   "Proxmox observations": "Proxmox 觀測資料",
+  "Automatically apply verified changes during future syncs in this lab": "日後同步此實驗室時自動套用已驗證的變更",
   "Proxmox sync review": "檢閱 Proxmox 同步",
   "Proxmox VMID": "Proxmox 客體的 VMID",
   "No linked Proxmox guests.": "尚未連結任何 Proxmox 客體。",

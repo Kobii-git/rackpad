@@ -52,6 +52,7 @@ export const hi = {
   "Removed": "हटाया गया",
   "Uptime uses known checks. Downtime excludes long gaps.": "उपलब्धता ज्ञात जाँचों पर आधारित है। लंबे अंतराल बंद रहने के समय में नहीं गिने जाते।",
   "Proxmox observations": "Proxmox अवलोकन",
+  "Automatically apply verified changes during future syncs in this lab": "इस लैब में आगामी सिंक के दौरान सत्यापित बदलाव अपने आप लागू करें",
   "Proxmox sync review": "Proxmox सिंक की समीक्षा",
   "Proxmox VMID": "Proxmox गेस्ट का VMID",
   "No linked Proxmox guests.": "कोई Proxmox गेस्ट लिंक नहीं है।",

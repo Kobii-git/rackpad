@@ -52,6 +52,7 @@ export const tr = {
   "Removed": "Kaldırıldı",
   "Uptime uses known checks. Downtime excludes long gaps.": "Çalışma süresi bilinen kontrolleri kullanır. Uzun ölçüm boşlukları kesinti süresine dahil edilmez.",
   "Proxmox observations": "Proxmox gözlemleri",
+  "Automatically apply verified changes during future syncs in this lab": "Bu laboratuvardaki sonraki eşitlemelerde doğrulanmış değişiklikleri otomatik olarak uygula",
   "Proxmox sync review": "Proxmox eşitlemesini incele",
   "Proxmox VMID": "Proxmox konuğunun VMID değeri",
   "No linked Proxmox guests.": "Bağlı Proxmox konuğu yok.",

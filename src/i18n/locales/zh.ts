@@ -52,6 +52,7 @@ export const zh = {
   "Removed": "已移除",
   "Uptime uses known checks. Downtime excludes long gaps.": "正常运行时间根据已知检查结果计算。停机时间不含长时间的观测空白。",
   "Proxmox observations": "Proxmox 观测数据",
+  "Automatically apply verified changes during future syncs in this lab": "在此实验室今后的同步中自动应用已验证的更改",
   "Proxmox sync review": "审核 Proxmox 同步",
   "Proxmox VMID": "Proxmox 客户机的 VMID",
   "No linked Proxmox guests.": "尚未关联任何 Proxmox 客户机。",

@@ -50,6 +50,7 @@ export const en = {
   "Removed": "Removed",
   "Uptime uses known checks. Downtime excludes long gaps.": "Uptime uses known checks. Downtime excludes long gaps.",
   "Proxmox observations": "Proxmox observations",
+  "Automatically apply verified changes during future syncs in this lab": "Automatically apply verified changes during future syncs in this lab",
   "Proxmox sync review": "Proxmox sync review",
   "Proxmox VMID": "Proxmox VMID",
   "No linked Proxmox guests.": "No linked Proxmox guests.",

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { db } from "../../db.js";
 import { writeAuditLogEntry } from "../audit-log.js";
 import { ValidationError } from "../validation.js";
+import { integrationPreviewConnectionRevision } from "./preview-tokens.js";
 import type { IntegrationDeviceSyncResult, ProxmoxSyncBindings } from "./device-sync.js";
 import type { IntegrationImportableDevice, IntegrationInventory } from "./inventory.js";
 import {
@@ -26,6 +27,35 @@ interface SyncRecord {
 }
 type Coverage = IntegrationInventory["proxmoxCoverage"];
 type DeviceFields = Record<ProxmoxReviewField, string | number | null>;
+
+// A decision policy change must invalidate an in-flight collection, but must
+// not orphan existing bindings, dismissals or missing-device reviews.
+export function proxmoxReviewRevision(row: Record<string, unknown>) {
+  return integrationPreviewConnectionRevision({ ...row, options: "{}" });
+}
+
+export function proxmoxConfirmationBaseline(connectionId: string, labId: string, revision: string) {
+  const rows = db.prepare(`
+    SELECT d.id, d.hostname, d.cpuCores, d.memoryGb, d.storageGb, r.sourceId, r.sourceKey
+    FROM proxmoxSyncRecords r JOIN devices d ON d.id = r.deviceId AND d.labId = r.labId
+    WHERE r.connectionId = ? AND r.labId = ? AND r.revision = ? AND r.sourceKey IS NOT NULL
+      AND r.missingSince IS NULL AND NOT EXISTS (
+        SELECT 1 FROM proxmoxSyncRecords other
+        WHERE other.labId = r.labId AND other.connectionId <> r.connectionId AND other.sourceKey IS NOT NULL
+          AND (other.deviceId = d.id OR (other.sourceId = r.sourceId AND other.sourceKey = r.sourceKey))
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM proxmoxObservations vm WHERE vm.deviceId = d.id
+          AND (vm.reviewReason IS NOT NULL OR vm.connectionId <> r.connectionId OR vm.sourceId <> r.sourceId
+            OR r.sourceKey <> 'qemu:' || vm.vmid || ':' || vm.guestUid || ':' || vm.registrationTime)
+      )
+      AND NOT EXISTS (
+        SELECT 1 FROM proxmoxObservations vm WHERE vm.labId = r.labId AND vm.sourceId = r.sourceId
+          AND vm.deviceId <> d.id AND r.sourceKey LIKE 'qemu:' || vm.vmid || ':%'
+      )
+  `).all(connectionId, labId, revision) as Array<DeviceFields & { id: string; sourceId: string; sourceKey: string }>;
+  return new Map(rows.map(row => [row.id, row]));
+}
 
 function recordsForLab(connectionId: string, labId: string, revision: string) {
   return db.prepare("SELECT * FROM proxmoxSyncRecords WHERE connectionId = ? AND labId = ? AND revision = ?")
@@ -89,6 +119,7 @@ export function recordProxmoxSyncReview(
   matches: NonNullable<IntegrationDeviceSyncResult["proxmoxMatches"]>,
   coverage: Coverage,
   observedAt: string,
+  automatic?: { baseline: ReturnType<typeof proxmoxConfirmationBaseline>; actor: string; sources: IntegrationImportableDevice[] },
 ) {
   const { connectionId, labId, revision, previous } = plan;
   const previousByDevice = new Map(previous.map(row => [row.deviceId, row]));
@@ -105,6 +136,20 @@ export function recordProxmoxSyncReview(
   const read = db.prepare("SELECT hostname, cpuCores, memoryGb, storageGb FROM devices WHERE id = ? AND labId = ?");
   let pending = 0;
   let newlyMissing = 0;
+  let applied = 0;
+  const names = new Map<string, number>();
+  const refs = new Map<string, number>();
+  // Recheck ownership after collection in case another connection or an
+  // operator established a conflicting binding while this sync was in flight.
+  const eligible = automatic && coverage?.complete ? proxmoxConfirmationBaseline(connectionId, labId, revision) : undefined;
+  if (automatic && coverage?.complete) {
+    for (const source of automatic.sources) {
+      const name = source.name.trim().toLowerCase();
+      names.set(name, (names.get(name) ?? 0) + 1);
+      if (source.proxmoxRef) refs.set(source.proxmoxRef, (refs.get(source.proxmoxRef) ?? 0) + 1);
+    }
+  }
+  const nameConflict = db.prepare("SELECT 1 FROM devices WHERE labId = ? AND id <> ? AND trim(hostname) = ? COLLATE NOCASE LIMIT 1");
 
   for (const { source, deviceId } of matches) {
     const ref = source.proxmoxRef;
@@ -118,7 +163,20 @@ export function recordProxmoxSyncReview(
     matchedIds.add(deviceId);
     if (!old && !sourceKey && changes === "[]") continue;
     write.run({ connectionId, labId, deviceId, revision, sourceId, sourceKey, observedAt, changes, dismissedChanges });
-    if (changes !== "[]" && changes !== dismissedChanges) pending++;
+    if (changes === "[]" || changes === dismissedChanges) continue;
+    const baseline = automatic?.baseline.get(deviceId);
+    if (automatic && baseline && eligible?.has(deviceId) && coverage?.complete && old?.sourceKey && !old.missingSince &&
+        baseline.sourceKey === old.sourceKey && baseline.sourceId === old.sourceId && old.observedAt <= observedAt &&
+        old.sourceId === coverage.sourceId && coverage.records.get(ref) === old.sourceKey &&
+        plan.bindings.byRef.get(ref) === deviceId && refs.get(ref) === 1 &&
+        PROXMOX_REVIEW_FIELDS.every(field => baseline[field] === device[field]) &&
+        names.get(source.name.trim().toLowerCase()) === 1 && !nameConflict.get(labId, deviceId, source.name)) {
+      decideProxmoxSyncReview({
+        connectionId, revision, deviceId, decision: "auto-apply", actor: automatic.actor,
+        token: reviewToken({ connectionId, labId, deviceId, revision, observedAt, changes }),
+      });
+      applied++;
+    } else pending++;
   }
   const updateUnmatched = db.prepare(`
     UPDATE proxmoxSyncRecords SET missingSince = ?, changes = '[]' WHERE connectionId = ? AND labId = ? AND deviceId = ?
@@ -135,10 +193,10 @@ export function recordProxmoxSyncReview(
     }
     updateUnmatched.run(missing, connectionId, labId, row.deviceId);
   }
-  return { pending, newlyMissing };
+  return { pending, newlyMissing, applied };
 }
 
-function reviewToken(row: SyncRecord) {
+function reviewToken(row: Pick<SyncRecord, "connectionId" | "labId" | "deviceId" | "revision" | "observedAt" | "changes">) {
   return createHash("sha256").update(JSON.stringify([
     row.connectionId, row.labId, row.deviceId, row.revision, row.observedAt, row.changes,
   ])).digest("hex");
@@ -165,7 +223,7 @@ export function decideProxmoxSyncReview(input: {
   revision: string;
   deviceId: string;
   token: string;
-  decision: "apply" | "dismiss";
+  decision: "apply" | "dismiss" | "auto-apply";
   actor: string;
 }) {
   return db.transaction(() => {
@@ -178,7 +236,7 @@ export function decideProxmoxSyncReview(input: {
       throw new ValidationError("The Proxmox review has changed. Refresh it and try again.", 409);
     }
     const changes = parseProxmoxFieldChanges(row.changes);
-    if (input.decision === "apply") {
+    if (input.decision !== "dismiss") {
       const current = db.prepare("SELECT hostname, cpuCores, memoryGb, storageGb FROM devices WHERE id = ? AND labId = ?")
         .get(row.deviceId, row.labId) as DeviceFields | undefined;
       if (!current || changes.some(change => current[change.field] !== change.before)) {
@@ -198,7 +256,10 @@ export function decideProxmoxSyncReview(input: {
       entityType: "Device",
       entityId: row.deviceId,
       labIds: [row.labId],
-      summary: `${input.decision === "apply" ? "Applied" : "Dismissed"} Proxmox changes for ${changes.map(change => change.field).join(", ")}.`,
+      summary: input.decision === "auto-apply"
+        ? "Automatically applied Proxmox changes. " + changes.map(change =>
+          `${change.field} ${change.before ?? "unset"} → ${change.after}`).join(", ")
+        : `${input.decision === "apply" ? "Applied" : "Dismissed"} Proxmox changes for ${changes.map(change => change.field).join(", ")}.`,
     });
   })();
 }

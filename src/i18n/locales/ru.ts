@@ -52,6 +52,7 @@ export const ru = {
   "Removed": "Удалено",
   "Uptime uses known checks. Downtime excludes long gaps.": "Доступность рассчитана по известным проверкам. Длинные пробелы в измерениях исключены из времени простоя.",
   "Proxmox observations": "Наблюдения Proxmox",
+  "Automatically apply verified changes during future syncs in this lab": "Автоматически применять проверенные изменения при следующих синхронизациях в этой лаборатории",
   "Proxmox sync review": "Проверка синхронизации Proxmox",
   "Proxmox VMID": "VMID гостевой системы Proxmox",
   "No linked Proxmox guests.": "Нет привязанных гостевых систем Proxmox.",

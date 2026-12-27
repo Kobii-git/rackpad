@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { IntegrationImportableDevice, IntegrationInventory } from "../lib/integrations/inventory.js";
+import { validateRackpadSqliteDatabase } from "../lib/native-backup-validation.js";
 
 const tempDir = mkdtempSync(path.join(os.tmpdir(), "rackpad-autosync-tests-"));
 process.env.DATABASE_PATH = path.join(tempDir, "rackpad-autosync-test.db");
@@ -1289,6 +1290,164 @@ test("scheduled and cron Proxmox runs review updates and only flag verified abse
   assert.deepEqual(db.prepare("SELECT deviceId FROM proxmoxSyncRecords WHERE deviceId IN ('host-a', 'host-b')").all(), []);
 });
 
+test("Proxmox confirmation is administrator controlled and preserves verified bindings and dismissals", async () => {
+  const admin = await bootstrapAdmin();
+  const lab = await firstLabId(admin);
+  const other = await createLab(admin, "Secondary");
+  const connection = await createProxmoxAutoSyncConnection(admin, lab);
+  const schedule = await createSchedule(admin, {
+    connectionId: connection.id, name: "Verified PVE", cron: "* * * * *", labIds: [lab, other],
+  });
+  const editor = await createUserAndLogin(admin, {
+    username: "lab-editor", displayName: "Lab editor", password: "synthetic-editor-fixture", role: "editor",
+    labAccess: [{ labId: lab, role: "editor" }],
+  });
+  const headers = authHeaders(admin);
+  const url = "/api/integrations/connections/" + connection.id;
+  const patch = (payload: Record<string, unknown>, token = admin) =>
+    app.inject({ method: "PATCH", url, headers: authHeaders(token), payload });
+  const auto = { options: { autoConfirmProxmoxChanges: true } };
+  assert.equal((await patch({ name: "Editor allowed" }, editor)).statusCode, 200);
+  assert.equal((await patch(auto, editor)).statusCode, 403);
+  const creation = await app.inject({ method: "POST", url: "/api/integrations/connections", headers: authHeaders(editor),
+    payload: { ...auto, provider: "proxmox", labId: lab, name: "PVE", baseUrl: "https://pve.example.test",
+      authId: "fixture@pve!reader", authSecret: "fixture-secret", authKind: "api-token" } });
+  assert.equal(creation.statusCode, 403);
+  assert.equal((await patch({ options: { autoConfirmProxmoxChanges: "yes" } })).statusCode, 422);
+  assert.equal((await patch({ options: { allowUnencrypted: true } })).statusCode, 422);
+
+  const insert = db.prepare(`INSERT INTO devices (id,labId,hostname,deviceType,cpuCores,notes)
+    VALUES (?,?,?,'server',4,'Local notes')`);
+  insert.run("first", lab, "pve1");
+  insert.run("second", lab, "pve2");
+  insert.run("elsewhere", other, "pve1");
+  const host = (name: string, cpuCores: number) => integrationDevice({
+    name, deviceType: "server", macAddress: null, proxmoxRef: "host:" + name,
+    metadata: { cpuCores, memoryGb: 16, storageGb: 128, guestOsName: null, proxmoxVersion: null, notes: null },
+  });
+  const snapshot = (complete = true, devices = [host("pve1", 8), host("pve2", 12)]): IntegrationInventory => ({
+    ...proxmoxInventory(devices),
+    proxmoxCoverage: { complete, sourceId: "a".repeat(20),
+      records: new Map(devices.map(device => [device.proxmoxRef!, device.proxmoxRef!])) },
+  });
+  const read = (id: string) => db.prepare("SELECT cpuCores FROM devices WHERE id=?").pluck().get(id);
+  const run = () => runIntegrationSyncSchedule(schedule.id);
+  setProxmoxAutoSyncInventory(() => snapshot());
+  assert.equal((await run()).status, "ok");
+  assert.equal(read("first"), 4);
+  const reviews = async () => (await app.inject({ url: url + "/proxmox-sync-reviews", headers }))
+    .json<Array<{ deviceId: string; token: string }>>();
+  const second = (await reviews()).find(r => r.deviceId === "second")!;
+  const dismissed = await app.inject({ method: "POST", url: url + "/proxmox-sync-reviews/second",
+    headers, payload: { token: second.token, decision: "dismiss" } });
+  assert.equal(dismissed.statusCode, 204);
+  const enabled = await patch(auto);
+  assert.equal(enabled.statusCode, 200);
+  assert.deepEqual(enabled.json().options, auto.options);
+  assert.equal((await patch({ name: "Editor blocked" }, editor)).statusCode, 403);
+  assert.deepEqual((await patch({ options: {} })).json().options, auto.options);
+  assert.ok((await reviews()).some(r => r.deviceId === "first"));
+  setProxmoxAutoSyncInventory(() => snapshot(false));
+  assert.equal((await run()).status, "ok");
+  assert.equal(read("first"), 4);
+  setProxmoxAutoSyncInventory(() => snapshot());
+  const response = await app.inject({ method: "POST", url: "/api/integrations/schedules/" + schedule.id + "/run", headers });
+  assert.match(response.json().result.message, /1 device update\(s\) automatically applied/);
+  assert.deepEqual(db.prepare("SELECT cpuCores,memoryGb,storageGb,notes FROM devices WHERE id='first'").get(),
+    { cpuCores: 8, memoryGb: 16, storageGb: 128, notes: "Local notes" });
+  assert.equal(read("second"), 4);
+  assert.equal(read("elsewhere"), 4);
+  assert.deepEqual((await reviews()).map(row => row.deviceId), ["elsewhere"]);
+  const audit = db.prepare("SELECT * FROM auditLog WHERE action='integration.proxmox.sync.auto-apply'").get() as
+    { user: string; summary: string; labIds: string };
+  assert.equal(audit.user, "admin");
+  assert.deepEqual(JSON.parse(audit.labIds), [lab]);
+  assert.match(audit.summary, /cpuCores 4 → 8/);
+  assert.equal((await patch({ options: { autoConfirmProxmoxChanges: false } })).statusCode, 200);
+  setProxmoxAutoSyncInventory(() => snapshot(true, [host("pve1", 16)]));
+  assert.equal((await run()).status, "ok");
+  assert.equal(read("first"), 8);
+  assert.equal(read("second"), 4);
+  assert.equal(db.prepare("SELECT COUNT(*) FROM auditLog WHERE action='integration.proxmox.sync.policy'").pluck().get(), 2);
+});
+
+test("automatic Proxmox confirmation requires stable identity, fresh inventory and an atomic audit", async () => {
+  const token = await bootstrapAdmin();
+  const lab = await firstLabId(token);
+  const headers = authHeaders(token);
+  const connection = await createConnection(token, {
+    labId: lab, provider: "proxmox", name: "Bound guests", baseUrl: "https://pve.example.test",
+    authId: "fixture@pve!reader", authKind: "api-token", authSecret: "fixture-credential",
+    options: { autoConfirmProxmoxChanges: true },
+  });
+  const schedule = await createSchedule(token, { connectionId: connection.id, name: "PVE", cron: "* * * * *" });
+  db.prepare("INSERT INTO devices (id,labId,hostname,deviceType,cpuCores) VALUES ('host',?,'pve','server',4)").run(lab);
+  db.prepare("INSERT INTO devices (id,labId,hostname,deviceType,cpuCores,parentDeviceId) VALUES ('guest',?,'vm','vm',2,'host')").run(lab);
+  const snapshot = (name = "vm"): IntegrationInventory => ({
+    ...proxmoxInventory([
+      integrationDevice({ name: "pve", macAddress: null, deviceType: "server", proxmoxRef: "host:pve" }),
+      integrationDevice({ name, macAddress: null, deviceType: "vm", parentName: "pve", proxmoxRef: "qemu:100",
+        metadata: { cpuCores: 8, memoryGb: null, storageGb: null, guestOsName: null, proxmoxVersion: null, notes: null } }),
+    ]),
+    proxmoxCoverage: { complete: true, sourceId: "a".repeat(20),
+      records: new Map([["host:pve", "host:pve"], ["qemu:100", "qemu:100:" + "b".repeat(20) + ":1000"]]) },
+  });
+  const run = () => runIntegrationSyncSchedule(schedule.id);
+  const read = () => db.prepare("SELECT hostname,cpuCores FROM devices WHERE id='guest'").get();
+  setProxmoxAutoSyncInventory(() => snapshot());
+  assert.equal((await run()).status, "ok");
+  assert.deepEqual(read(), { hostname: "vm", cpuCores: 2 });
+  setProxmoxAutoSyncInventory(() => snapshot("pve"));
+  assert.equal((await run()).status, "ok");
+  assert.deepEqual(read(), { hostname: "vm", cpuCores: 2 });
+  setProxmoxAutoSyncInventory(() => {
+    db.prepare(`INSERT INTO proxmoxObservations
+      (id,connectionId,labId,deviceId,sourceId,guestUid,registrationTime,vmid,guestName,node,collectedAt)
+      VALUES ('manual',?,?,'guest',?,?,1000,100,'vm','pve',?)`)
+      .run(connection.id, lab, "a".repeat(20), "c".repeat(20), new Date().toISOString());
+    return snapshot("renamed");
+  });
+  assert.equal((await run()).status, "ok");
+  assert.deepEqual(read(), { hostname: "vm", cpuCores: 2 });
+  db.prepare("DELETE FROM proxmoxObservations WHERE id='manual'").run();
+  setProxmoxAutoSyncInventory(() => {
+    db.prepare("UPDATE devices SET cpuCores=6 WHERE id='guest'").run();
+    return snapshot("renamed");
+  });
+  assert.equal((await run()).status, "ok");
+  assert.deepEqual(read(), { hostname: "vm", cpuCores: 6 });
+  setProxmoxAutoSyncInventory(() => snapshot("renamed"));
+  db.exec(`CREATE TEMP TRIGGER reject_automatic_audit BEFORE INSERT ON auditLog
+    WHEN NEW.action='integration.proxmox.sync.auto-apply' BEGIN SELECT RAISE(ABORT,'fixture'); END`);
+  try {
+    assert.equal((await run()).status, "error");
+    assert.deepEqual(read(), { hostname: "vm", cpuCores: 6 });
+  } finally {
+    db.exec("DROP TRIGGER reject_automatic_audit");
+  }
+  assert.equal((await run()).status, "ok");
+  assert.deepEqual(read(), { hostname: "renamed", cpuCores: 8 });
+  const audit = db.prepare("SELECT user FROM auditLog WHERE action='integration.proxmox.sync.auto-apply'").pluck().get();
+  assert.equal(audit, "integration-auto-sync");
+  setProxmoxAutoSyncInventory(async () => {
+    const change = await app.inject({ method: "PATCH", headers, url: "/api/integrations/connections/" + connection.id,
+      payload: { options: { autoConfirmProxmoxChanges: false } } });
+    assert.equal(change.statusCode, 200);
+    return snapshot("unapproved");
+  });
+  assert.equal((await run()).status, "drift");
+  assert.deepEqual(read(), { hostname: "renamed", cpuCores: 8 });
+  const optIn = await app.inject({ method: "PATCH", headers, url: "/api/integrations/connections/" + connection.id,
+    payload: { options: { autoConfirmProxmoxChanges: true } } });
+  assert.equal(optIn.statusCode, 200);
+  assert.ok(validateRackpadSqliteDatabase(db, "Proxmox policy"));
+  const backup = (await app.inject({ url: "/api/admin/export", headers })).json();
+  const restore = await app.inject({ method: "POST", url: "/api/admin/restore", headers, payload: backup });
+  assert.equal(restore.statusCode, 200);
+  assert.deepEqual(JSON.parse(String(db.prepare("SELECT options FROM integrationConnections WHERE id=?").pluck().get(connection.id))),
+    { autoConfirmProxmoxChanges: true });
+});
+
 test("Proxmox failures and empty runs are audited without exposing provider error text", async () => {
   const token = await bootstrapAdmin();
   const labId = await firstLabId(token);
@@ -2175,6 +2334,7 @@ async function createUserAndLogin(
     displayName: string;
     password: string;
     role: "editor" | "viewer";
+    labAccess?: { labId: string; role: "editor" | "viewer" }[];
   },
 ) {
   const createResponse = await app.inject({

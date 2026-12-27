@@ -52,6 +52,7 @@ export const he = {
   "Removed": "הוסר",
   "Uptime uses known checks. Downtime excludes long gaps.": "הזמינות מחושבת לפי בדיקות ידועות. פערים ארוכים אינם נכללים בזמן ההשבתה.",
   "Proxmox observations": "תצפיות Proxmox",
+  "Automatically apply verified changes during future syncs in this lab": "החלה אוטומטית של שינויים מאומתים בסנכרונים הבאים במעבדה זו",
   "Proxmox sync review": "סקירת סנכרון Proxmox",
   "Proxmox VMID": "VMID של המכונה האורחת ב־Proxmox",
   "No linked Proxmox guests.": "אין מכונות אורחות מקושרות ב־Proxmox.",

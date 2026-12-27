@@ -52,6 +52,7 @@ export const ar = {
   "Removed": "تمت الإزالة",
   "Uptime uses known checks. Downtime excludes long gaps.": "يُحسب التوافر من الفحوص المعروفة. تُستثنى الفجوات الطويلة من وقت التوقف.",
   "Proxmox observations": "عمليات رصد Proxmox",
+  "Automatically apply verified changes during future syncs in this lab": "تطبيق التغييرات المتحقق منها تلقائيًا في عمليات المزامنة القادمة في هذا المختبر",
   "Proxmox sync review": "مراجعة مزامنة Proxmox",
   "Proxmox VMID": "VMID للجهاز الافتراضي في Proxmox",
   "No linked Proxmox guests.": "لا توجد أجهزة افتراضية مرتبطة في Proxmox.",

@@ -683,7 +683,7 @@ export interface ProxmoxObservation extends ProxmoxGuestObservation {
 }
 
 export interface IntegrationConnection {
-  options?: {allowUnencrypted?:boolean};
+  options?: { allowUnencrypted?: boolean; autoConfirmProxmoxChanges?: boolean };
   id: string;
   labId: string;
   provider: IntegrationProvider;
