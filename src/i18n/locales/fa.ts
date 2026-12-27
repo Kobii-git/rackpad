@@ -506,6 +506,7 @@ export const fa = {
   "Rear": "عقب",
   "Face": "سمت",
   "Speed": "سرعت",
+  "Observed link speed": "سرعت پیوند مشاهده‌شده",
   "Mode": "حالت",
   "Linked to": "متصل به",
   "Select": "انتخاب",

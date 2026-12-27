@@ -1,6 +1,7 @@
 import {
   buildInterfaceOperStatusOid,
   oidSuffixIndex,
+  snmpGet,
   snmpWalkColumn,
   type SnmpSession,
 } from './snmp.js'
@@ -22,24 +23,26 @@ export interface DiscoveredSnmpInterface {
   highSpeedMbps?: number | null
 }
 
-export function formatSnmpHighSpeedMbps(mbps: number): string | null {
-  if (!Number.isFinite(mbps) || mbps <= 0) return null
-  if (mbps >= 1_000_000) {
-    const t = mbps / 1_000_000
-    return Number.isInteger(t) ? `${t}T` : `${trimSpeed(t)}T`
-  }
-  if (mbps >= 1000) {
-    const g = mbps / 1000
-    return Number.isInteger(g) ? `${g}G` : `${trimSpeed(g)}G`
-  }
-  return Number.isInteger(mbps) ? `${mbps}M` : `${trimSpeed(mbps)}M`
+export function isObservedLinkSpeed(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 0xffffffff
 }
 
-function trimSpeed(value: number) {
-  return value
-    .toFixed(2)
-    .replace(/\.00$/, '')
-    .replace(/(\.\d)0$/, '$1')
+function parseIfHighSpeed(value: string) {
+  if (!/^\d+$/.test(value)) return null
+  const mbps = Number(value)
+  return isObservedLinkSpeed(mbps) ? mbps : null
+}
+
+export async function readIfHighSpeed(session: SnmpSession, ifIndex: number) {
+  try {
+    const response = await snmpGet(session, `${IF_HIGHSPEED}.${ifIndex}`)
+    if (response.kind === 'value' && oidSuffixIndex(response.oid, IF_HIGHSPEED) === ifIndex) {
+      return parseIfHighSpeed(response.value)
+    }
+  } catch {
+    // A device may time out or reject this optional column while link polling works.
+  }
+  return null
 }
 
 const OPER_STATUS_LABELS: Record<number, string> = {
@@ -114,10 +117,9 @@ export async function discoverIfMibInterfaces(
   for (const row of highSpeedRows) {
     const ifIndex = oidSuffixIndex(row.oid, IF_HIGHSPEED)
     if (ifIndex == null) continue
-    const highSpeedMbps = Number.parseInt(row.value, 10)
     const existing = byIndex.get(ifIndex)
     if (!existing) continue
-    existing.highSpeedMbps = Number.isFinite(highSpeedMbps) ? highSpeedMbps : null
+    existing.highSpeedMbps = parseIfHighSpeed(row.value)
     byIndex.set(ifIndex, existing)
   }
 

@@ -1764,6 +1764,15 @@ const SCHEMA_MIGRATIONS = [
         BEGIN DELETE FROM proxmoxSyncRecords WHERE deviceId = NEW.id; END;
     `,
   },
+  {
+    version: 68,
+    sql: `
+      ALTER TABLE deviceMonitors ADD COLUMN observedLinkSpeedMbps INTEGER
+        CHECK (observedLinkSpeedMbps IS NULL OR
+          (type = 'snmp' AND lastCheckAt IS NOT NULL AND
+            typeof(observedLinkSpeedMbps) = 'integer' AND observedLinkSpeedMbps BETWEEN 1 AND 4294967295));
+    `,
+  },
 ] as const;
 
 const applySchema = db.transaction(() => {

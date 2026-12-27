@@ -506,6 +506,7 @@ export const fr = {
   "Rear": "Arrière",
   "Face": "Côté",
   "Speed": "Débit",
+  "Observed link speed": "Vitesse de liaison observée",
   "Mode": "Mode",
   "Linked to": "Relié à",
   "Select": "Sélection",

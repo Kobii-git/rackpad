@@ -27,6 +27,67 @@ async function authenticate(page: Page, request: APIRequestContext) {
   return { Authorization: `Bearer ${token}` };
 }
 
+test("port views distinguish observed link speed from configured capacity", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const deviceResponse = await request.post("/api/devices", {
+    headers,
+    data: { labId: "lab_home", hostname: `speed-${crypto.randomUUID()}`, deviceType: "switch", placement: "room" },
+  });
+  expect(deviceResponse.status()).toBe(201);
+  const deviceId = (await deviceResponse.json()).id as string;
+  try {
+    const port = await request.post("/api/ports", {
+      headers, data: { deviceId, name: "Speed fixture", kind: "rj45", linkState: "up", speed: "2.5G" },
+    });
+    expect(port.status()).toBe(201);
+    const portId = (await port.json()).id as string;
+    const monitor = await request.post("/api/device-monitors", {
+      headers,
+      data: {
+        deviceId, name: "Fixture link", type: "snmp", target: "10.234.40.2", portId,
+        snmpOid: "1.3.6.1.2.1.2.2.1.8.11", snmpIfIndex: 11, enabled: true,
+      },
+    });
+    expect(monitor.ok()).toBeTruthy();
+    const monitorId = (await monitor.json()).id as string;
+
+    const checkedAt = "2026-12-26T12:00:00.000Z";
+    let observedLinkSpeedMbps: number | null = 1000;
+    await page.route("**/api/device-monitors", async route => {
+      const response = await route.fetch();
+      const monitors = await response.json() as Array<{ id: string }>;
+      await route.fulfill({
+        response,
+        json: monitors.map(entry => entry.id === monitorId
+          ? { ...entry, lastCheckAt: checkedAt, observedLinkSpeedMbps }
+          : entry),
+      });
+    });
+
+    for (const url of [`/devices/${deviceId}?tab=ports`, `/ports?deviceId=${deviceId}`]) {
+      await page.goto(url);
+      const gridPort = page.getByRole("button", { name: /^Speed fixture\b/ });
+      await expect(gridPort).toContainText("2.5G");
+      await expect(gridPort).toContainText("SNMP 1 Gbps");
+      const row = page.getByRole("row").filter({ hasText: "Speed fixture" });
+      await expect(row).toContainText("Capacity 2.5G");
+      await expect(row).toContainText("Observed link speed 1 Gbps");
+      await expect(row.locator("time")).toHaveAttribute("datetime", checkedAt);
+      await gridPort.hover();
+      await expect(page.getByRole("tooltip")).toContainText("Observed link speed 1 Gbps");
+    }
+
+    observedLinkSpeedMbps = null;
+    await page.reload();
+    const row = page.getByRole("row").filter({ hasText: "Speed fixture" });
+    await expect(row).toContainText("Capacity 2.5G");
+    await expect(row).not.toContainText("Observed link speed");
+    await expect(page.getByRole("button", { name: /^Speed fixture\b/ })).not.toContainText("1 Gbps");
+  } finally {
+    await request.delete(`/api/devices/${deviceId}`, { headers });
+  }
+});
+
 test("template naming makes built-in duplication and custom rename discoverable", async ({
   page,
   request,

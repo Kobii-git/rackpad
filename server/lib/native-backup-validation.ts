@@ -53,6 +53,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "ignoreTlsErrors",
     "snmpCommunityEnc",
     ...PENDING_ALERT_FIELDS,
+    "observedLinkSpeedMbps",
   ],
   deviceServices: [
     "id",
@@ -711,6 +712,11 @@ export function validateRackpadSqliteDatabase(
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Proxmox sync review schema.`);
   }
+  if (schema.version < 68 && database.prepare(
+    "SELECT 1 FROM pragma_table_info('deviceMonitors') WHERE name = 'observedLinkSpeedMbps' COLLATE NOCASE",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy SNMP link-speed schema.`);
+  }
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
@@ -736,6 +742,7 @@ export function validateRackpadSqliteDatabase(
       continue;
     }
     for (const column of requiredColumns) {
+      if (schema.version < 68 && table === "deviceMonitors" && column === "observedLinkSpeedMbps") continue;
       if (schema.version < 65 && table === "vlans" && column === "segmentId") continue;
       if (schema.version < 63 && ((table === "ports" && column === "mtu") ||
           (table === "ipAssignments" && column === "skipDiscovery"))) continue;

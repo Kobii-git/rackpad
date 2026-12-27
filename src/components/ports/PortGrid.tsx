@@ -7,6 +7,8 @@ import {
   TooltipTrigger,
 } from "@/components/ui/Tooltip";
 import { useI18n } from "@/i18n";
+import type { ObservedPortSpeed } from "@/lib/snmp-port-status";
+import { PortSpeed } from "@/components/ports/PortSpeed";
 import {
   formatPortModeSummary,
   formatPortTypeLabel,
@@ -21,6 +23,7 @@ interface PortGridProps {
   vlansById?: Record<string, Vlan>;
   virtualSwitchesById?: Record<string, VirtualSwitch>;
   snmpVerifiedPortIds?: Set<string>;
+  observedPortSpeeds?: ReadonlyMap<string, ObservedPortSpeed>;
   onSelectPort?: (portId: string) => void;
   selectedPortId?: string;
 }
@@ -34,6 +37,7 @@ export function PortGrid({
   vlansById = {},
   virtualSwitchesById = {},
   snmpVerifiedPortIds,
+  observedPortSpeeds,
   onSelectPort,
   selectedPortId,
 }: PortGridProps) {
@@ -71,6 +75,7 @@ export function PortGrid({
               vlansById={vlansById}
               virtualSwitchesById={virtualSwitchesById}
               snmpVerifiedPortIds={snmpVerifiedPortIds}
+              observedPortSpeeds={observedPortSpeeds}
               onSelectPort={onSelectPort}
               selectedPortId={selectedPortId}
               t={t}
@@ -104,6 +109,7 @@ function PortSection({
   vlansById,
   virtualSwitchesById,
   snmpVerifiedPortIds,
+  observedPortSpeeds,
   onSelectPort,
   selectedPortId,
   t,
@@ -116,6 +122,7 @@ function PortSection({
   vlansById: Record<string, Vlan>;
   virtualSwitchesById: Record<string, VirtualSwitch>;
   snmpVerifiedPortIds?: Set<string>;
+  observedPortSpeeds?: ReadonlyMap<string, ObservedPortSpeed>;
   onSelectPort?: (portId: string) => void;
   selectedPortId?: string;
   t: ReturnType<typeof useI18n>["t"];
@@ -149,6 +156,7 @@ function PortSection({
               vlansById={vlansById}
               virtualSwitchesById={virtualSwitchesById}
               snmpVerifiedPortIds={snmpVerifiedPortIds}
+              observedSpeed={observedPortSpeeds?.get(port.id)}
               onSelect={onSelectPort}
               selected={selectedPortId === port.id}
               delay={index * 0.012}
@@ -167,6 +175,7 @@ function PortSection({
                 devicesById={devicesById}
                 vlansById={vlansById}
                 virtualSwitchesById={virtualSwitchesById}
+                observedSpeed={observedPortSpeeds?.get(port.id)}
                 onSelect={onSelectPort}
                 selected={selectedPortId === port.id}
                 delay={index * 0.012 + 0.05}
@@ -188,6 +197,7 @@ function PortCell({
   vlansById,
   virtualSwitchesById,
   snmpVerifiedPortIds,
+  observedSpeed,
   onSelect,
   selected,
   delay = 0,
@@ -200,6 +210,7 @@ function PortCell({
   vlansById: Record<string, Vlan>;
   virtualSwitchesById: Record<string, VirtualSwitch>;
   snmpVerifiedPortIds?: Set<string>;
+  observedSpeed?: ObservedPortSpeed;
   onSelect?: (portId: string) => void;
   selected?: boolean;
   delay?: number;
@@ -303,8 +314,8 @@ function PortCell({
                   : "none",
               }}
             />
-            <span className="font-mono text-[9px] text-[var(--text-muted)]">
-              {port.speed ?? t("n/a")}
+            <span className="font-mono text-[9px]">
+              <PortSpeed capacity={port.speed} observed={observedSpeed} compact />
             </span>
           </div>
         </motion.button>
@@ -314,9 +325,10 @@ function PortCell({
           <div className="flex items-center gap-2">
             <span className="font-medium">{port.name}</span>
             <span className="text-[var(--text-tertiary)]">
-              {formatPortTypeLabel(t, port.kind)} | {port.speed ?? t("n/a")}
+              {formatPortTypeLabel(t, port.kind)}
             </span>
           </div>
+          <PortSpeed capacity={port.speed} observed={observedSpeed} />
           <span className="text-[var(--text-tertiary)]">
             {formatPortModeSummary(
               t,

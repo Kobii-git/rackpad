@@ -506,6 +506,7 @@ export const ar = {
   "Rear": "خلفي",
   "Face": "الجانب",
   "Speed": "السرعة",
+  "Observed link speed": "سرعة الارتباط المرصودة",
   "Mode": "الوضع",
   "Linked to": "موصول بـ",
   "Select": "اختيار",

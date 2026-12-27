@@ -506,6 +506,7 @@ export const uk = {
   "Rear": "Ззаду",
   "Face": "Сторона",
   "Speed": "Швидкість",
+  "Observed link speed": "Спостережена швидкість з’єднання",
   "Mode": "Режим",
   "Linked to": "Пов'язано з",
   "Select": "Обрати",

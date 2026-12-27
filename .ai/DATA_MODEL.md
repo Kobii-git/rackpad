@@ -266,3 +266,8 @@ connection deletion remove the affected records. Logical and native backups
 preserve reviews and validate their lab, provider, device type, and field values.
 Native validation also requires the review table's keys and scope triggers.
 Older snapshots migrate to an empty table.
+
+Schema 68 adds nullable `deviceMonitors.observedLinkSpeedMbps`. A linked
+SNMP interface monitor records one speed from its most recent poll, timestamped
+by `lastCheckAt`. Logical and native backups preserve both fields. Older
+snapshots start with no observation, and `ports.speed` remains configured capacity.

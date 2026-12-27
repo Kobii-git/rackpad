@@ -506,6 +506,7 @@ export const tr = {
   "Rear": "Arka",
   "Face": "Taraf",
   "Speed": "Hız",
+  "Observed link speed": "Gözlemlenen bağlantı hızı",
   "Mode": "Mod",
   "Linked to": "Bağlı",
   "Select": "Seç",
