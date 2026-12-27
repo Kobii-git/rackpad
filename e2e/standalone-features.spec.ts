@@ -686,3 +686,57 @@ test("standalone Home Assistant keeps bearer credentials private and shows restr
  const polling=page.getByRole("checkbox",{name:"Polling",exact:true});await polling.focus();await page.keyboard.press("Space");await expect(polling).toBeChecked();
  const accessibility=await new AxeBuilder({page}).withTags(["wcag2a","wcag2aa"]).analyze();expect(accessibility.violations).toEqual([]);
 });
+
+test("availability history filters lab events, saves retention and snoozes a device", async ({ page, request }) => {
+  const { device, peer, lab, headers } = await fixture(page, request);
+  await page.goto("/monitoring");
+  const history = page.locator("details").filter({ hasText: "Availability history" });
+  await history.locator("summary").click();
+  await expect(history.getByText("Events", { exact: true })).toBeVisible();
+  await history.getByRole("combobox", { name: "Device", exact: true }).selectOption(device.id);
+  await expect(history.locator("tbody").getByText(peer.hostname, { exact: true })).toHaveCount(0);
+  await history.getByLabel("Retention (days)").fill("45");
+  const saved = page.waitForResponse(response => response.url().endsWith("/history/settings"));
+  await history.getByRole("button", { name: "Save", exact: true }).click();
+  expect((await saved).ok()).toBeTruthy();
+  await page.goto(`/devices/${device.id}`);
+  await page.getByRole("tab", { name: "Monitoring" }).click();
+  await history.locator("summary").click();
+  await history.getByRole("button", { name: /^Maintenance ·/ }).click();
+  await expect(history.getByRole("button", { name: "Clear" })).toBeVisible();
+  const response = await request.get(`/api/device-monitors/history?labId=${lab.id}`, { headers });
+  expect((await response.json()).policy.retentionDays).toBe(45);
+  await history.getByRole("button", { name: "Clear" }).click();
+  await expect(history.getByRole("button", { name: "Clear" })).toHaveCount(0);
+  await page.goto("/discovery");
+  await expect(page.getByRole("textbox", { name: /Passive ARP interface Linux ARP cache/ })).toBeVisible();
+  const actions = page.getByRole("button", { name: "Actions", exact: true });
+  if (await actions.isVisible()) await actions.click();
+  await expect(page.getByRole("textbox", { name: "Passive ARP interface", exact: true })).toBeVisible();
+});
+
+test("admin service access uses the active lab and closes a one-time credential", async ({ page, request }) => {
+  const { lab } = await fixture(page, request);
+  await page.goto("/admin");
+  const panel = page.locator("details").filter({ hasText: "Service tokens" }).first();
+  await panel.locator("summary").first().click();
+  await expect(panel).toContainText(lab.name);
+  await expect(panel.getByLabel("Read inventory")).toBeChecked();
+  await expect(panel.getByLabel("Apply changes")).not.toBeChecked();
+  await panel.getByLabel("Ingest observations").check();
+  await panel.getByLabel("Source", { exact: true }).fill("fixture-agent");
+  const endpoint = `/api/admin/machine/${lab.id}/tokens`;
+  // The browser fixture serves HTTP. HTTPS issuance is tested by Fastify
+  // injection through a trusted proxy, never by weakening the runtime check.
+  await panel.getByRole("button", { name: "Create", exact: true }).first().click();
+  await expect(panel.getByRole("alert")).toContainText("HTTPS");
+  await page.route(endpoint, async route => {
+    expect(route.request().postDataJSON()).toEqual({ source: "fixture-agent", capabilities: ["read","ingest"], expiresInDays: 90 });
+    await route.fulfill({ json: { token: "fixture-placeholder" } });
+  });
+  await panel.getByRole("button", { name: "Create", exact: true }).first().click();
+  await expect(panel.getByText("fixture-placeholder")).toBeVisible();
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel.getByText("fixture-placeholder")).toHaveCount(0);
+  await expect(panel.getByLabel("URL", { exact: true })).toBeVisible();
+});

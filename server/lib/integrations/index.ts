@@ -9,6 +9,7 @@ import {
   registerIntegrationClient,
 } from "./inventory.js";
 import { dockhandIntegrationClient } from "./providers/dockhand.js";
+import { gwnIntegrationClient } from "./providers/gwn.js";
 import { omadaIntegrationClient } from "./providers/omada.js";
 import { opnsenseIntegrationClient } from "./providers/opnsense.js";
 import { proxmoxIntegrationClient } from "./providers/proxmox.js";
@@ -22,6 +23,7 @@ registerIntegrationClient(homeAssistantIntegrationClient);
 registerIntegrationClient(patchmonIntegrationClient);
 registerIntegrationClient(dockhandIntegrationClient);
 registerIntegrationClient(omadaIntegrationClient);
+registerIntegrationClient(gwnIntegrationClient);
 registerIntegrationClient(opnsenseIntegrationClient);
 registerIntegrationClient(proxmoxIntegrationClient);
 registerIntegrationClient(unifiIntegrationClient);

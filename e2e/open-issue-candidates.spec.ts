@@ -228,6 +228,46 @@ test("port views distinguish observed link speed from configured capacity", asyn
   }
 });
 
+test("storage observations show stale disks, mapping controls and distinct manual inventory", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const response = await request.post("/api/devices", {
+    headers, data: { labId: "lab_home", hostname: "fixture-nas", deviceType: "storage" },
+  });
+  expect(response.status()).toBe(201);
+  const { id } = await response.json();
+  try {
+    const row = { deviceId: id, endpoint: "https://nas.example.test/graphql", enabled: true, hasKey: true,
+      attemptedAt: "2026-10-10T10:45:00Z", observedAt: "2026-10-10T09:45:00Z", stale: true, failed: true,
+      snapshot: { host: "fixture-nas", version: "7", state: "STARTED", health: "degraded",
+        parity: { state: "FAILED", errors: 3 }, pools: [{ name: "cache", disks: ["one"], health: "degraded", datasets: [] }],
+        disks: [{ key: "one", bay: "disk1", device: "sdb", role: "cache", model: "Example drive",
+          serial: "observed-serial", capacityBytes: 1000000000, smart: "FAILED", temperatureC: 42,
+          state: "DISK_OK", health: "failed", driveId: null, manual: false }] } };
+    await page.route("**/api/storage/observations/lab_home", route => route.fulfill({ json: [row] }));
+    await page.route("**/api/storage/observations/lab_home/*/mapping", route => {
+      expect(route.request().postDataJSON()).toEqual({ diskKey: "one", driveId: null, automatic: false });
+      row.snapshot.disks[0].manual = true;
+      return route.fulfill({ status: 204 });
+    });
+    await page.goto("/storage");
+    const panel = page.getByTestId("storage-health");
+    await expect(panel).toContainText("Needs attention");
+    await expect(panel).toContainText("Stale");
+    await expect(panel).toContainText("observed-serial");
+    await expect(panel.getByLabel("API key", { exact: false }).first()).toHaveValue("");
+    await panel.getByRole("combobox", { name: "disk1" }).selectOption({ label: "Unassigned" });
+    await expect.poll(() => row.snapshot.disks[0].manual).toBe(true);
+    await page.reload();
+    await expect(panel.getByRole("combobox", { name: "disk1" })).toHaveValue("");
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await page.goto("/storage?tab=drives");
+    await expect(page.getByText("observed-serial")).toHaveCount(0);
+  } finally {
+    await request.delete("/api/devices/" + id, { headers });
+  }
+});
+
 test("Docker auto-import host can be selected and cleared on a saved source", async ({ page, request }) => {
   const headers = await authenticate(page, request);
   const response = await request.post("/api/devices", {
@@ -240,6 +280,7 @@ test("Docker auto-import host can be selected and cleared on a saved source", as
     id: "e2e-docker-source", labId: "lab_home", name: "Fixture Docker source",
     endpoint: "https://docker.example.test", hasToken: false, enabled: true, verifyTls: true,
     autoImportHostDeviceId: null as string | null,
+    inventoryOptions: { allow: [] as string[], ignore: [] as string[], observeNetwork: false },
     lastSyncMessage: "Synced 1 container(s), 1 recreated, 1 imported, 0 missing, 0 skipped.",
   };
   const saved: Array<string | null> = [];
@@ -247,8 +288,12 @@ test("Docker auto-import host can be selected and cleared on a saved source", as
     await page.route("**/api/imports/docker/sources?*", route => route.fulfill({ json: [source] }));
     await page.route(`**/api/imports/docker/sources/${source.id}`, async route => {
       expect(route.request().method()).toBe("PATCH");
-      source.autoImportHostDeviceId = route.request().postDataJSON().autoImportHostDeviceId;
-      saved.push(source.autoImportHostDeviceId);
+      const patch = route.request().postDataJSON();
+      if (patch.inventoryOptions) source.inventoryOptions = patch.inventoryOptions;
+      else {
+        source.autoImportHostDeviceId = patch.autoImportHostDeviceId;
+        saved.push(source.autoImportHostDeviceId);
+      }
       await route.fulfill({ json: source });
     });
     await page.goto("/imports");
@@ -262,6 +307,16 @@ test("Docker auto-import host can be selected and cleared on a saved source", as
     await control.selectOption("");
     await expect.poll(() => saved).toEqual([host.id, null]);
     await expect(control).toHaveValue("");
+    await page.getByText("Filters · Network", { exact: true }).click();
+    await page.getByLabel("Allow names").fill("app-*, db");
+    await page.getByLabel("Ignore names").fill("app-test");
+    await page.getByLabel("Record IP addresses and port mappings").check();
+    await page.getByRole("button", { name: "Save changes", exact: true }).click();
+    await expect.poll(() => source.inventoryOptions).toEqual({ allow: ["app-*", "db"], ignore: ["app-test"], observeNetwork: true });
+    await page.reload();
+    await page.getByText("Filters · Network", { exact: true }).click();
+    await expect(page.getByLabel("Ignore names")).toHaveValue("app-test");
+    await expect(page.getByLabel("Record IP addresses and port mappings")).toBeChecked();
   } finally {
     await request.delete(`/api/devices/${host.id}`, { headers });
   }
@@ -896,6 +951,13 @@ test("multiple port addresses and a reserved discovery exclusion persist in Netw
     await expect(idleRow).toContainText("10.234.80.8");
     await expect(idleRow).not.toContainText("Unassigned");
 
+    await page.goto(`/ports?deviceId=${device.id}&portId=${port.id}`);
+    const properties = page.getByTestId("port-assigned-addresses");
+    await expect(properties).toContainText("10.234.80.5");
+    await expect(properties).toContainText("10.234.80.6");
+    await expect(properties).not.toContainText("10.234.80.8");
+    await expect(idleRow).toContainText("10.234.80.8");
+
     await page.goto(`/networks?subnetId=${subnet.id}`);
     await expect(page.getByText("eno-test", { exact: true })).toHaveCount(2);
     await expect(page.getByRole("group", { name: "Address utilization" }).getByRole("button")).toHaveCount(256);
@@ -953,6 +1015,21 @@ test("Proxmox sync review shows field changes and missing devices with manual li
     await page.getByRole("tab", { name: "Integrations", exact: true }).click();
     const review = page.locator("details").filter({ has: page.locator("summary").getByText("Proxmox sync review", { exact: true }) });
     await review.getByText("Proxmox sync review", { exact: true }).click();
+    const auto = review.getByRole("checkbox", { name: "Automatically apply verified changes during future syncs in this lab" });
+    const save = review.getByRole("button", { name: "Save changes" });
+    await expect(auto).not.toBeChecked();
+    await expect(save).toBeDisabled();
+    await auto.check();
+    await save.click();
+    await expect(review.getByText("Automatic", { exact: true })).toBeVisible();
+    await expect(save).toBeDisabled();
+    await page.reload();
+    await page.getByRole("tab", { name: "Integrations", exact: true }).click();
+    await review.getByText("Proxmox sync review", { exact: true }).click();
+    await expect(auto).toBeChecked();
+    await auto.uncheck();
+    await save.click();
+    await expect(review.getByText("Manual", { exact: true })).toBeVisible();
     const values = review.getByRole("row").filter({ hasText: "CPU cores" });
     await expect(values.getByRole("cell", { name: "8", exact: true })).toBeVisible();
     await expect(values.getByRole("cell", { name: "16", exact: true })).toBeVisible();
@@ -966,4 +1043,310 @@ test("Proxmox sync review shows field changes and missing devices with manual li
   } finally {
     await request.delete(`/api/integrations/connections/${id}`, { headers });
   }
+});
+
+test("topology review lets an operator assign a saved switch credential without running sync", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const name = "credential-" + crypto.randomUUID().slice(0, 8);
+  const device = await request.post("/api/devices", {
+    headers, data: { labId: "lab_home", hostname: name, placement: "room", deviceType: "switch" },
+  });
+  expect(device.status()).toBe(201);
+  const { id } = await device.json();
+  let credentialId: string | undefined;
+  try {
+    const credential = await request.post("/api/snmp-credentials", {
+      headers, data: { labId: "lab_home", name, version: "2c", community: "offline-fixture" },
+    });
+    expect(credential.status()).toBe(201);
+    credentialId = String((await credential.json()).id);
+    await page.route("**/api/snmp-sync/profiles", route => route.fulfill({ json: [] }));
+    await page.goto("/devices/" + id + "?tab=monitoring");
+    const selector = page.getByRole("combobox", { name: "SNMP inventory sync · Credential" });
+    await selector.selectOption(credentialId);
+    await page.getByRole("button", { name: "Save · Credential" }).click();
+    await expect(page.getByText("Device default for monitoring, traps and SNMP sync · " + name)).toBeVisible();
+    await page.reload();
+    await expect(selector).toHaveValue(credentialId);
+    await selector.selectOption("");
+    await page.getByRole("button", { name: "Clear · Credential" }).click();
+    await expect(page.getByText(/Device default for monitoring/)).toHaveCount(0);
+    expect((await (await request.get("/api/devices/" + id, { headers })).json()).snmpCredentialId).toBeNull();
+  } finally {
+    await request.delete("/api/devices/" + id, { headers });
+    if (credentialId) await request.delete("/api/snmp-credentials/" + credentialId, { headers });
+  }
+});
+
+test("topology review requires explicit switch selection and both endpoints before confirming evidence", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const headers = await authenticate(page, request);
+  const name = "topology-" + crypto.randomUUID().slice(0, 8);
+  const ids: string[] = [], ports: string[] = [];
+  try {
+    for (const deviceType of ["switch", "server"]) {
+      const device = await request.post("/api/devices", { headers, data: {
+        labId: "lab_home", hostname: name + "-" + deviceType, placement: "room", deviceType,
+      } });
+      expect(device.status()).toBe(201);
+      const { id } = await device.json();
+      ids.push(id);
+      const port = await request.post("/api/ports", { headers, data: {
+        deviceId: id, name: deviceType === "switch" ? "Gi1" : "eth0", kind: "rj45", position: 1,
+      } });
+      expect(port.status()).toBe(201);
+      ports.push((await port.json()).id);
+    }
+    const extra = await request.post("/api/ports", { headers, data: {
+      deviceId: ids[0], name: "Gi2", kind: "rj45", position: 2,
+    } });
+    expect(extra.status()).toBe(201);
+    ports.push((await extra.json()).id);
+    let excluded = false, pending = false, confirmed = false, dismissed = false;
+    await page.route("**/api/topology/**", async route => {
+      const req = route.request();
+      if (req.url().endsWith("/sync")) {
+        expect(req.postDataJSON()).toEqual({ deviceIds: [ids[0]] });
+        pending = true;
+      } else if (req.url().endsWith("/exclusions/" + ports[0])) {
+        expect(req.postDataJSON()).toEqual({ excluded: !excluded });
+        excluded = !excluded;
+      } else if (req.url().endsWith("/dismiss/other")) {
+        dismissed = true;
+      } else {
+        expect(req.method()).toBe("GET");
+      }
+      await route.fulfill({ json: {
+        enabled: true, configured: [ids[0]], excluded: excluded ? [ports[0]] : [],
+        interfaces: ports, available: excluded ? [ports[1]] : ports,
+        candidates: pending ? [...(dismissed ? [] : [{
+          id: "other", fromDeviceId: ids[0], fromPortId: ports[2], peerDeviceId: ids[1], peerPortId: ports[1],
+          observedAt: new Date().toISOString(), sources: ["LLDP"],
+        }]), {
+          id: "proof", fromDeviceId: ids[0], fromPortId: ports[0], peerDeviceId: ids[1], peerPortId: null,
+          observedAt: new Date().toISOString(), sources: ["FDB"],
+        }] : [],
+        results: [{ deviceId: ids[0], status: "partial", count: dismissed ? 1 : 2 }],
+      } });
+    });
+    await page.route("**/api/port-links", async route => {
+      if (route.request().method() !== "POST") return route.continue();
+      const payload = route.request().postDataJSON();
+      expect(payload).toMatchObject({
+        fromPortId: ports[0], toPortId: ports[1], topologyEvidenceId: "proof", physicalMode: true,
+      });
+      confirmed = true;
+      pending = false;
+      await route.fulfill({ status: 201, json: { ...payload, id: "reviewed" } });
+    });
+    await page.goto("/visualizer");
+    await page.getByLabel("Visualizer layout", { exact: true }).selectOption("logical");
+    await page.getByRole("button", { name: "Review links" }).click();
+    const review = page.getByRole("dialog", { name: "Review links" });
+    const sync = review.getByRole("button", { name: "Run now" });
+    await expect(sync).toBeDisabled();
+    await review.getByLabel("Select device").selectOption(ids[0]);
+    const port = review.getByRole("checkbox", { name: "Gi1" });
+    await port.click();
+    await expect(review.getByText("Exclude interfaces · 1")).toBeVisible();
+    await port.click();
+    await expect(review.getByText("Exclude interfaces · 0")).toBeVisible();
+    await review.getByRole("checkbox", { name: name + "-switch" }).check();
+    await sync.click();
+    await expect(review.getByText(/Partial data/)).toBeVisible();
+    await expect(review.getByText(/Inferred · FDB/)).toBeVisible();
+    await review.getByRole("article").filter({ hasText: "LLDP" }).getByRole("button", { name: "Dismiss" }).click();
+    await expect(review.getByText(/Inferred · LLDP/)).toHaveCount(0);
+    const create = review.getByRole("button", { name: "Create cable" });
+    await expect(create).toBeDisabled();
+    expect(confirmed).toBe(false);
+    await review.getByRole("combobox", { name: "Physical port" }).selectOption(ports[1]);
+    await create.click();
+    await expect(create).toHaveCount(0);
+    expect(confirmed).toBe(true);
+    await review.getByText(/Confirmed links ·/).click();
+    await expect(review.getByText(name + "-switch · Gi1 ↔ " + name + "-server · eth0")).toBeVisible();
+    await review.getByRole("button", { name: "Close" }).click();
+    await expect(review).toHaveCount(0);
+  } finally {
+    for (const id of ids.reverse()) await request.delete("/api/devices/" + id, { headers });
+  }
+});
+
+test("logical canvas keeps owner positions across refreshes and leaves rack layouts available", async ({ page, request }) => {
+  await page.setViewportSize({ width: 1600, height: 900 });
+  const headers = await authenticate(page, request);
+  const name = "canvas-" + crypto.randomUUID().slice(0, 8);
+  const ids: string[] = [];
+  let documentId: string | undefined;
+  try {
+    for (const deviceType of ["server", "vm"]) {
+      const response = await request.post("/api/devices", {
+        headers, data: {
+          labId: "lab_home", deviceType, hostname: name + "-" + deviceType, status: "offline",
+          placement: ids.length ? "virtual" : "room", parentDeviceId: ids[0],
+        },
+      });
+      expect(response.status()).toBe(201);
+      ids.push((await response.json()).id);
+    }
+    const doc = await request.post("/api/documentation", {
+      headers, data: { labId: "lab_home", title: name + " manual" },
+    });
+    expect(doc.status()).toBe(201);
+    documentId = (await doc.json()).id;
+    const link = await request.post("/api/documentation/" + documentId + "/device-links", {
+      headers, data: { deviceId: ids[1] },
+    });
+    expect(link.status()).toBe(201);
+    await page.goto("/visualizer");
+    const picker = page.getByLabel("Visualizer layout", { exact: true });
+    await picker.selectOption("logical");
+    const canvas = page.getByRole("region", { name: "Logical canvas" });
+    const guest = canvas.getByRole("button", { name: new RegExp(name + "-vm · VM") });
+    await canvas.getByLabel("Search", { exact: true }).fill(name);
+    await expect(guest).toBeVisible();
+    await canvas.getByRole("button", { name: "Collapse group " + name + "-server" }).click();
+    await expect(guest).toHaveCount(0);
+    await canvas.getByRole("button", { name: "Expand group " + name + "-server" }).click();
+    await expect(guest).toBeVisible();
+    await canvas.getByRole("button", { name: "Zoom out" }).click();
+    await canvas.getByRole("button", { name: "Fit" }).click();
+    const saved = () => page.waitForResponse(r => r.request().method() === "PUT" && r.url().endsWith("/api/logical-canvas/lab_home"));
+    const drag = saved();
+    await guest.hover();
+    const bounds = (await guest.boundingBox())!;
+    const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height / 2;
+    await page.mouse.down();
+    await page.mouse.move(x + 48, y + 90, { steps: 8 });
+    await page.mouse.up();
+    expect((await drag).status()).toBe(204);
+    const read = async () => (await (await request.get("/api/logical-canvas/lab_home", { headers })).json())
+      .positions.find((p: { id: string }) => p.id === ids[1]);
+    const first = await read();
+    expect(first.kind).toBe("device");
+    await guest.click();
+    await expect(canvas.getByRole("link", { name: "Open device" })).toHaveAttribute("href", "/devices/" + ids[1]);
+    await expect(canvas.getByRole("link", { name: name + " manual" })).toHaveAttribute("href", "/documentation?pageId=" + documentId);
+    await expect(canvas.getByText("Needs attention", { exact: true })).toBeVisible();
+    await page.reload();
+    await canvas.getByLabel("Search", { exact: true }).fill(name);
+    await expect(guest).toBeVisible();
+    const keyboard = saved();
+    await guest.press("Alt+ArrowRight");
+    expect((await keyboard).status()).toBe(204);
+    expect(await read()).toEqual({ ...first, x: first.x + 20 });
+    await guest.click();
+    const reset = saved();
+    await canvas.getByRole("button", { name: "Reset position" }).click();
+    expect((await reset).status()).toBe(204);
+    expect(await read()).toBeUndefined();
+    await picker.selectOption("rack");
+    await expect(picker).toHaveValue("rack");
+    await expect(canvas).toHaveCount(0);
+  } finally {
+    if (documentId) await request.delete("/api/documentation/" + documentId, { headers });
+    for (const id of ids.reverse()) await request.delete("/api/devices/" + id, { headers });
+  }
+});
+
+test("Grandstream GWN selects networks and shows read-only clients and radios", async ({ page, request }) => {
+  await authenticate(page, request);
+  let saved: Record<string, unknown> | undefined;
+  await page.route("**/api/integrations/discover-scopes", route => route.fulfill({
+    json: {
+      result: { product: "Grandstream GWN", version: "fixture" },
+      scopeKind: "sites",
+      scopes: [{ id: "10", label: "Office" }, { id: "12", label: "Workshop" }],
+    },
+  }));
+  await page.route("**/api/integrations/connections?*", route => route.fulfill({
+    json: saved ? [{
+      ...saved, id: "gwn-fixture", name: "GWN fixture", baseUrl: "https://controller.example.test",
+      hasSecret: true, authId: "fixture", enabled: true, lastStatus: "ok", lastCheckedAt: new Date().toISOString(),
+    }] : [],
+  }));
+  await page.route("**/api/integrations/connections", route => {
+    if (route.request().method() !== "POST") return route.continue();
+    const { provider, labId, authKind, verifyTls, syncVlans, syncAccessPoints, syncWifi, syncDhcp, scopeRefs } =
+      route.request().postDataJSON();
+    saved = { provider, labId, authKind, verifyTls, syncVlans, syncAccessPoints, syncWifi, syncDhcp, scopeRefs };
+    return route.fulfill({ status: 201, json: { id: "gwn-fixture" } });
+  });
+  await page.goto("/imports");
+  await page.getByRole("tab", { name: "Integrations", exact: true }).click();
+  await page.getByRole("button", { name: /Add Grandstream GWN/ }).click();
+  const url = page.getByLabel("Controller URL", { exact: true });
+  await expect(url).toHaveValue("https://www.gwn.cloud");
+  const tls = page.getByLabel("Verify TLS certificate");
+  await expect(tls).toBeChecked();
+  await expect(tls).toBeDisabled();
+  await expect(page.getByRole("checkbox", { name: /DHCP/ })).toHaveCount(0);
+  for (const name of ["Network VLANs", "Access points", "SSIDs"]) {
+    await expect(page.getByRole("checkbox", { name, exact: true })).toBeChecked();
+  }
+  await page.getByPlaceholder("Core controller").fill("GWN fixture");
+  await page.getByLabel("Client ID", { exact: true }).fill("fixture");
+  await page.getByLabel("Client secret", { exact: true }).fill("synthetic-fixture");
+  await url.fill("http://controller.example.test");
+  const discover = page.getByRole("button", { name: "Test & discover" });
+  const add = page.getByRole("button", { name: "Add connection", exact: true });
+  await expect(discover).toBeDisabled();
+  await expect(add).toBeDisabled();
+  await url.fill("https://controller.example.test");
+  await discover.click();
+  await expect(page.getByText("Connected to Grandstream GWN fixture.")).toBeVisible();
+  await page.getByRole("button", { name: "First network" }).click();
+  await page.getByRole("checkbox", { name: "Workshop" }).check();
+  await page.keyboard.press("Escape");
+  await add.click();
+  await expect(page.getByText("Integration connection saved.")).toBeVisible();
+  expect(saved).toEqual({
+    provider: "gwn", labId: "lab_home", authKind: "client-credentials", verifyTls: true,
+    syncVlans: true, syncAccessPoints: true, syncWifi: true, syncDhcp: false, scopeRefs: ["12"],
+  });
+
+  const network = "Workshop";
+  const apMac = "02:00:00:00:00:01";
+  const observedAt = new Date().toISOString();
+  let cleared = false;
+  await page.route(/\/api\/integrations\/gwn\/wireless\?labId=lab_home$/, route => {
+    if (route.request().method() !== "GET") return route.abort();
+    return route.fulfill({ json: { snapshots: cleared ? [] : [{
+      connectionId: "gwn-fixture", name: "GWN fixture", observedAt,
+      clients: [{
+        network, apMac, mac: "02:00:00:00:00:02", hostname: "workshop-laptop",
+        ipAddress: "192.0.2.27", ipv6: "2001:db8::27", ssid: "Lab devices", vlanNumber: 212,
+        band: "5 GHz", channel: 44, lastSeen: observedAt,
+      }],
+      radios: [{ network, apMac, name: "Workshop AP", channel: 11, channel5g: 44 }],
+    }, {
+      connectionId: "empty", name: "Office fixture", observedAt, clients: [], radios: [],
+    }] } });
+  });
+  const link = page.getByRole("link", { name: "WiFi · Observations" });
+  await expect(link).toHaveAttribute("href", "/wifi?gwn=gwn-fixture");
+  await link.click();
+  const panel = page.getByTestId("gwn-wireless");
+  const client = panel.getByRole("row").filter({ hasText: "workshop-laptop" });
+  for (const value of ["Lab devices", "192.0.2.27", "2001:db8::27", "212", "Workshop AP", "5 GHz", "44"]) {
+    await expect(client).toContainText(value);
+  }
+  await expect(panel.locator("time")).toHaveAttribute("datetime", observedAt);
+  await panel.getByRole("searchbox").fill("not-here");
+  await expect(panel.getByText("No results")).toBeVisible();
+  await panel.getByRole("searchbox").clear();
+  await panel.getByRole("tab", { name: /Radios/ }).click();
+  const radio = panel.getByRole("row").filter({ hasText: "Workshop AP" });
+  await expect(radio).toContainText(apMac);
+  await expect(radio.getByText("11", { exact: true })).toBeVisible();
+  await expect(radio.getByText("44", { exact: true })).toBeVisible();
+  await panel.getByLabel("Connection", { exact: true }).selectOption("empty");
+  await expect(page).toHaveURL(/\/wifi\?gwn=empty$/);
+  await expect(panel.getByText("No results")).toBeVisible();
+  await expect(panel.getByText("Workshop AP")).toHaveCount(0);
+  cleared = true;
+  await panel.getByRole("button", { name: "Refresh" }).click();
+  await expect(panel.getByRole("status")).toHaveText("No results");
+  await expect(panel.getByRole("tab")).toHaveCount(0);
 });

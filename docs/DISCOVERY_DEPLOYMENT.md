@@ -43,7 +43,7 @@ services:
 
 ## First-party native LXC modes
 
-The pre-release native LXC deployment starts in safe mode and provides a
+The experimental native LXC deployment starts in safe mode and provides a
 root-only control:
 
 ```bash

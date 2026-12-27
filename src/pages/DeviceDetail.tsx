@@ -1,3 +1,4 @@
+import { AvailabilityHistory } from "@/components/shared/AvailabilityHistory";
 import { serviceNavigationUrl } from "@/lib/service-url";
 import { StackMembersPanel } from "@/components/devices/StackMembersPanel";
 import { deviceTypeLineage } from "@/lib/device-types";
@@ -35,9 +36,11 @@ import { StorageTopologyPanel } from "@/components/storage/StorageTopologyPanel"
 import { DeviceComputePanel } from "@/components/compute/DeviceComputePanel";
 import { DevicePhysicalLayoutPanel } from "@/components/rack/DevicePhysicalLayoutPanel";
 import { SnmpCredentialsPanel } from "@/components/shared/SnmpCredentialsPanel";
+import { portAddresses } from "@/lib/port-addresses";
 import { SnmpSyncPanel } from "@/components/shared/SnmpSyncPanel";
 import { SnmpPortBindings } from "@/components/shared/SnmpPortBindings";
-import { api } from "@/lib/api";
+import { api, type IPv6Address } from "@/lib/api";
+import { scopeLabels } from "@/components/ip/ipv6";
 import { buildObservedPortSpeeds, buildSnmpVerifiedPortIdsForDevice } from "@/lib/snmp-port-status";
 import { selectComputeInventory } from "@/lib/compute";
 import {
@@ -356,6 +359,19 @@ export default function DeviceDetail() {
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   const device = id ? devices.find((entry) => entry.id === id) : undefined;
+  const [v6, setV6] = useState<{ key: string; rows: IPv6Address[]; error?: string }>();
+  const addressKey = JSON.stringify([device?.labId,device?.id,currentUser?.id]);
+  const ipv6Rows = v6?.key === addressKey ? v6.rows : [];
+  useEffect(() => {
+    if (!device?.id || !device.labId) return;
+    const controller = new AbortController();
+    api.ipv6Addresses(device.labId,device.id,controller.signal)
+      .then(rows => setV6({ key: addressKey, rows }))
+      .catch((err: Error) => {
+        if (!controller.signal.aborted) setV6({ key: addressKey, rows: [], error: err.message });
+      });
+    return () => controller.abort();
+  }, [addressKey,device?.labId,device?.id]);
   const physicalLayout = id
     ? physicalLayouts.find((entry) => entry.deviceId === id)
     : undefined;
@@ -650,24 +666,10 @@ export default function DeviceDetail() {
   const deviceIps = device?.id
     ? ipAssignments.filter((assignment) => assignment.deviceId === device.id)
     : [];
-  const ipAssignmentsByPort = useMemo(() => {
-    const portIds = new Set(devicePorts.map((port) => port.id));
-    const assignmentsByPort = new Map<string, IpAssignment[]>();
-    for (const assignment of ipAssignments) {
-      const { portId, deviceId, integrity } = assignment;
-      if (
-        !portId ||
-        !portIds.has(portId) ||
-        (deviceId && deviceId !== device?.id) ||
-        (integrity && integrity.state !== "ok")
-      ) continue;
-
-      const portAssignments = assignmentsByPort.get(portId);
-      if (portAssignments) portAssignments.push(assignment);
-      else assignmentsByPort.set(portId, [assignment]);
-    }
-    return assignmentsByPort;
-  }, [device?.id, devicePorts, ipAssignments]);
+  const ipAssignmentsByPort = useMemo(
+    () => portAddresses(devicePorts, ipAssignments, device?.id),
+    [device?.id, devicePorts, ipAssignments],
+  );
   const hostSharedAssignment =
     device?.managementIp && device.parentDeviceId
       ? ipAssignments.find(
@@ -677,7 +679,7 @@ export default function DeviceDetail() {
         )
       : undefined;
   const displayedDeviceIpCount =
-    deviceIps.length + (hostSharedAssignment ? 1 : 0);
+    deviceIps.length + (hostSharedAssignment ? 1 : 0) + ipv6Rows.length;
   const parentDevice = device?.parentDeviceId
     ? deviceById[device.parentDeviceId]
     : undefined;
@@ -2287,9 +2289,20 @@ export default function DeviceDetail() {
                   <CardLabel>{t("Addresses")}</CardLabel>
                   <CardHeading>{t("IP assignments")}</CardHeading>
                 </CardTitle>
+                <Button asChild variant="outline" size="sm">
+                  <Link to={`/networks?view=ipam&deviceId=${encodeURIComponent(device.id)}`}>{t("IPv6 addresses")}</Link>
+                </Button>
               </CardHeader>
               <CardBody className="p-0">
                 <div className="divide-y divide-[var(--color-line)]">
+                  {v6?.key === addressKey && v6.error && <p role="alert" className="px-4 py-3 text-xs">{v6.error}</p>}
+                  {ipv6Rows.map(address => (
+                    <div className="flex flex-wrap items-center gap-3 px-4 py-3 text-xs" key={address.id}>
+                      <Mono>{address.ipAddress}</Mono>
+                      <span>{address.hostname ?? device.hostname}</span>
+                      <Badge>{t(scopeLabels[address.scope])}</Badge>
+                    </div>
+                  ))}
                   {displayedDeviceIpCount === 0 ? (
                     <div className="px-4 py-6 text-center text-xs text-[var(--color-fg-subtle)]">
                       {t("No IPs assigned to this device.")}
@@ -2424,6 +2437,11 @@ export default function DeviceDetail() {
                       );
                     }}
                   />
+                )}
+
+                {device?.labId && (
+                  <AvailabilityHistory key={`${device.labId}:${device.id}:${currentUser?.id}`}
+                    labId={device.labId} deviceId={device.id} canEdit={canManageMonitoring} />
                 )}
 
                 {canManageMonitoring && device?.labId && (

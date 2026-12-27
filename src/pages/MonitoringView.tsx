@@ -1,3 +1,4 @@
+import { AvailabilityHistory } from "@/components/shared/AvailabilityHistory";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import {
@@ -908,6 +909,8 @@ export default function MonitoringView() {
             {error}
           </div>
         )}
+
+        <AvailabilityHistory key={`${lab.id}:${currentUser?.id}`} labId={lab.id} admin={currentUser?.role === "admin"} />
 
         <Card>
           <CardHeader>

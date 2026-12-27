@@ -5,13 +5,11 @@ path is to enable LXC nesting, install Docker inside the container, and pull the
 published Rackpad container image from GHCR. This avoids cloning the source repo
 onto the server.
 
-A first-party, non-Docker helper is implemented for staged beta validation. Its
-target is Proxmox VE 9.x on `amd64`, using an unprivileged Debian 13 LXC by
-default or Ubuntu 24.04 LTS as an alternative requiring guest validation. It is not a supported
-production installer until the beta and stable gates are complete. An exact
-published beta.5 procedure is available for disposable community testing. See the
-[native LXC operations guide](./PROXMOX_NATIVE_LXC.md) and
-[roadmap](./PROXMOX_LXC_ROADMAP.md).
+Stable Rackpad releases include an experimental native helper. Its test
+matrix covers Proxmox VE 9.x on `amd64` with unprivileged Debian 13 and
+Ubuntu 24.04 LTS guests. See the [native LXC operations guide](./PROXMOX_NATIVE_LXC.md)
+for tagged test instructions and the [roadmap](./PROXMOX_LXC_ROADMAP.md)
+for outstanding guest validation, update, rollback and soak requirements.
 
 If you want to import Proxmox node, VM, container, bridge, MAC, VLAN, IP, CPU,
 RAM, and disk data into Rackpad, see the
@@ -136,6 +134,4 @@ recovered from the database alone.
 - Keep Rackpad on a private LAN, VPN, or behind a trusted reverse proxy.
 - For 1.8.2 beta behind Cloudflare or another proxy, set `TRUST_PROXY` to controlled proxy IPs/CIDRs,
   `TRUSTED_HOSTS`, and `TRUSTED_ORIGINS` in `/opt/rackpad/.env`. Stable 1.8.0 uses hop counts; see the version-specific [proxy guide](../INSTALL.md#reverse-proxy-and-tls).
-- The native host-side helper is pre-release. Keep using this Docker path for
-  supported installations until its roadmap marks the stable deployment phase
-  complete.
+- Keep native testing on disposable guests. Use Docker for supported deployments.

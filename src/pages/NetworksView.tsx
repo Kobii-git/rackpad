@@ -17,6 +17,7 @@ import { Badge } from "@/components/ui/Badge";
 import { Input } from "@/components/ui/Input";
 import { Mono } from "@/components/shared/Mono";
 import { IpUtilizationBar } from "@/components/ip/IpUtilizationBar";
+import { IpamReview } from "@/components/ip/IpamReview";
 import { IpZoneBar } from "@/components/vlan/IpZoneBar";
 import { VlanRangeBar } from "@/components/vlan/VlanRangeBar";
 import { AllocatePanel } from "@/components/shared/AllocatePanel";
@@ -28,6 +29,7 @@ import {
   updateIpAssignmentRecord,
   createNetworkRecord,
   createSubnetRecord,
+  createVlanRecord,
   createVlanRangeRecord,
   deleteNetworkSegment,
   saveNetworkSegment,
@@ -66,6 +68,7 @@ import {
   Save,
   Trash2,
 } from "lucide-react";
+import { ChoiceFilter } from "@/components/shared/ChoiceFilter";
 import { cidrSize } from "@/lib/utils";
 import { formatDeviceMac, formatSegmentedName, formatVlanLabel } from "@/lib/network-labels";
 import { localizedDeviceTypeIdLabel } from "@/lib/device-types";
@@ -155,7 +158,7 @@ type RangeForm = {
 };
 
 type NetworkForm = {
-  mode: "tagged" | "untagged";
+  mode: "tagged" | "untagged" | "vlan-only";
   vlanId: string;
   segmentId: string;
   name: string;
@@ -286,10 +289,10 @@ export default function NetworksView() {
   const canEdit = canEditInventory(currentUser);
   const segments = useStore((s) => s.networkSegments);
   const [showSegments, setShowSegments] = useState(false);
-  const [segmentFilter, setSegmentFilter] = useState({ labId: "", value: "all" });
-  const selectedSegment = segmentFilter.labId === activeLab.id &&
-    (segmentFilter.value === "" || segments.some((segment) => segment.id === segmentFilter.value))
-    ? segmentFilter.value : "all";
+  const [segmentFilter, setSegmentFilter] = useState<{ labId: string; values: string[] }>({ labId: "", values: [] });
+  const selectedSegments = useMemo(() => segmentFilter.labId === activeLab.id
+    ? segmentFilter.values.filter(id => !id || segments.some(segment => segment.id === id)) : [],
+  [activeLab.id, segmentFilter, segments]);
 
   const [selectedNetworkId, setSelectedNetworkId] = useState("");
   const [query, setQuery] = useState("");
@@ -408,25 +411,25 @@ export default function NetworksView() {
   const vlanOverviewRows = useMemo(
     () =>
       buildVlanOverviewRows(
-        vlans.filter((vlan) => selectedSegment === "all" || (vlan.segmentId ?? "") === selectedSegment),
+        vlans.filter((vlan) => !selectedSegments.length || selectedSegments.includes(vlan.segmentId ?? "")),
         subnets,
         allScopes,
         allAssignments,
         ports,
       ),
-    [allAssignments, allScopes, ports, selectedSegment, subnets, vlans],
+    [allAssignments, allScopes, ports, selectedSegments, subnets, vlans],
   );
 
   const filteredNetworks = useMemo(() => {
     const normalized = query.trim().toLowerCase();
     return networks.filter((network) =>
-      (selectedSegment === "all" || (network.vlan?.segmentId ?? "") === selectedSegment) &&
+      (!selectedSegments.length || selectedSegments.includes(network.vlan?.segmentId ?? "")) &&
       networkSearchText(network).includes(normalized),
     );
-  }, [networks, query, selectedSegment]);
+  }, [networks, query, selectedSegments]);
 
-  const segmentNetworks = selectedSegment === "all"
-    ? networks : networks.filter((network) => (network.vlan?.segmentId ?? "") === selectedSegment);
+  const segmentNetworks = !selectedSegments.length
+    ? networks : networks.filter(network => selectedSegments.includes(network.vlan?.segmentId ?? ""));
   const selectedNetwork =
     segmentNetworks.find((network) => network.id === selectedNetworkId) ?? segmentNetworks[0];
   const subnet =
@@ -475,8 +478,8 @@ export default function NetworksView() {
     const linkedNetwork = linkedSubnet ?? (
       requestedVlanId ? networks.find((network) => network.vlan?.id === requestedVlanId) : undefined
     );
-    if (linkedNetwork && selectedSegment !== "all" && (linkedNetwork.vlan?.segmentId ?? "") !== selectedSegment) {
-      setSegmentFilter({ labId: activeLab.id, value: "all" });
+    if (linkedNetwork && selectedSegments.length && !selectedSegments.includes(linkedNetwork.vlan?.segmentId ?? "")) {
+      setSegmentFilter({ labId: activeLab.id, values: [] });
     }
     let nextId = linkedNetwork?.id ?? "";
     if (
@@ -491,7 +494,7 @@ export default function NetworksView() {
     if (nextId !== selectedNetworkId) {
       setSelectedNetworkId(nextId);
     }
-  }, [activeLab.id, networks, requestedSubnetId, requestedVlanId, selectedNetworkId, selectedSegment]);
+  }, [activeLab.id, networks, requestedSubnetId, requestedVlanId, selectedNetworkId, selectedSegments]);
 
   const deviceById = useMemo(() => {
     return devices.reduce<Record<string, Device>>((acc, device) => {
@@ -695,7 +698,7 @@ export default function NetworksView() {
         setNetworkError(t("Network name is required."));
         return;
       }
-      if (!cidr) {
+      if (!cidr && networkForm.mode !== "vlan-only") {
         setNetworkError(t("Subnet CIDR is required."));
         return;
       }
@@ -707,9 +710,9 @@ export default function NetworksView() {
         description?: string;
         color?: string;
       } | null = null;
-      if (networkForm.mode === "tagged") {
-        const parsedVlanId = Number.parseInt(networkForm.vlanId, 10);
-        if (!Number.isFinite(parsedVlanId)) {
+      if (networkForm.mode !== "untagged") {
+        const parsedVlanId = Number(networkForm.vlanId);
+        if (!Number.isInteger(parsedVlanId) || parsedVlanId < 1 || parsedVlanId > 4094) {
           setNetworkError(t("VLAN ID is required."));
           return;
         }
@@ -722,6 +725,13 @@ export default function NetworksView() {
         };
       }
 
+      if (networkForm.mode === "vlan-only" && vlanDraft) {
+        const created = await createVlanRecord(vlanDraft, "manual");
+        selectNetwork({ kind: "vlan-only", id: `vlan:${created.id}`, vlan: created, dhcpScopes: [], zones: [], assignments: [] }, true);
+        setCreatingNetwork(false);
+        setNetworkForm(EMPTY_NETWORK_FORM);
+        return;
+      }
       const dnsServers = parseDnsServers(networkForm.dnsServers);
       const zones: Array<{
         kind: IpZoneKind;
@@ -1137,6 +1147,11 @@ export default function NetworksView() {
     }
   }
 
+  if (searchParams.get("view") === "ipam") {
+    return <IpamReview key={activeLab.id} labId={activeLab.id} devices={devices} subnets={subnets}
+      vlans={vlans} canEdit={canEdit} deviceId={searchParams.get("deviceId")} />;
+  }
+
   return (
     <>
       <TopBar
@@ -1170,7 +1185,7 @@ export default function NetworksView() {
                 size="sm"
                 onClick={() => {
                   setCreatingNetwork(true);
-                  setNetworkForm({ ...EMPTY_NETWORK_FORM, segmentId: selectedSegment === "all" ? "" : selectedSegment });
+                  setNetworkForm({ ...EMPTY_NETWORK_FORM, segmentId: selectedSegments.length === 1 ? selectedSegments[0] : "" });
                   setNetworkError("");
                 }}
               >
@@ -1192,6 +1207,9 @@ export default function NetworksView() {
       <div className="flex flex-1 overflow-hidden">
         <div className="flex w-80 shrink-0 flex-col border-r border-[var(--color-line)] bg-[var(--color-bg-2)]/40">
           <div className="space-y-3 border-b border-[var(--color-line)] px-4 py-3">
+            <Button asChild variant="outline" size="sm" className="w-full">
+              <Link to="/networks?view=ipam">{t("IPv6 · DHCP · DNS review")}</Link>
+            </Button>
             <div className="flex items-center justify-between gap-3">
               <span className="font-mono text-[10px] uppercase tracking-[0.18em] text-[var(--color-fg-subtle)]">
                 {t("Network rows")}
@@ -1210,21 +1228,18 @@ export default function NetworksView() {
               />
             </div>
             {segments.length > 0 && (
-              <Field label={t("Network segment")}>
-                <Select value={selectedSegment} onChange={(value) => {
-                  setSegmentFilter({ labId: activeLab.id, value });
+              <ChoiceFilter label={t("Network segment")} all={t("All segments")}
+                values={selectedSegments}
+                options={[{ value: "", label: t("Default segment") }, ...segments.map(segment => ({ value: segment.id, label: segment.name }))]}
+                onChange={values => {
+                  setSegmentFilter({ labId: activeLab.id, values });
                   if (requestedSubnetId || requestedVlanId) {
                     const next = new URLSearchParams(searchParams);
                     next.delete("subnetId");
                     next.delete("vlanId");
                     setSearchParams(next, { replace: true });
                   }
-                }}>
-                  <option value="all">{t("All segments")}</option>
-                  <option value="">{t("Default segment")}</option>
-                  {segments.map((segment) => <option key={segment.id} value={segment.id}>{segment.name}</option>)}
-                </Select>
-              </Field>
+                }} />
             )}
           </div>
           <div className="flex-1 overflow-y-auto py-1">
@@ -1285,7 +1300,7 @@ export default function NetworksView() {
           )}
 
           {vlanOverviewRows.length > 0 && (
-            <VlanOverviewTable
+            <VlanOverviewTable key={activeLab.id}
               rows={vlanOverviewRows}
               onSelect={(row) => {
                 const target =
@@ -1678,30 +1693,53 @@ function VlanOverviewTable({
   onSelect: (row: VlanOverviewRow) => void;
 }) {
   const { t } = useI18n();
+  const [filters, setFilters] = useState<Record<number, string>>({});
+  const columns = [t("VLAN ID"), t("Name"), t("Subnets"), t("DHCP"), t("Assignments"), t("Port usage"), t("Status")];
+  const visible = rows.filter(row => {
+    const cells = [
+      row.vlan.vlanId,
+      formatSegmentedName(row.vlan.name, row.vlan.segmentName),
+      [row.subnetCount, ...row.subnetCidrs].join(" "),
+      row.dhcpScopeCount, row.assignmentCount, row.portUsageCount,
+      row.status === "configured" ? t("Configured") : t("Needs subnet"),
+    ];
+    return cells.every((cell, index) => {
+      const pattern = filters[index]?.trim().toLowerCase();
+      if (!pattern) return true;
+      return typeof cell === "number" && index > 0
+        ? String(cell) === pattern : String(cell).toLowerCase().includes(pattern);
+    });
+  });
   return (
     <Card>
       <CardHeader>
         <CardTitle>
           <CardLabel>{t("VLAN overview")}</CardLabel>
-          <CardHeading>{t("All VLANs")}</CardHeading>
+          <CardHeading>{t("All VLANs")} · {visible.length}/{rows.length}</CardHeading>
         </CardTitle>
+        <Button size="sm" variant="ghost" disabled={!Object.values(filters).some(Boolean)}
+          onClick={() => setFilters({})}>{t("Clear filter")}</Button>
       </CardHeader>
       <CardBody className="p-0">
         <div className="rk-table-shell max-h-80 overflow-y-auto">
           <table className="rk-table">
             <thead>
               <tr>
-                <th>{t("VLAN ID")}</th>
-                <th>{t("Name")}</th>
-                <th>{t("Subnets")}</th>
-                <th>{t("DHCP")}</th>
-                <th>{t("Assignments")}</th>
-                <th>{t("Port usage")}</th>
-                <th>{t("Status")}</th>
+                {columns.map((column, index) => (
+                  <th key={column} scope="col">
+                    <span>{column}</span>
+                    <label>
+                      <span className="sr-only">{t("Filter")} · {column}</span>
+                      <Input type="search" className="mt-1 h-7 min-w-20 text-xs"
+                        value={filters[index] ?? ""}
+                        onChange={event => setFilters({ ...filters, [index]: event.target.value })} />
+                    </label>
+                  </th>
+                ))}
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {visible.map((row) => (
                 <tr key={row.vlan.id}>
                   <td>
                     <button
@@ -1879,7 +1917,7 @@ function NetworkSetupPanel({
 }) {
   const { t } = useI18n();
   return (
-    <Card>
+    <Card role="region" aria-label={t("Network setup")}>
       <CardHeader>
         <CardTitle>
           <CardLabel>{t("Network setup")}</CardLabel>
@@ -1891,11 +1929,12 @@ function NetworkSetupPanel({
           <div className="space-y-4 rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
             <div>
               <div className="rk-kicker">{t("Layer 2")}</div>
-              <div className="mt-1 grid grid-cols-2 gap-1">
-                {(["tagged", "untagged"] as const).map((mode) => (
+              <div className="mt-1 grid grid-cols-3 gap-1">
+                {(["tagged", "untagged", "vlan-only"] as const).map((mode) => (
                   <button
                     key={mode}
                     type="button"
+                    aria-pressed={form.mode === mode}
                     onClick={() => onChange((prev) => ({ ...prev, mode }))}
                     className={`rounded-[var(--radius-xs)] border px-2 py-1.5 font-mono text-[10px] uppercase tracking-wider transition-colors ${
                       form.mode === mode
@@ -1903,13 +1942,13 @@ function NetworkSetupPanel({
                         : "border-[var(--color-line)] text-[var(--color-fg-muted)] hover:border-[var(--color-line-strong)]"
                     }`}
                   >
-                    {mode === "tagged" ? t("VLAN tagged") : t("No VLAN tag")}
+                    {mode === "vlan-only" ? t("VLAN only") : mode === "tagged" ? t("VLAN tagged") : t("No VLAN tag")}
                   </button>
                 ))}
               </div>
             </div>
             <div className="grid gap-4 md:grid-cols-2">
-              {form.mode === "tagged" && (
+              {form.mode !== "untagged" && (
                 <Field label={t("VLAN ID")}>
                   <Input
                     type="number"
@@ -1940,15 +1979,15 @@ function NetworkSetupPanel({
                 />
               </Field>
             </div>
-            {form.mode === "tagged" && segments.length > 0 && (
+            {form.mode !== "untagged" && segments.length > 0 && (
               <SegmentField segments={segments} value={form.segmentId} onChange={(segmentId) => onChange((previous) => ({ ...previous, segmentId }))} />
             )}
             <div
               className={`grid gap-4 ${
-                form.mode === "tagged" ? "md:grid-cols-2" : ""
+                form.mode !== "untagged" ? "md:grid-cols-2" : ""
               }`}
             >
-              {form.mode === "tagged" && (
+              {form.mode !== "untagged" && (
                 <Field label={t("Color")}>
                   <ColorInput
                     value={form.color}
@@ -1974,148 +2013,151 @@ function NetworkSetupPanel({
             </div>
           </div>
 
-          <div className="space-y-4 rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
-            <div className="rk-kicker">{t("Address plan")}</div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <Field label={t("Subnet CIDR")}>
-                <Input
-                  value={form.cidr}
-                  onChange={(event) =>
-                    onChange((prev) => ({ ...prev, cidr: event.target.value }))
-                  }
-                  placeholder="10.0.10.0/24"
-                />
-              </Field>
-              <Field label={t("Subnet name")}>
-                <Input
-                  value={form.subnetName}
-                  onChange={(event) =>
-                    onChange((prev) => ({
-                      ...prev,
-                      subnetName: event.target.value,
-                    }))
-                  }
-                  placeholder={t("Management subnet")}
-                />
-              </Field>
-            </div>
-            <div className="grid gap-4 md:grid-cols-2">
-              <Field label={t("Gateway")}>
-                <Input
-                  value={form.gateway}
-                  onChange={(event) =>
-                    onChange((prev) => ({
-                      ...prev,
-                      gateway: event.target.value,
-                    }))
-                  }
-                  placeholder="10.0.10.1"
-                />
-              </Field>
-              <Field label={t("DNS servers")}>
-                <Input
-                  value={form.dnsServers}
-                  onChange={(event) =>
-                    onChange((prev) => ({
-                      ...prev,
-                      dnsServers: event.target.value,
-                    }))
-                  }
-                  placeholder="10.0.10.1, 1.1.1.1"
-                />
-              </Field>
-            </div>
-            <Field label={t("Subnet notes")}>
-              <Input
-                value={form.subnetDescription}
-                onChange={(event) =>
-                  onChange((prev) => ({
-                    ...prev,
-                    subnetDescription: event.target.value,
-                  }))
-                }
-                placeholder={t("Anything specific about this subnet")}
-              />
-            </Field>
-          </div>
-        </div>
-
-        <div className="grid gap-4 xl:grid-cols-2">
-          <div className="space-y-4 rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <div className="rk-kicker">{t("DHCP")}</div>
-                <div className="mt-1 text-xs text-[var(--color-fg-subtle)]">
-                  {t("Optional dynamic lease pool for this subnet.")}
-                </div>
-              </div>
-              <label className="flex items-center gap-2 text-xs text-[var(--color-fg-muted)]">
-                <input
-                  type="checkbox"
-                  checked={form.enableDhcp}
-                  onChange={(event) =>
-                    onChange((prev) => ({
-                      ...prev,
-                      enableDhcp: event.target.checked,
-                    }))
-                  }
-                />
-                {t("Enabled")}
-              </label>
-            </div>
-            {form.enableDhcp && (
-              <>
-                <div className="grid gap-4 md:grid-cols-3">
-                  <Field label={t("Scope name")}>
-                    <Input
-                      value={form.dhcpName}
-                      onChange={(event) =>
-                        onChange((prev) => ({
-                          ...prev,
-                          dhcpName: event.target.value,
-                        }))
-                      }
-                      placeholder={t("clients")}
-                    />
-                  </Field>
-                  <Field label={t("Start IP")}>
-                    <Input
-                      value={form.dhcpStartIp}
-                      onChange={(event) =>
-                        onChange((prev) => ({
-                          ...prev,
-                          dhcpStartIp: event.target.value,
-                        }))
-                      }
-                      placeholder="10.0.10.100"
-                    />
-                  </Field>
-                  <Field label={t("End IP")}>
-                    <Input
-                      value={form.dhcpEndIp}
-                      onChange={(event) =>
-                        onChange((prev) => ({
-                          ...prev,
-                          dhcpEndIp: event.target.value,
-                        }))
-                      }
-                      placeholder="10.0.10.199"
-                    />
-                  </Field>
-                </div>
-                <Field label={t("DHCP notes")}>
+          {form.mode !== "vlan-only" && (
+            <div className="space-y-4 rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
+              <div className="rk-kicker">{t("Address plan")}</div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field label={t("Subnet CIDR")}>
                   <Input
-                    value={form.dhcpDescription}
+                    value={form.cidr}
+                    onChange={(event) =>
+                      onChange((prev) => ({ ...prev, cidr: event.target.value }))
+                    }
+                    placeholder="10.0.10.0/24"
+                  />
+                </Field>
+                <Field label={t("Subnet name")}>
+                  <Input
+                    value={form.subnetName}
                     onChange={(event) =>
                       onChange((prev) => ({
                         ...prev,
-                        dhcpDescription: event.target.value,
+                        subnetName: event.target.value,
                       }))
                     }
-                    placeholder={t("General client pool")}
+                    placeholder={t("Management subnet")}
                   />
                 </Field>
-              </>
+              </div>
+              <div className="grid gap-4 md:grid-cols-2">
+                <Field label={t("Gateway")}>
+                  <Input
+                    value={form.gateway}
+                    onChange={(event) =>
+                      onChange((prev) => ({
+                        ...prev,
+                        gateway: event.target.value,
+                      }))
+                    }
+                    placeholder="10.0.10.1"
+                  />
+                </Field>
+                <Field label={t("DNS servers")}>
+                  <Input
+                    value={form.dnsServers}
+                    onChange={(event) =>
+                      onChange((prev) => ({
+                        ...prev,
+                        dnsServers: event.target.value,
+                      }))
+                    }
+                    placeholder="10.0.10.1, 1.1.1.1"
+                  />
+                </Field>
+              </div>
+              <Field label={t("Subnet notes")}>
+                <Input
+                  value={form.subnetDescription}
+                  onChange={(event) =>
+                    onChange((prev) => ({
+                      ...prev,
+                      subnetDescription: event.target.value,
+                    }))
+                  }
+                  placeholder={t("Anything specific about this subnet")}
+                />
+              </Field>
+            </div>
+          )}
+        </div>
+
+        {form.mode !== "vlan-only" && (
+          <div className="grid gap-4 xl:grid-cols-2">
+            <div className="space-y-4 rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg)] p-4">
+              <div className="flex items-center justify-between gap-3">
+                <div>
+                  <div className="rk-kicker">{t("DHCP")}</div>
+                  <div className="mt-1 text-xs text-[var(--color-fg-subtle)]">
+                    {t("Optional dynamic lease pool for this subnet.")}
+                  </div>
+                </div>
+                <label className="flex items-center gap-2 text-xs text-[var(--color-fg-muted)]">
+                  <input
+                    type="checkbox"
+                    checked={form.enableDhcp}
+                    onChange={(event) =>
+                      onChange((prev) => ({
+                        ...prev,
+                        enableDhcp: event.target.checked,
+                      }))
+                    }
+                  />
+                  {t("Enabled")}
+                </label>
+              </div>
+              {form.enableDhcp && (
+                <>
+                  <div className="grid gap-4 md:grid-cols-3">
+                    <Field label={t("Scope name")}>
+                      <Input
+                        value={form.dhcpName}
+                        onChange={(event) =>
+                          onChange((prev) => ({
+                            ...prev,
+                            dhcpName: event.target.value,
+                          }))
+                        }
+                        placeholder={t("clients")}
+                      />
+                    </Field>
+                    <Field label={t("Start IP")}>
+                      <Input
+                        value={form.dhcpStartIp}
+                        onChange={(event) =>
+                          onChange((prev) => ({
+                            ...prev,
+                            dhcpStartIp: event.target.value,
+                          }))
+                        }
+                        placeholder="10.0.10.100"
+                      />
+                    </Field>
+                    <Field label={t("End IP")}>
+                      <Input
+                        value={form.dhcpEndIp}
+                        onChange={(event) =>
+                          onChange((prev) => ({
+                            ...prev,
+                            dhcpEndIp: event.target.value,
+                          }))
+                        }
+                        placeholder="10.0.10.199"
+                      />
+                    </Field>
+                  </div>
+                  <Field label={t("DHCP notes")}>
+                    <Input
+                      value={form.dhcpDescription}
+                      onChange={(event) =>
+                        onChange((prev) => ({
+                          ...prev,
+                          dhcpDescription: event.target.value,
+                        }))
+                      }
+                      placeholder={t("General client pool")}
+                    />
+                  </Field>
+                </>
             )}
           </div>
 
@@ -2164,6 +2206,7 @@ function NetworkSetupPanel({
             ))}
           </div>
         </div>
+        )}
 
         {error && <ErrorBanner>{error}</ErrorBanner>}
 
@@ -2173,7 +2216,7 @@ function NetworkSetupPanel({
           </Button>
           <Button size="sm" onClick={onSave} disabled={saving}>
             <Save className="size-3.5" />
-            {saving ? t("Creating...") : t("Create network")}
+            {saving ? t("Creating...") : form.mode === "vlan-only" ? t("Create") : t("Create network")}
           </Button>
         </div>
       </CardBody>

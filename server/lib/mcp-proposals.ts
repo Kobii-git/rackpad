@@ -456,6 +456,16 @@ function saveProposal(ownerId: string, proposal: PreparedProposal) {
   }
   pruneDrafts();
   if (drafts.size >= MAX_DRAFTS) throw new ValidationError("Too many pending MCP proposals.", 429);
+  const { summary, fingerprint } = previewInventory(proposal);
+  const now = Date.now();
+  const draft: McpDraft = { id: createId("draft"), ownerId, proposal,
+    summary, fingerprint,
+    createdAt: new Date(now).toISOString(), expiresAt: new Date(now + DRAFT_TTL_MS).toISOString() };
+  drafts.set(draft.id, draft);
+  return publicDraft(draft);
+}
+
+function previewInventory(proposal: PreparedProposal) {
   try {
     db.transaction(() => {
       const fingerprint = proposalFingerprint(proposal);
@@ -463,25 +473,48 @@ function saveProposal(ownerId: string, proposal: PreparedProposal) {
     }).immediate();
   } catch (error) {
     if (!(error instanceof PreviewRollback)) throw error;
-    const now = Date.now();
-    const draft: McpDraft = { id: createId("draft"), ownerId, proposal,
-      summary: error.summary, fingerprint: error.fingerprint,
-      createdAt: new Date(now).toISOString(), expiresAt: new Date(now + DRAFT_TTL_MS).toISOString() };
-    drafts.set(draft.id, draft);
-    return publicDraft(draft);
+    return { summary: error.summary, fingerprint: error.fingerprint };
   }
-  throw new Error("MCP proposal preview failed.");
+  throw new Error("Inventory proposal preview failed.");
+}
+
+function prepareInventoryCreate(batch: McpProposalBatch): PreparedProposal {
+  const ids: CreatedIds = {
+    racks: batch.racks.map(() => createId("rack")), devices: batch.devices.map(() => createId("d")),
+    ports: batch.ports.map(() => createId("p")), connections: batch.connections.map(() => createId("l")),
+  };
+  return { kind: "create", batch, ids };
+}
+
+export const machineProposalInput = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("create"), batch: mcpProposalSchema }),
+  z.strictObject({ kind: z.literal("device-update"), batch: mcpDeviceUpdatesSchema }),
+]);
+
+// Machine access is resolved separately. Reuse the same inventory validation,
+// dry-run rollback and drift checks without constructing a browser or MCP user.
+export function previewMachineInventory(labId: string, input: unknown) {
+  const parsed = machineProposalInput.safeParse(input);
+  if (!parsed.success) throw new ValidationError("Invalid inventory proposal.");
+  if (parsed.data.batch.labId !== labId) throw new ValidationError("Proposal lab mismatch.", 403);
+  const proposal = parsed.data.kind === "create" ? prepareInventoryCreate(parsed.data.batch) : parsed.data;
+  return { proposal, ...previewInventory(proposal) };
+}
+
+// Called within the transaction that consumes the proposal and audits apply.
+export function applyMachineInventory(labId: string, preview: ReturnType<typeof previewMachineInventory>) {
+  if (preview.proposal.batch.labId !== labId || proposalFingerprint(preview.proposal) !== preview.fingerprint)
+    throw new ValidationError("Inventory changed since preview.", 409);
+  const summary = runProposal(preview.proposal, null);
+  if (!isDeepStrictEqual(JSON.parse(JSON.stringify(summary)), preview.summary))
+    throw new ValidationError("Inventory changed since preview.", 409);
 }
 
 export function createMcpProposal(ownerId: string, input: unknown) {
   const parsed = mcpProposalSchema.safeParse(input);
   if (!parsed.success) throw new ValidationError("Invalid or oversized MCP proposal.");
   const batch = parsed.data;
-  const ids: CreatedIds = {
-    racks: batch.racks.map(() => createId("rack")), devices: batch.devices.map(() => createId("d")),
-    ports: batch.ports.map(() => createId("p")), connections: batch.connections.map(() => createId("l")),
-  };
-  return saveProposal(ownerId, { kind: "create", batch, ids });
+  return saveProposal(ownerId, prepareInventoryCreate(batch));
 }
 
 export function createMcpDeviceUpdates(ownerId: string, input: unknown) {

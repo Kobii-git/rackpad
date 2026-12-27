@@ -595,7 +595,7 @@ export interface SnmpSyncApplyResult {
 }
 
 export type IntegrationProvider =
-  "proxmox" | "unifi" | "omada" | "opnsense" | "dockhand" | "uptime-kuma" | "glances" | "patchmon" | "nut" | "redfish" | "home-assistant";
+  "proxmox" | "unifi" | "omada" | "gwn" | "opnsense" | "dockhand" | "uptime-kuma" | "glances" | "patchmon" | "nut" | "redfish" | "home-assistant";
 
 export type IntegrationAuthKind =
   | "anonymous"
@@ -623,6 +623,32 @@ export interface IntegrationScope {
 }
 
 export type IntegrationAutoSyncMode = "merge" | "skip";
+
+export interface GwnWirelessSnapshot {
+  connectionId: string;
+  name: string;
+  observedAt: string;
+  clients: Array<{
+    network: string;
+    mac: string;
+    hostname: string | null;
+    ipAddress: string | null;
+    ipv6: string | null;
+    ssid: string;
+    apMac: string;
+    vlanNumber: number | null;
+    band: "2.4 GHz" | "5 GHz" | "6 GHz" | null;
+    channel: number | null;
+    lastSeen: string | null;
+  }>;
+  radios: Array<{
+    network: string;
+    apMac: string;
+    name: string;
+    channel: number | null;
+    channel5g: number | null;
+  }>;
+}
 
 export interface ProxmoxSyncReview {
   deviceId: string;
@@ -657,7 +683,7 @@ export interface ProxmoxObservation extends ProxmoxGuestObservation {
 }
 
 export interface IntegrationConnection {
-  options?: {allowUnencrypted?:boolean};
+  options?: { allowUnencrypted?: boolean; autoConfirmProxmoxChanges?: boolean };
   id: string;
   labId: string;
   provider: IntegrationProvider;
@@ -914,9 +940,40 @@ export interface DocumentationPage {
   labId: ID;
   title: string;
   content: string;
+  folder?: string;
+  position?: number;
+  tags?: string[];
+  pageType?: string;
+  derived?: boolean;
+  sourceId?: string | null;
+  sourcePath?: string | null;
   createdAt: string;
   updatedAt: string;
 }
+
+export type DocumentationSource = {
+  id: string;
+  labId: string;
+  repository: string;
+  branch: string;
+  root: string;
+  treeSha: string;
+  syncedAt: string;
+};
+
+export type DocumentationSyncPreview = {
+  previewId: string;
+  source: Omit<DocumentationSource, "syncedAt">;
+  expiresAt: number;
+  entries: {
+    path: string;
+    pageId?: string;
+    previousPath?: string;
+    title: string;
+    action: "create" | "update" | "move" | "adopt" | "unchanged" | "missing" | "conflict";
+    proposed?: Pick<DocumentationPage, "content" | "folder" | "tags" | "pageType" | "position" | "derived">;
+  }[];
+};
 
 export interface DocumentationDeviceLink {
   id: ID;
@@ -1090,6 +1147,8 @@ export interface DockerImportSource {
   enabled: boolean;
   verifyTls: boolean;
   autoImportHostDeviceId: ID | null;
+  inventoryOptions: { allow: string[]; ignore: string[]; observeNetwork: boolean };
+  observations?: { name: string; lastSyncedAt: string; ports: string[]; addresses: string[] }[];
   lastSyncAt?: string | null;
   lastSyncStatus?: string | null;
   lastSyncMessage?: string | null;
@@ -1270,6 +1329,7 @@ export type DiscoveryScanJobStatus =
   "queued" | "running" | "completed" | "failed";
 
 export interface DiscoveryScanJob {
+  neighborInterface?: string | null;
   id: ID;
   labId: ID;
   cidr: string;
@@ -1288,6 +1348,7 @@ export interface DiscoveryScanJobResponse {
 }
 
 export interface DiscoveryScanSchedule {
+  neighborInterface?: string | null;
   id: ID;
   labId: ID;
   name?: string | null;
@@ -1418,6 +1479,32 @@ export interface DriveSlot {
   updatedAt: string;
 }
 
+export type ObservedHealth = "healthy" | "degraded" | "failed" | "unknown";
+
+export interface StorageSource {
+  deviceId: string;
+  endpoint: string | null;
+  hasKey: boolean;
+  enabled: boolean;
+  stale: boolean;
+  failed: boolean;
+  attemptedAt: string | null;
+  observedAt: string | null;
+  snapshot: {
+    host: string;
+    version: string;
+    state: string;
+    health: ObservedHealth;
+    parity: { state: string; checkedAt: string | null; errors: number | null } | null;
+    pools: { name: string; disks: string[]; datasets: string[]; health: ObservedHealth }[];
+    disks: {
+      key: string; bay: string; device: string | null; role: string; model: string | null; serial: string | null;
+      capacityBytes: number | null; smart: string; temperatureC: number | null; health: ObservedHealth;
+      state: string; driveId: string | null; manual: boolean;
+    }[];
+  } | null;
+}
+
 export interface StorageDrive {
   id: ID;
   labId: ID;
@@ -1508,4 +1595,39 @@ export interface ExternalHealthView {
   readings: Array<{providerRecordId:string;recordName:string;key:string;label:string;value:string|number|boolean|null;unit:string|null;health:string;reportedHealth:string;observedAt:string;stale:boolean;collectionError:string|null}>;
   bindings: Array<{id:string;providerRecordId:string;deviceId:string;sourceIdentity:string}>;
   monitors: Array<DeviceMonitor & {bindingId:string|null;readingKey:string;alertOnDegraded:boolean}>;
+}
+
+export interface AvailabilityStats {
+  deviceId: string;
+  hostname: string;
+  monitorId?: string;
+  name?: string;
+  enabled?: boolean;
+  lastCheckAt: string | null;
+  lastResult: string | null;
+  stats: { hours: number; uptime: number | null; up: number; down: number; unknown: number; downMs: number }[];
+}
+
+interface AvailabilityAddress {
+  deviceId: string | null;
+  source: string;
+  firstSeen: string | null;
+  lastSeen: string | null;
+  ipAddress: string | null;
+  macAddress: string | null;
+  vlanId: string | null;
+  ssidId: string | null;
+}
+
+export interface AvailabilityHistoryData {
+  policy: { retentionDays: number; notifyInventory: boolean; lastPrunedAt: string | null; prunedCount: number };
+  maintenance: { deviceId: string; startsAt: string; endsAt: string }[];
+  devices: AvailabilityStats[];
+  monitors: AvailabilityStats[];
+  events: (AvailabilityAddress & {
+    id: string; kind: string; label: string; beforeValue: string | null; afterValue: string | null;
+    occurredAt: string; suppressed: number; notificationState: string;
+  })[];
+  next: number | null;
+  presence: (AvailabilityAddress & { identity: string; cidr: string; misses: number })[];
 }

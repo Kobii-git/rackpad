@@ -71,11 +71,11 @@ contains the core material you need:
 - [Installation guide](./INSTALL.md)
 - [Docker bind mounts and custom users](./INSTALL.md#bind-mounts-and-container-users)
 - [Proxmox install notes](./docs/PROXMOX.md)
-- [Proxmox native LXC operations (pre-release)](./docs/PROXMOX_NATIVE_LXC.md)
+- [Proxmox native LXC operations (experimental)](./docs/PROXMOX_NATIVE_LXC.md)
 - [Hyper-V import guide](./docs/HYPERV_IMPORT.md)
 - [Proxmox import guide](./docs/PROXMOX_IMPORT.md)
 - [Networks, VLANs, DHCP, and IPAM guide](./docs/NETWORKS_IPAM.md)
-- [Controller integrations guide (Proxmox/UniFi/Omada/OPNsense/Dockhand)](./docs/INTEGRATIONS.md)
+- [Controller integrations guide (Proxmox/UniFi/Omada/GWN/OPNsense/Dockhand)](./docs/INTEGRATIONS.md)
 - [Discovery guide](./docs/DISCOVERY.md)
 - [Reports guide](./docs/REPORTS.md)
 - [Storage topology guide](./docs/STORAGE.md)
@@ -86,7 +86,8 @@ contains the core material you need:
 - [Discovery deployment (Proxmox/LXC/host networking)](./docs/DISCOVERY_DEPLOYMENT.md)
 - [Documentation and images guide](./docs/DOCUMENTATION.md)
 - [Automation roadmap (proposed)](./docs/AUTOMATION_ROADMAP.md)
-- [Proxmox native LXC roadmap (proposed)](./docs/PROXMOX_LXC_ROADMAP.md)
+- [Proxmox native LXC roadmap](./docs/PROXMOX_LXC_ROADMAP.md)
+- [Integration acceptance on real installations](./docs/INSTALLATION_ACCEPTANCE.md)
 - [Security policy](./SECURITY.md)
 - [Community Discord](https://discord.gg/g25tEafYDX)
 - [Changelog](./CHANGELOG.md)
@@ -223,9 +224,9 @@ From the GitHub repo alone, you can already preview the major Rackpad workspaces
 - Discovery for staged imports, MAC/vendor hints, and duplicate detection
 - Monitoring for multi-target ICMP, TCP, HTTP, and HTTPS checks
 - Networks for consolidated VLANs, subnets, DHCP scopes, reservations, IP zones, assignments, and mismatch review
-- Documentation for Markdown notes, runbooks, and inline pictures
+- Documentation folders, linked Markdown runbooks, GitHub sync previews, inline pictures and PDFs
 - Imports for review-first Hyper-V and Proxmox host, VM, and container onboarding
-- Integrations for Proxmox, UniFi, Omada, OPNsense, and Dockhand previews plus opt-in UTC schedules
+- Integrations for Proxmox, UniFi, Omada, Grandstream GWN, OPNsense, and Dockhand previews plus opt-in UTC schedules
 - Reports for printable/PDF, Excel-compatible, and CSV exports
 - Audit Log for accountable inventory, storage, integration, and review history
 - Administration for users, settings, integrity checks, JSON export, and native SQLite snapshots
@@ -240,7 +241,8 @@ Use these when you want the workflow steps rather than just the overview:
 - [Reports](./docs/REPORTS.md): generate a clean inventory report, print/save to PDF, and export CSV or Excel-compatible files.
 - [Storage topology](./docs/STORAGE.md): document physical drive bays, lab-wide drive inventory, cross-device pools, and missing members.
 - [Networks/IPAM](./docs/NETWORKS_IPAM.md): create tagged or untagged networks, document DHCP scopes, zones, reservations, and VLAN planning ranges.
-- [Controller integrations](./docs/INTEGRATIONS.md): connect Proxmox VE, UniFi, Omada, OPNsense, and Dockhand APIs, store credentials encrypted, pull live inventory, and apply reviewed VLAN/subnet changes.
+- [Machine API v1](./docs/MACHINE_API.md) covers service tokens, observation ingestion, inventory proposals and signed webhooks.
+- [Controller integrations](./docs/INTEGRATIONS.md): connect Proxmox VE, UniFi, Omada, Grandstream GWN, OPNsense, and Dockhand APIs, store credentials encrypted, pull live inventory, and apply reviewed VLAN/subnet changes.
 - [Discovery](./docs/DISCOVERY.md): run manual or scheduled scans, keep results review-first, and understand Docker/LXC visibility limits.
 - [Visualizer](./docs/VISUALIZER.md): inspect rack, loose-room, port, and cable relationships from existing Rackpad data.
 - [OIDC login](./docs/OIDC.md): configure Authentik or another IdP, map roles, and debug issuer/discovery URL problems.
@@ -369,8 +371,9 @@ OIDC users must reset passwords in the identity provider.
 ## Install With Docker
 
 Use the [installation guide](./INSTALL.md) for the canonical Linux, Windows,
-Proxmox, source-build, backup, update, and recovery procedures. Stable installations
-can pin a published version; `latest` follows stable and `beta` follows testing.
+Proxmox, source-build, backup, update, and recovery procedures. Pin a published
+version for a specific release. The `latest` image also follows successful
+builds from `main`. Use `beta` for testing.
 The normal deployment uses one hardened container and a persistent SQLite volume.
 
 ## Linux test deploy

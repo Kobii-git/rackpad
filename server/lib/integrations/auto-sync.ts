@@ -1,5 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { db } from "../../db.js";
+import { GwnInventoryLimitError } from "./gwn-model.js";
+import { storeGwnWireless } from "./gwn-wireless.js";
 import { getIntegrationClient } from "./index.js";
 import { writeAuditLogEntry } from "../audit-log.js";
 import { getIntegrationConnectionRow, parseIntegrationConnectionSecrets } from "./connections.js";
@@ -25,7 +27,10 @@ import {
 import { INTEGRATION_PROVIDER_INFO, type IntegrationConnectionSecrets } from "./types.js";
 import type { IntegrationInventory } from "./inventory.js";
 import { integrationPreviewConnectionRevision } from "./preview-tokens.js";
-import { prepareProxmoxSyncReview, recordProxmoxSyncReview, trackedProxmoxVmids } from "./proxmox-sync-review.js";
+import {
+  prepareProxmoxSyncReview, proxmoxConfirmationBaseline, proxmoxReviewRevision,
+  recordProxmoxSyncReview, trackedProxmoxVmids,
+} from "./proxmox-sync-review.js";
 import { cronMatches, parseCronExpression } from "./cron.js";
 import { ValidationError } from "../validation.js";
 
@@ -93,7 +98,7 @@ function applyScheduledInventory(
   inventory: IntegrationInventory,
   targetLabs: string[],
   actor: string,
-  proxmoxRun?: { observedAt: string; revision: string },
+  proxmoxRun?: { observedAt: string; revision: string; baseline?: ReturnType<typeof proxmoxConfirmationBaseline> },
 ) {
   const labMessages: string[] = [];
   for (const labId of targetLabs) {
@@ -185,7 +190,12 @@ function applyScheduledInventory(
     if (review) {
       const evidence = inventory.proxmoxCoverage;
       const coverage = evidence && { ...evidence, complete: evidence.complete && sanitizationWarnings.length === 0 };
-      const { pending, newlyMissing } = recordProxmoxSyncReview(review, matches, coverage, proxmoxRun.observedAt);
+      // Additional target labs always retain manual review. Only a verified
+      // collection can authorize updates to an existing identity.
+      const automatic = labId === connection.labId && proxmoxRun.baseline && coverage?.complete
+        ? { actor, baseline: proxmoxRun.baseline, sources: importableDevices } : undefined;
+      const { pending, newlyMissing, applied } = recordProxmoxSyncReview(review, matches, coverage, proxmoxRun.observedAt, automatic);
+      if (applied) parts.push(`${applied} device update(s) automatically applied`);
       if (evidence?.complete && !coverage?.complete) parts.push("Missing-device checks skipped after inventory validation");
       if (pending || newlyMissing) parts.push(`${pending} device change(s) to review, ${newlyMissing} newly missing device(s)`);
     }
@@ -212,10 +222,11 @@ async function runIntegrationSyncScheduleUnlocked(
   if (!row) throw new ValidationError("Integration connection not found.", 404);
 
   const proxmox = row.provider === "proxmox";
-  const revision = proxmox ? integrationPreviewConnectionRevision(row) : null;
+  const gwn = row.provider === "gwn";
+  const revision = proxmox || gwn ? integrationPreviewConnectionRevision(row) : null;
   const labId = String(row.labId);
   const targetLabs = schedule.labIds.length > 0 ? [...new Set(schedule.labIds)] : [labId];
-  const actor = proxmox && requestedBy ? requestedBy : AUTO_SYNC_ACTOR;
+  const actor = revision && requestedBy ? requestedBy : AUTO_SYNC_ACTOR;
   const trigger = requestedBy ? "on demand" : "scheduled";
   const scope = [...new Set([labId, ...targetLabs])];
   const observedAt = new Date().toISOString();
@@ -236,23 +247,23 @@ async function runIntegrationSyncScheduleUnlocked(
     state?: { failureCount: number; pausedUntil: string | null },
   ): IntegrationAutoSyncRunResult {
     if (state) recordIntegrationSyncScheduleResult(scheduleId, { status, message, ...state });
-    if (proxmox) {
+    if (revision) {
       writeAuditLogEntry({
         user: actor,
-        action: "integration.proxmox.sync.run",
+        action: gwn ? "integration.gwn.sync.run" : "integration.proxmox.sync.run",
         entityType: "IntegrationSyncSchedule",
         entityId: scheduleId,
         labIds: scope,
-        summary: `Proxmox auto-sync ${schedule.name} (${trigger}, ${status}). ${message}`,
+        summary: `${gwn ? "GWN" : "Proxmox"} auto-sync ${schedule.name} (${trigger}, ${status}). ${message}`,
       });
     }
     return { scheduleId, connectionId: schedule.connectionId, status, message };
   }
 
   const configurationChanged = () =>
-    finish("drift", "The Proxmox connection or schedule changed during collection. Run the current schedule again.");
-  if (proxmox && (!row.enabled || (!requestedBy && !schedule.enabled))) {
-    return finish("drift", "The Proxmox connection or schedule was disabled before collection.");
+    finish("drift", "The connection or schedule changed during collection. Run the current schedule again.");
+  if (revision && (!row.enabled || (!requestedBy && !schedule.enabled))) {
+    return finish("drift", "The connection or schedule was disabled before collection.");
   }
   let applying = false;
   try {
@@ -262,27 +273,35 @@ async function runIntegrationSyncScheduleUnlocked(
     if (!client) throw new Error("No client is available for this provider.");
     if (!connection.authSecret) throw new Error("The connection has no stored secret.");
 
-    const inventory = revision && client.fetchProxmoxAutoSyncInventory
-      ? await client.fetchProxmoxAutoSyncInventory(connection, trackedProxmoxVmids(connection.id, targetLabs, revision))
+    const reviewRevision = proxmox && revision ? proxmoxReviewRevision(row) : null;
+    const baseline = reviewRevision && connection.options?.autoConfirmProxmoxChanges && targetLabs.includes(labId)
+      ? proxmoxConfirmationBaseline(connection.id, labId, reviewRevision) : undefined;
+    const inventory = reviewRevision && client.fetchProxmoxAutoSyncInventory
+      ? await client.fetchProxmoxAutoSyncInventory(connection, trackedProxmoxVmids(connection.id, targetLabs, reviewRevision))
       : await client.fetchInventory(connection);
     const apply = () => {
       if (!configurationIsCurrent()) return configurationChanged();
       applying = true;
       const message = applyScheduledInventory(schedule, connection, inventory, targetLabs, actor,
-        revision ? { observedAt, revision } : undefined);
+        reviewRevision ? { observedAt, revision: reviewRevision, baseline } : undefined);
+      if (gwn && connection.syncWifi && inventory.gwnWireless && targetLabs.includes(labId)) {
+        storeGwnWireless(connection.id, observedAt, inventory.gwnWireless);
+      }
       return finish("ok", message, { failureCount: 0, pausedUntil: null });
     };
-    // Publish Proxmox inventory, freshness and the history row together. A
+    // Publish inventory, freshness and the history row together. A
     // failure within any target lab rolls back the whole apply.
-    return proxmox ? db.transaction(apply)() : apply();
+    return revision ? db.transaction(apply)() : apply();
   } catch (error) {
     const recordFailure = () => {
       if (!configurationIsCurrent()) return configurationChanged();
       const failureCount = schedule.failureCount + 1;
       const backoffMs = Math.min(BACKOFF_BASE_MS * 2 ** (failureCount - 1), BACKOFF_CAP_MS);
       const pausedUntil = new Date(Date.now() + backoffMs).toISOString();
-      // Keep provider response text out of durable Proxmox run history.
-      const reason = proxmox
+      // Keep provider response text out of durable run history.
+      const reason = gwn
+        ? (error instanceof GwnInventoryLimitError ? error.message : "GWN sync failed. Check the connection and its permissions.")
+        : proxmox
         ? (applying
           ? "Proxmox inventory could not be applied. The run was rolled back."
           : "Proxmox inventory could not be collected. Check the connection and its permissions.")
@@ -290,7 +309,7 @@ async function runIntegrationSyncScheduleUnlocked(
       const message = `${reason} Retrying after ${Math.round(backoffMs / 60000)} minute(s) (failure ${failureCount}).`;
       return finish("error", message, { failureCount, pausedUntil });
     };
-    return proxmox ? db.transaction(recordFailure)() : recordFailure();
+    return revision ? db.transaction(recordFailure)() : recordFailure();
   }
 }
 

@@ -1,3 +1,8 @@
+import { GWN_SCHEMA } from "./lib/integrations/gwn-model.js";
+import { IPAM_SCHEMA } from "./lib/ipam-schema.js";
+import { MACHINE_SCHEMA } from "./lib/machine-schema.js";
+import { AVAILABILITY_SCHEMA } from "./lib/availability-schema.js";
+import { TOPOLOGY_SCHEMA } from "./lib/topology-schema.js";
 import path from "node:path";
 import { backfillAuditScopes } from "./lib/audit-scope.js";
 import { fileURLToPath } from "node:url";
@@ -1794,6 +1799,86 @@ const SCHEMA_MIGRATIONS = [
       ALTER TABLE dockerContainerLinks ADD COLUMN stackName TEXT CHECK(${DOCKER_STACK_CHECK_SQL});
     `,
   },
+  {
+    version: 71,
+    sql: `
+      ALTER TABLE dockerImportSources ADD COLUMN inventoryOptions TEXT;
+      ALTER TABLE dockerContainerLinks ADD COLUMN networkObservations TEXT;
+    `,
+  },
+  { version: 72, sql: AVAILABILITY_SCHEMA },
+  {
+    version: 73,
+    sql: `
+      CREATE TABLE logicalCanvasPositions (
+        deviceId TEXT UNIQUE REFERENCES devices(id) ON DELETE CASCADE,
+        vlanId TEXT UNIQUE REFERENCES vlans(id) ON DELETE CASCADE,
+        ssidId TEXT UNIQUE REFERENCES wifiSsids(id) ON DELETE CASCADE,
+        x INTEGER NOT NULL CHECK(typeof(x) = 'integer' AND x BETWEEN -1000000 AND 1000000),
+        y INTEGER NOT NULL CHECK(typeof(y) = 'integer' AND y BETWEEN -1000000 AND 1000000),
+        CHECK((deviceId IS NOT NULL) + (vlanId IS NOT NULL) + (ssidId IS NOT NULL) = 1)
+      );
+    `,
+  },
+  {
+    version: 74,
+    sql: `
+      CREATE TABLE documentationSources (
+        id TEXT PRIMARY KEY NOT NULL,
+        labId TEXT NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
+        repository TEXT NOT NULL,
+        branch TEXT NOT NULL,
+        root TEXT NOT NULL,
+        treeSha TEXT NOT NULL,
+        syncedAt TEXT NOT NULL,
+        UNIQUE(labId, repository, branch, root)
+      );
+      CREATE TABLE documentationPageMetadata (
+        pageId TEXT PRIMARY KEY NOT NULL REFERENCES documentationPages(id) ON DELETE CASCADE,
+        folder TEXT NOT NULL DEFAULT '',
+        position INTEGER NOT NULL DEFAULT 0,
+        pageType TEXT NOT NULL DEFAULT '',
+        tags TEXT NOT NULL DEFAULT '[]',
+        derived INTEGER NOT NULL DEFAULT 0 CHECK(derived IN (0,1)),
+        sourceId TEXT REFERENCES documentationSources(id),
+        sourcePath TEXT,
+        blobSha TEXT,
+        syncedHash TEXT,
+        CHECK((sourceId IS NULL AND sourcePath IS NULL AND blobSha IS NULL AND syncedHash IS NULL) OR
+          (sourceId IS NOT NULL AND sourcePath IS NOT NULL AND blobSha IS NOT NULL AND syncedHash IS NOT NULL)),
+        UNIQUE(sourceId, sourcePath)
+      );
+    `,
+  },
+  {
+    version: 75,
+    sql: `
+      CREATE TABLE storageSources (
+        deviceId TEXT PRIMARY KEY REFERENCES devices(id) ON DELETE CASCADE,
+        labId TEXT NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
+        endpoint TEXT, secretEnc TEXT, enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0,1)),
+        attemptedAt TEXT, observedAt TEXT, failed INTEGER NOT NULL DEFAULT 0 CHECK(failed IN (0,1)),
+        snapshot TEXT, revision TEXT NOT NULL
+      ) STRICT;
+      CREATE INDEX storage_sources_lab ON storageSources(labId);
+      CREATE TABLE storageDiskMappings (
+        deviceId TEXT NOT NULL REFERENCES storageSources(deviceId) ON DELETE CASCADE,
+        diskKey TEXT NOT NULL CHECK(length(diskKey) BETWEEN 1 AND 180),
+        driveId TEXT UNIQUE REFERENCES storageDrives(id) ON DELETE CASCADE,
+        PRIMARY KEY (deviceId, diskKey)
+      ) STRICT;
+      CREATE TRIGGER storage_source_move AFTER UPDATE OF labId ON devices WHEN OLD.labId <> NEW.labId BEGIN
+        DELETE FROM storageSources WHERE deviceId = NEW.id;
+      END;
+      CREATE TRIGGER storage_mapping_move AFTER UPDATE OF labId ON storageDrives WHEN OLD.labId <> NEW.labId BEGIN
+        DELETE FROM storageDiskMappings WHERE driveId = NEW.id;
+      END;
+    `,
+  },
+  { version: 76, sql: MACHINE_SCHEMA },
+  { version: 77, sql: TOPOLOGY_SCHEMA },
+  { version: 78, sql: IPAM_SCHEMA },
+  { version: 79, sql: GWN_SCHEMA },
 ] as const;
 
 const applySchema = db.transaction(() => {

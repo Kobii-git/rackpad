@@ -2727,6 +2727,7 @@ export async function deleteStoragePoolRecord(id: string): Promise<void> {
 export interface CreateCableInput {
   fromPortId: string;
   toPortId: string;
+  topologyEvidenceId?: string;
   cableType?: string;
   cableLength?: string;
   color?: string;
@@ -3868,6 +3869,7 @@ export async function deleteNetworkSegment(id: string) {
 
 export async function createVlanRecord(
   input: Omit<Vlan, "id" | "labId" | "segmentName">,
+  source: "import" | "manual" = "import",
 ): Promise<Vlan> {
   const created = await api.createVlan({
     labId: state.lab.id,
@@ -3884,10 +3886,10 @@ export async function createVlanRecord(
   }));
 
   void recordAudit(
-    "vlan.import",
+    source === "manual" ? "vlan.create" : "vlan.import",
     "Vlan",
     created.id,
-    `Imported VLAN ${created.vlanId} (${created.name})`,
+    `${source === "manual" ? "Created" : "Imported"} VLAN ${created.vlanId} (${created.name})`,
   );
 
   return created;
@@ -4390,8 +4392,10 @@ export async function refreshDiscoveryInventory(isActive: () => boolean) {
 export async function scanDiscoveredSubnet(
   cidr: string,
   onJobUpdate?: (job: DiscoveryScanJob) => void,
+  neighborInterface?: string,
 ): Promise<DiscoveryScanResult> {
   const { job } = await api.scanDiscoveredDevices({
+    neighborInterface,
     labId: state.lab.id,
     cidr,
   });
@@ -4412,6 +4416,7 @@ export async function scanDiscoveredSubnet(
 }
 
 export async function createDiscoveryScanSchedule(input: {
+  neighborInterface?: string;
   name?: string | null;
   cidr: string;
   intervalMs: number;

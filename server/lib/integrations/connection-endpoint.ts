@@ -38,6 +38,9 @@ export function normalizeIntegrationBaseUrl(value: string, provider?: Integratio
       "Connection URL must be a valid http(s) URL, for example https://192.168.1.2:8443.",
     );
   }
+  if (provider === "gwn" && (url.protocol !== "https:" || url.pathname !== "/" || url.search || url.hash)) {
+    throw new ValidationError("GWN requires an HTTPS origin without a path, query or fragment.");
+  }
   if (provider === "nut") {
     if (url.protocol !== "nut:" || !url.hostname || url.username || url.password || url.search || url.hash || (url.pathname && url.pathname !== "/")) throw new ValidationError("NUT URL must use nut://host:port without credentials, query or path.");
     url.hostname = url.hostname.toLowerCase();

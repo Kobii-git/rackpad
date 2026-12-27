@@ -1,10 +1,19 @@
+import { validGwnWireless } from "./integrations/gwn-model.js";
+import { MACHINE_COLUMNS, validMachineState } from "./machine-schema.js";
+import { IPAM_COLUMNS, validateStoredIpam } from "./ipam-schema.js";
+import { AVAILABILITY_COLUMNS, validAvailabilityScope } from "./availability-schema.js";
 import { isDeepStrictEqual } from "node:util";
 import { validateStoredProxmoxObservations } from "./integrations/proxmox-observation-model.js";
 import { validateStoredProxmoxSyncRecords } from "./integrations/proxmox-sync-review-model.js";
 import { validateStoredExternalHealth } from "./integrations/external-health-validation.js";
+import { storedInventoryOptions, storedNetwork } from "./docker-observations.js";
 import { DOCKER_STACK_CHECK_SQL } from "./docker-stack.js";
 import { validateDocumentationPdf } from "./documentation-pdf.js";
+import { validateStoredDocumentation } from "./documentation-model.js";
 import { validateStoredFloorplans } from "./floorplans.js";
+import { validateStorageSources } from "./storage-observation-model.js";
+import { validateStoredCanvas } from "./logical-canvas.js";
+import { validateStoredTopology } from "./topology-schema.js";
 import { validatePublicReferenceRows } from "./public-references.js";
 import { parsePendingAlertState, PENDING_ALERT_FIELDS } from './notification-state.js';
 import { optionalHeaderColor, optionalLabelPosition } from "./presentation.js";
@@ -15,6 +24,10 @@ import { parseAuditLabIds } from "./audit-scope.js";
 import { CURRENT_SCHEMA_VERSION } from "../schema-version.js";
 
 export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
+  ...IPAM_COLUMNS,
+  ...AVAILABILITY_COLUMNS,
+  ...MACHINE_COLUMNS,
+  gwnWireless: ["connectionId", "observedAt", "snapshot"],
   appSettings: ["key", "value", "updatedAt"],
   auditLog: ["id", "ts", "user", "action", "entityType", "entityId", "summary", "labIds"],
   deviceImages: [
@@ -169,6 +182,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "lastMessage",
     "createdAt",
     "updatedAt",
+    "neighborInterface",
   ],
   dockerContainerLinks: [
     "deviceId",
@@ -183,6 +197,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "updatedAt",
     "stackKind",
     "stackName",
+    "networkObservations",
   ],
   dockerImportSources: [
     "id",
@@ -198,6 +213,7 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "enabled",
     "verifyTls",
     "autoImportHostDeviceId",
+    "inventoryOptions",
   ],
   integrationRecordBindings: ["id","connectionId","providerRecordId","deviceId","sourceIdentity","updatedAt"],
   integrationLatestReadings: ["connectionId","providerRecordId","recordName","readingKey","label","value","unit","health","observedAt","collectedAt","collectionError"],
@@ -259,6 +275,8 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "updatedAt",
   ],
   documentationAttachments: ["id", "documentationPageId", "fileName", "dataBase64", "byteLength", "createdAt"],
+  documentationSources: ["id", "labId", "repository", "branch", "root", "treeSha", "syncedAt"],
+  documentationPageMetadata: ["pageId", "folder", "position", "pageType", "tags", "derived", "sourceId", "sourcePath", "blobSha", "syncedHash"],
   documentationDeviceLinks: [
     "id",
     "documentationPageId",
@@ -409,6 +427,9 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
   ],
   rooms: ["id", "labId", "name", "description", "location", "notes", "headerColor"],
   roomFloorplans: ["roomId", "backgroundImageId", "revision", "updatedAt"],
+  logicalCanvasPositions: ["deviceId", "vlanId", "ssidId", "x", "y"],
+  topologyExclusions: ["portId"],
+  topologyEvidence: ["id", "fromPortId", "peerDeviceId", "peerPortId", "source", "observedAt", "dismissed"],
   roomFloorplanMarkers: ["id", "roomId", "deviceId", "rackId", "x", "y", "label", "updatedAt"],
   schemaVersion: ["id", "version", "updatedAt"],
   snmpCredentials: [
@@ -461,6 +482,8 @@ export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
     "credentialId",
     "lastTrapAt",
   ],
+  storageSources: ["deviceId", "labId", "endpoint", "secretEnc", "enabled", "attemptedAt", "observedAt", "failed", "snapshot", "revision"],
+  storageDiskMappings: ["deviceId", "diskKey", "driveId"],
   storageDrives: [
     "id",
     "labId",
@@ -731,14 +754,66 @@ export function validateRackpadSqliteDatabase(
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy Docker stack schema.`);
   }
+  if (schema.version < 78 && Object.keys(IPAM_COLUMNS).some(table => database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name=? COLLATE NOCASE",
+  ).get(table))) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy IPAM schema.`);
+  }
+  if (schema.version < 74 && database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name COLLATE NOCASE IN ('documentationSources', 'documentationPageMetadata')",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy documentation metadata.`);
+  }
+  if (schema.version < 77 && database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name COLLATE NOCASE IN ('topologyEvidence', 'topologyExclusions')",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy topology schema.`);
+  }
+  if (schema.version < 79 && database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name='gwnWireless' COLLATE NOCASE",
+  ).get()) throw new RackpadSqliteValidationError(`${label} has inconsistent wireless observations.`);
+  if (schema.version < 73 && database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name = 'logicalCanvasPositions' COLLATE NOCASE",
+  ).get()) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy logical canvas schema.`);
+  }
+  if (schema.version < 71 && database.prepare(`
+    SELECT 1 FROM pragma_table_info('dockerContainerLinks') WHERE name = 'networkObservations' COLLATE NOCASE
+    UNION ALL SELECT 1 FROM pragma_table_info('dockerImportSources') WHERE name = 'inventoryOptions' COLLATE NOCASE
+  `).get()) {
+    throw new RackpadSqliteValidationError(label + " has inconsistent legacy Docker inventory schema.");
+  }
+  if (schema.version < 72 && (database.prepare(
+    "SELECT 1 FROM pragma_table_info('discoveryScanSchedules') WHERE name = 'neighborInterface'",
+  ).get() || Object.keys(AVAILABILITY_COLUMNS).some(table => database.prepare(
+    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE",
+  ).get(table)))) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy availability schema.`);
+  }
+  if (schema.version < 76 && Object.keys(MACHINE_COLUMNS).some(table => database.prepare(
+    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE",
+  ).get(table))) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy machine API schema.`);
+  }
+  if (schema.version < 75 && database.prepare(
+    "SELECT 1 FROM sqlite_master WHERE name COLLATE NOCASE IN ('storageSources','storageDiskMappings','storage_source_move','storage_mapping_move')",
+  ).get()) throw new RackpadSqliteValidationError(label + " contains inconsistent legacy storage sources.");
   const missingSchema: string[] = [];
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
   )) {
+    if (schema.version < 78 && Object.hasOwn(IPAM_COLUMNS, table)) continue;
+    if (schema.version < 76 && Object.hasOwn(MACHINE_COLUMNS, table)) continue;
+    if (schema.version < 72 && Object.hasOwn(AVAILABILITY_COLUMNS, table)) continue;
     if (schema.version < 64 && table === "documentationAttachments") continue;
+    if (schema.version < 75 && (table === "storageSources" || table === "storageDiskMappings")) continue;
+    if (schema.version < 74 && (table === "documentationSources" || table === "documentationPageMetadata")) continue;
     if (schema.version < 65 && table === "networkSegments") continue;
     if (schema.version < 66 && table === "proxmoxObservations") continue;
     if (schema.version < 67 && table === "proxmoxSyncRecords") continue;
+    if (schema.version < 79 && table === "gwnWireless") continue;
+    if (schema.version < 73 && table === "logicalCanvasPositions") continue;
+    if (schema.version < 77 && (table === "topologyEvidence" || table === "topologyExclusions")) continue;
     if (schema.version < 61 && ["integrationRecordBindings","integrationLatestReadings","externalMonitorMappings"].includes(table)) continue;
     if (schema.version < 60 && (table === "roomFloorplans" || table === "roomFloorplanMarkers")) continue;
     if (schema.version === 50 && (table === "deviceStackMembers" || table === "deviceStackMemberMacs")) continue;
@@ -756,7 +831,10 @@ export function validateRackpadSqliteDatabase(
       continue;
     }
     for (const column of requiredColumns) {
+      if (schema.version < 72 && table === "discoveryScanSchedules" && column === "neighborInterface") continue;
       if (schema.version < 68 && table === "deviceMonitors" && column === "observedLinkSpeedMbps") continue;
+      if (schema.version < 71 && table === "dockerContainerLinks" && column === "networkObservations") continue;
+      if (schema.version < 71 && table === "dockerImportSources" && column === "inventoryOptions") continue;
       if (schema.version < 70 && table === "dockerContainerLinks" && (column === "stackKind" || column === "stackName")) continue;
       if (schema.version < 69 && table === "dockerImportSources" && column === "autoImportHostDeviceId") continue;
       if (schema.version < 65 && table === "vlans" && column === "segmentId") continue;
@@ -782,6 +860,20 @@ export function validateRackpadSqliteDatabase(
     );
   }
 
+  if (schema.version >= 78) {
+    try {
+      validateStoredIpam(database);
+    } catch {
+      throw new RackpadSqliteValidationError(`${label} contains invalid IPAM data.`);
+    }
+  }
+  if (schema.version >= 74) {
+    try {
+      validateStoredDocumentation(database);
+    } catch {
+      throw new RackpadSqliteValidationError(`${label} contains invalid documentation metadata.`);
+    }
+  }
   if (schema.version >= 66) {
     try {
       validateStoredProxmoxObservations(database);
@@ -871,6 +963,38 @@ export function validateRackpadSqliteDatabase(
     `SELECT 1 FROM dockerContainerLinks WHERE NOT (${DOCKER_STACK_CHECK_SQL}) LIMIT 1`,
   ).get()) {
     throw new RackpadSqliteValidationError(`${label} contains invalid Docker stack metadata.`);
+  }
+  if (schema.version >= 71) {
+    try {
+      for (const row of database.prepare("SELECT inventoryOptions FROM dockerImportSources").iterate() as Iterable<{ inventoryOptions: unknown }>) {
+        storedInventoryOptions(row.inventoryOptions);
+      }
+      for (const row of database.prepare("SELECT networkObservations FROM dockerContainerLinks WHERE networkObservations IS NOT NULL").iterate() as Iterable<{ networkObservations: unknown }>) {
+        storedNetwork(row.networkObservations);
+      }
+    } catch {
+      throw new RackpadSqliteValidationError(label + " contains invalid Docker inventory data.");
+    }
+  }
+  if (schema.version >= 72 && !validAvailabilityScope(database)) {
+    throw new RackpadSqliteValidationError(`${label} contains invalid availability history.`);
+  }
+  if (schema.version >= 73) {
+    try { validateStoredCanvas(database); }
+    catch { throw new RackpadSqliteValidationError(`${label} contains invalid logical canvas positions.`); }
+  }
+  if (schema.version >= 75) {
+    try { validateStorageSources(database); }
+    catch { throw new RackpadSqliteValidationError(label + " contains invalid storage observations."); }
+  }
+  if (schema.version >= 79 && !validGwnWireless(database))
+    throw new RackpadSqliteValidationError(`${label} contains invalid wireless observations.`);
+  if (schema.version >= 76 && !validMachineState(database)) {
+    throw new RackpadSqliteValidationError(`${label} contains invalid machine API records.`);
+  }
+  if (schema.version >= 77) {
+    try { validateStoredTopology(database); }
+    catch { throw new RackpadSqliteValidationError(`${label} contains invalid topology evidence.`); }
   }
   const foreignKeyFailures = database.pragma("foreign_key_check") as unknown[];
   if (foreignKeyFailures.length > 0) {

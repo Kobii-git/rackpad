@@ -2,28 +2,27 @@
 
 ## Purpose and status
 
-This roadmap governs a Community Scripts-compatible, non-Docker Proxmox LXC
-deployment for Rackpad. Native LXC is intended to become an optional supported
-deployment after validation and stable release; Docker remains the general
-recommendation. This document does not advertise a working installer until the
-stable-release phase has passed its exit gate.
+Rackpad ships a first-party native LXC helper with its stable releases.
+Docker remains the supported deployment. The native helper is experimental
+until a maintainer reviews the [guest evidence](#current-acceptance-baseline)
+and approves a support change. Upstream listing is a separate decision.
 
 | Phase | Status |
 | --- | --- |
 | 1. Roadmap, application compatibility, and release contracts | Complete |
 | 2. Native installer and transactional updater | Complete |
 | 3. Discovery controls, operations, documentation, and CI | Complete |
-| 4. Beta 1 and fresh-install validation | In progress - real guest validation pending |
-| 5. Beta 2 update/rollback validation and soak | In progress - tester rollout authorized |
+| 4. Fresh installs | Full Debian 13 and Ubuntu 24.04 matrix pending |
+| 5. Update, rollback and soak | Pending on both guests |
 | 6. Supported native-LXC promotion | Pending the real-guest matrix and soak |
-| 7. Official Community Scripts submission | Blocked on upstream eligibility |
+| 7. Community Scripts eligibility | Blocked on first-party acceptance and a new eligibility check |
 
 ## Fixed decisions
 
 - Stable Rackpad releases include the native installer. Native-LXC production
   support remains pending the real-guest acceptance and soak gates below.
 - Production support targets Proxmox VE 9.x on `amd64`.
-- Debian 13 is the default guest; Ubuntu 24.04 LTS is also tested.
+- Debian 13 is the default guest. Ubuntu 24.04 LTS is the second test target.
 - The default is an unprivileged LXC with nesting, 2 vCPU, 4 GB RAM, 16 GB
   disk, DHCP, and TCP port 3000.
 - Native LXC follows the existing `beta -> main -> stable tag` release train.
@@ -33,25 +32,17 @@ stable-release phase has passed its exit gate.
   versioned code and helper assets execute from that exact tag.
 - The initial Community Scripts core pin is
   `7cea42d8a3f7164d1813906f386c6d690eba7fc5`.
-- Issue #138 is closed following the installer delivery. The remaining native
-  acceptance matrix and official Community Scripts submission are tracked here;
-  closure does not establish production support or an accepted upstream listing.
-  The external listing does not block main after Rackpad acceptance and soak.
-  The automation roadmap and Discussion #132 remain unchanged.
+- [#138](https://github.com/Kobii-git/rackpad/issues/138) closed after
+  delivery. [#272](https://github.com/Kobii-git/rackpad/issues/272) tracks
+  first-party acceptance and [#277](https://github.com/Kobii-git/rackpad/issues/277)
+  tracks the separate eligibility review.
 
-## Execution contract
+## Historical implementation record
 
-The release-specific phase prompts below are historical records; they do not
-grant new publication authority or override the current status table above. Each
-original implementation prompt completed exactly one phase. Before starting a
-phase, verify the previous phase's exit gate. Work begins from a clean, current
-base, preserves unrelated changes, and uses `codex/proxmox-native-lxc` for the
-first-party implementation.
-
-Phases 1-3 may create one local commit each, but must not push, merge, tag,
-publish, deploy, or modify GitHub issues. Phases 4-6 may perform only the remote
-actions explicitly authorized by their continuation prompts. Phase 7 must not
-submit upstream until every eligibility requirement has been verified.
+The following phase prompts and release-specific notes describe earlier work.
+They grant no authority to publish, deploy or contact upstream. Use the
+[current acceptance procedure](PROXMOX_NATIVE_LXC.md#fresh-installation)
+for new tests.
 
 ## Phase 1 - Roadmap, application compatibility, and release contracts
 
@@ -199,27 +190,27 @@ privilege boundary, persistent paths, rollback set, and secret/data guardrails
 were reviewed before the local Phase 3 commit. Real Proxmox guest validation
 remains reserved for Phases 4 and 5.
 
-Phase 4 continuation prompt:
-
-> Continue with Phase 4 of `docs/PROXMOX_LXC_ROADMAP.md`. Verify Phases 1-3, merge the reviewed work into `beta`, publish only `v1.8.1-beta.1`, test fresh Proxmox installations, update issue #138 with the beta test request, and stop without publishing a stable release.
-
 ## Current acceptance baseline
 
 [Issue #138](https://github.com/Kobii-git/rackpad/issues/138) includes successful
-Debian fresh-install reports for 1.8.3 and 1.8.4-beta.0. Those reports supersede the
-earlier claim that no Debian installation had succeeded. They do not establish
-the complete native-LXC support matrix.
+Debian fresh-install reports for 1.8.3 and 1.8.4-beta.0. The full matrix and
+soak are still outstanding for both operating systems.
 
-Native LXC remains experimental. Complete disposable Debian 13 and Ubuntu 24.04
-install, update/paired rollback, reboot, recovery, hardening and seven-day soak
-evidence before declaring support. Use the [native guide](PROXMOX_NATIVE_LXC.md)
-and its acceptance matrix; older phase and release records below are historical.
-Do not substitute automated fixtures for real PVE guest evidence. Cisco IOS-XE
-SNMPv3 and reporter-specific MCP/rack acceptance also remain external checks.
+Use the [native guide](PROXMOX_NATIVE_LXC.md) to test fresh v1.10.0 installs
+and a v1.9.2 to v1.10.0 upgrade on disposable Proxmox VE 9.x `amd64` guests.
+Record sanitized results in [#272](https://github.com/Kobii-git/rackpad/issues/272).
+Both guests need successful setup, hardening, Discovery, custom port, reboot,
+backup and recovery, injected failure, paired rollback and seven days of soak.
+Automated fixtures and Proxmox API collection tests cannot establish guest
+lifecycle results. See [integration acceptance](INSTALLATION_ACCEPTANCE.md)
+for the separate checks in #273.
+
+The release plans and test notes in phases 4 through 6 below are historical.
+Use the targets above for new evidence. Do not republish earlier releases.
 
 ## Phase 4 - Beta 1 and fresh-install validation
 
-Status: **In progress - Beta 1.1 published; real guest validation pending**
+**Historical rollout.** Fresh-install acceptance remains open in #272.
 
 Deliverables:
 
@@ -276,7 +267,7 @@ Phase 5 continuation prompt:
 
 ## Phase 5 - Beta 2 update/rollback validation and soak
 
-Status: **In progress - Beta 2 tester rollout authorized**
+**Historical rollout.** Update, rollback and soak evidence remains open in #272.
 
 Deliverables:
 
@@ -343,64 +334,34 @@ Exit gate:
 - Issue #138 states first-party support is shipped and upstream listing remains
   pending.
 
-Phase 7 continuation prompt:
+## Phase 7 - Community Scripts eligibility
 
-> Continue with Phase 7 of `docs/PROXMOX_LXC_ROADMAP.md`. First verify the official age, star, maintenance, release-tarball and testing requirements. If every requirement is met, prepare and submit the Community Scripts PR with the required disclosures and evidence; otherwise update only the roadmap and issue status and stop.
+[Issue #277](https://github.com/Kobii-git/rackpad/issues/277) remains blocked.
+First complete #272 and record the support decision. The earlier age, star
+count and submission route were dated observations. They cannot establish
+present eligibility.
 
-## Phase 7 - Official Community Scripts submission
+After first-party acceptance, check the then-current request template and
+maintainer guidance. Record the date, repository age and adoption, maintenance
+activity, recent official release and available source archives. Verify the
+submission route, testing process, required audits and disclosure rules again.
+If any criterion fails, document the blocker in #277.
 
-Status: **Blocked on upstream eligibility**
-
-Do not begin submission work until Rackpad is at least six months old, has at
-least 1,000 stars, is actively maintained, publishes formal release tarballs,
-and has a proven first-party helper. Recheck the current upstream rules rather
-than relying on these recorded thresholds.
-
-Eligibility audit completed on 2026-08-30 against the current Community Scripts
-request template and ProxmoxVED contribution guidance:
-
-- Rackpad remains below the current general minimum of 1,000 GitHub stars.
-- The public repository was created on 2026-05-01 and reaches six calendar
-  months on 2026-11-01.
-- Maintenance is active; repository activity was current at the audit date.
-- Formal Rackpad prereleases are now published, most recently
-  `v1.8.2-beta.1` at the 2026-09-03 follow-up audit. A stable release remains
-  pending the real-Proxmox validation and soak gates below.
-- The first-party helper has not passed Debian 13 or Ubuntu 24.04 testing on
-  Proxmox VE 9.x, and the Beta 1 update baseline, Beta 2 rollback validation,
-  seven-day soak, and stable release remain incomplete.
-- New scripts must first be submitted to ProxmoxVED and pass its current audit,
-  format, disclosure, and real-Proxmox testing requirements before promotion to
-  ProxmoxVE.
-
-The upstream submission was therefore not prepared or opened. Repeat the full
-eligibility audit when both the age and adoption thresholds are met and Phases
-4-6 have passed; upstream requirements may change again before then.
-
-When eligible, port the tested CT, install helper, and metadata to the current
-ProxmoxVED contribution format; reconcile origins without weakening existing
-installs; pass the current audits and real-Proxmox checks; and disclose AI
-assistance, ARM64 status, security review, and test evidence. Submit only after
-all prerequisites pass.
-
-After acceptance, prefer the official catalog command in new-install docs while
-continuing to support existing first-party installs. Origin migration must be
-explicit and optional. Close issue #138 only after acceptance.
+If eligible, assemble the supported guest matrix, exact tagged installer and
+helper links, pinned core revision, sanitized test and soak results, recovery
+evidence, platform limits and required disclosures for maintainer review.
+Opening a request or submitting code upstream requires separate maintainer
+approval. Preserve first-party installations and their existing origins.
+Any future catalog migration must be explicit and optional.
 
 ## Compatibility and completion criteria
 
-The shipped operator interfaces will be the stable one-line installer,
-`systemctl status rackpad`, journal logging, `/usr/bin/update`,
-`/usr/local/sbin/rackpad-discovery-mode safe|advanced|status`,
-`/etc/rackpad/rackpad.env`, and native backup/update rollback directories under
+The native helper ships the installer, `systemctl status rackpad`, journal
+logging, `/usr/bin/update`, `/usr/local/sbin/rackpad-discovery-mode`,
+`/etc/rackpad/rackpad.env` and backup and rollback directories under
 `/opt/rackpad_data`.
 
-No public API, database schema, authentication, or stored-data contract change
-is planned. Docker and existing GHCR deployments remain compatible.
-
-First-party native LXC is fully deployed only after stable `v1.8.3` exists on
-`main`; GitHub Release and GHCR artifacts agree; versioned helper assets resolve;
-fresh installs pass on both supported guests; beta update, rollback, and the
-seven-day soak pass; configuration and secrets survive; the unprivileged and
-trap-disabled defaults hold; and public documentation plus issue #138 accurately
-describe the shipped state.
+A support change requires reviewed evidence on both guests, agreement between
+the release and its tagged helper assets, preservation of configuration and
+credentials through upgrade and recovery, unprivileged and trap-disabled
+defaults, and updated operator guidance. The upstream listing remains separate.

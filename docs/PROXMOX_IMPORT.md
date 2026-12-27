@@ -46,7 +46,9 @@ with an empty management IP and reports the address conflict. Reviewed pulls
 preserve existing devices. [Proxmox auto-sync](INTEGRATIONS.md#proxmox-run-history-and-last-seen)
 records run history and advances Last seen on matched hosts and guests.
 Use [Proxmox sync review](INTEGRATIONS.md#proxmox-sync-review) to review
-changes or investigate devices flagged missing by a complete sync.
+changes or investigate devices flagged missing by a complete sync. Manual
+review is the default. Administrators can opt into automatic confirmation of
+verified hostname and capacity changes in the connection's own lab.
 
 Where available, check the agent status for QEMU guests and the VMID, tags,
 uptime, disk details and interface addresses. Filter Devices by parent host to

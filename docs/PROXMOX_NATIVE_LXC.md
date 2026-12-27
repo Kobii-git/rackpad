@@ -1,27 +1,32 @@
 # Proxmox native LXC operations
 
 > [!WARNING]
-> `v1.8.2-beta.5` is an experimental tester beta, not a supported production
-> installer. Use the prerelease and installer files from that exact Git tag.
-> Use it only for a fresh disposable LXC and keep Docker as the
-> recommended deployment until Phase 6 of the
-> [native LXC roadmap](./PROXMOX_LXC_ROADMAP.md) is complete. Real Proxmox
-> validation and the seven-day soak remain outstanding.
+> Stable Rackpad releases include an experimental native helper. Use fresh,
+> disposable guests with test data only. Docker remains the supported deployment.
+> [Issue #272](https://github.com/Kobii-git/rackpad/issues/272) tracks the
+> real-guest checks and seven-day soak. A maintainer must review the results
+> before changing support status.
 
-Rackpad's native deployment runs one Node.js process directly in an
-unprivileged LXC. Docker remains the general recommendation. The intended
-production support matrix is Proxmox VE 9.x on `amd64`, with Debian 13 as the
-default guest and Ubuntu 24.04 LTS as the tested alternative. Fresh LXCs are the
-only planned supported installation path; automatic conversion of an existing
-Docker LXC is not provided.
+Rackpad runs one Node.js process directly in an unprivileged LXC. Test both
+Debian 13 (default) and Ubuntu 24.04 LTS on Proxmox VE 9.x `amd64`. Select Ubuntu
+in the helper's advanced settings. Neither guest has completed the full matrix.
+The installer creates a new LXC and does not convert a Docker deployment.
 
-## Experimental Beta 5 test procedure
+## Fresh installation
+
+Use [v1.10.0](https://github.com/Kobii-git/rackpad/releases/tag/v1.10.0)
+for the fresh installs and as the upgrade target. Use
+[v1.9.2](https://github.com/Kobii-git/rackpad/releases/tag/v1.9.2) for separate
+upgrade and rollback guests. Each tag contains the dispatcher, runner, CT helper,
+guest installer and pinned Community core reference. Keep all assets and
+the release tarball on the same Rackpad tag. For a later acceptance run,
+record the selected tags and commits and verify their helper assets again.
 
 Run the following only from a root shell on a disposable Proxmox VE 9.x
 `amd64` host. Do not run it inside an LXC, do not point it at an existing
 Rackpad deployment, and do not use it for production data.
 
-Confirm the host first:
+Start by checking the host.
 
 ```bash
 pveversion | head -n 1
@@ -32,18 +37,20 @@ command -v jq
 
 The first command must report Proxmox VE 9.x and the second must report
 `amd64`. Install `curl` or `jq` through the host package manager if either of
-the last two commands is empty. Then run the exact tagged installer:
+the last two commands is empty. Set the exact release for this guest before
+starting the installer. Inspect the tagged script before executing it as root.
 
 ```bash
-RACKPAD_MAINTAINER_MODE=1 \
-RACKPAD_MAINTAINER_REF=v1.8.2-beta.5 \
-RACKPAD_MAINTAINER_RELEASE=v1.8.2-beta.5 \
-bash -c "$(curl -fsSL https://raw.githubusercontent.com/Kobii-git/rackpad/v1.8.2-beta.5/scripts/install-proxmox-lxc.sh)"
+tag=v1.10.0
+installer="$(mktemp)"
+curl -fsSL "https://raw.githubusercontent.com/Kobii-git/rackpad/${tag}/scripts/install-proxmox-lxc.sh" -o "$installer"
+cat "$installer"
+RACKPAD_MAINTAINER_MODE=1 RACKPAD_MAINTAINER_REF="$tag" RACKPAD_MAINTAINER_RELEASE="$tag" bash "$installer"
 ```
 
-Choose the defaults for the first pass: Debian 13, unprivileged, nesting
-enabled, 2 CPU, 4096 MiB RAM, 16 GiB disk, DHCP, and port 3000. Record the new
-container ID shown by the helper, then replace `123` below with that ID:
+Use an unprivileged guest with nesting enabled, 2 vCPU, 4096 MiB RAM,
+16 GiB disk, DHCP and port 3000. Replace `123` with the new container ID.
+Keep the host configuration and addresses private.
 
 ```bash
 export CTID=123
@@ -56,16 +63,30 @@ CT_IP="$(pct exec "$CTID" -- hostname -I | awk '{print $1}')"
 echo "http://${CT_IP}:3000"
 ```
 
-The version must be `v1.8.2-beta.5`, the active path must end in
-`/opt/rackpad_releases/v1.8.2-beta.5`, and the service must be active. Check the
-HTTP surfaces from both the guest and a machine that will use Rackpad:
+The version must match `$tag`, the active path must be
+`/opt/rackpad_releases/<tag>`, and the service must be active. Check the
+HTTP endpoints from the guest and from a machine that will use Rackpad.
+Keep the same host shell for subsequent checks. The readiness function
+allows up to a minute for HTTP after each service start. Stop the test
+and investigate if a check fails.
 
 ```bash
-pct exec "$CTID" -- curl -fsS http://127.0.0.1:3000/api/health
+wait_for_rackpad_guest() {
+  timeout 60s bash -c '
+    until pct exec "$1" -- curl -fsS --max-time 3 "http://127.0.0.1:$2/api/health" >/dev/null; do
+      sleep 2
+    done
+  ' _ "$CTID" "$1"
+}
+wait_for_rackpad_guest 3000
 pct exec "$CTID" -- curl -fsS http://127.0.0.1:3000/api/auth/status
-pct exec "$CTID" -- bash -lc 'curl -fsS http://127.0.0.1:3000/ | grep -q '\''id="root"'\'''
-pct exec "$CTID" -- bash -lc 'curl -fsS http://127.0.0.1:3000/api/imports/proxmox-collector | head -n 1'
-pct exec "$CTID" -- bash -lc 'curl -fsS http://127.0.0.1:3000/api/imports/hyperv-collector | head -n 1'
+pct exec "$CTID" -- bash -s <<'CHECK'
+set -euo pipefail
+base=http://127.0.0.1:3000
+curl -fsS "$base/" | grep 'id="root"' >/dev/null
+curl -fsS "$base/api/imports/proxmox-collector" | grep '^#!/usr/bin/env bash' >/dev/null
+curl -fsS "$base/api/imports/hyperv-collector" | grep '^param(' >/dev/null
+CHECK
 curl -fsS "http://${CT_IP}:3000/api/health"
 ```
 
@@ -80,7 +101,7 @@ environment or secret values:
 ```bash
 pct exec "$CTID" -- stat -c '%U:%G %a %n' \
   /etc/rackpad/rackpad.env /opt/rackpad_data /etc/rackpad/native-lxc
-pct exec "$CTID" -- bash -lc 'test -z "$(find /opt/rackpad_releases/v1.8.2-beta.5 -not -user root -print -quit)"'
+pct exec "$CTID" -- bash -lc 'test -z "$(find -H /opt/rackpad -not -user root -print -quit)"'
 pct exec "$CTID" -- runuser -u rackpad -- test ! -w /opt/rackpad/package.json
 pct exec "$CTID" -- runuser -u rackpad -- test -w /opt/rackpad_data
 pct exec "$CTID" -- systemctl show rackpad \
@@ -91,12 +112,14 @@ pct exec "$CTID" -- systemctl show rackpad \
 
 The environment must be `root:rackpad 640`, data must be `rackpad:rackpad 750`,
 code must be root-owned and not writable by `rackpad`, and the service must show
-the hardened settings documented below. Verify discovery and the closed trap
-listener:
+the hardened settings documented below. Verify discovery and confirm
+that the trap listener is closed.
 
 ```bash
 pct exec "$CTID" -- /usr/local/sbin/rackpad-discovery-mode status
-if pct exec "$CTID" -- ss -H -lunp | grep -qE '(^|:)1162[[:space:]]'; then
+if ! listeners="$(pct exec "$CTID" -- ss -H -lunp)"; then
+  echo 'BLOCKED: cannot check UDP listeners'
+elif printf '%s\n' "$listeners" | grep -qE '(^|:)1162[[:space:]]'; then
   echo 'FAIL: UDP 1162 is listening'
 else
   echo 'PASS: UDP 1162 is closed'
@@ -115,9 +138,10 @@ Test a custom port and restore the default:
 ```bash
 pct exec "$CTID" -- sed -i 's/^PORT=3000$/PORT=3100/' /etc/rackpad/rackpad.env
 pct exec "$CTID" -- systemctl restart rackpad
-pct exec "$CTID" -- curl -fsS http://127.0.0.1:3100/api/health
+wait_for_rackpad_guest 3100
 pct exec "$CTID" -- sed -i 's/^PORT=3100$/PORT=3000/' /etc/rackpad/rackpad.env
 pct exec "$CTID" -- systemctl restart rackpad
+wait_for_rackpad_guest 3000
 ```
 
 In **Users -> Backup and release state**, create a native SQLite snapshot and
@@ -131,60 +155,79 @@ pct exec "$CTID" -- runuser -u rackpad -- env \
   DATABASE_PATH=/opt/rackpad_data/rackpad.db \
   node /opt/rackpad/dist-server/cli/restore-native-backup.js --source "$SNAPSHOT"
 pct exec "$CTID" -- systemctl start rackpad
+wait_for_rackpad_guest 3000
 pct exec "$CTID" -- systemctl is-active rackpad
 ```
 
 Confirm the disposable device returned. Then exercise the interactive password
 reset from `pct enter "$CTID"` using the password-reset procedure below, verify
-the new password, and reboot the guest:
+the new password, and reboot the guest.
 
 ```bash
 pct reboot "$CTID"
+wait_for_rackpad_guest 3000
 pct exec "$CTID" -- systemctl is-active rackpad
-pct exec "$CTID" -- curl -fsS http://127.0.0.1:3000/api/health
 ```
 
-For separate disposable beta.3 and beta.4 test guests, the exact prerelease
-update and no-op commands are:
+## Upgrade and rollback
+
+Repeat on **both** guest operating systems. Start each upgrade from a separate
+fresh install with `tag=v1.9.2` in the dispatcher command above. Confirm the
+version and symlink first. Keep a named test device, a non-default port and a
+test integration whose credential can be checked without printing it. Before
+upgrading, take a protected, consistent snapshot of the disposable guest,
+including the database, configuration and original encryption key.
+
+Run these commands as root **inside the guest** to pin the manual update and
+repeat it on the same version. An unqualified `/usr/bin/update` follows the
+latest stable release and could select a different version in a later run.
 
 ```bash
-RACKPAD_MAINTAINER_MODE=1 \
-RACKPAD_MAINTAINER_RELEASE=v1.8.2-beta.5 \
-/usr/bin/update
-
-RACKPAD_MAINTAINER_MODE=1 \
-RACKPAD_MAINTAINER_RELEASE=v1.8.2-beta.5 \
-/usr/bin/update
+RACKPAD_MAINTAINER_MODE=1 RACKPAD_MAINTAINER_RELEASE=v1.10.0 /usr/bin/update
+systemctl show rackpad --property=MainPID,ActiveEnterTimestamp
+RACKPAD_MAINTAINER_MODE=1 RACKPAD_MAINTAINER_RELEASE=v1.10.0 /usr/bin/update
+systemctl show rackpad --property=MainPID,ActiveEnterTimestamp
 ```
 
-The first must preserve configuration and data and switch to Beta 5; the second
-must report that no update is available without restarting Rackpad. Bare
-`/usr/bin/update` follows only stable Releases. The updater refuses an older stable
-release before download or downtime and will permit the forward move to stable
-`v1.8.2` after that Release exists.
+The [upgrade](releases/v1.10.0.md#upgrade-and-rollback) moves schema 63 to
+66. Confirm the new version and symlink, sign-in, test device, credential,
+custom port, hardening, backup and reboot. The repeated command should report
+no update and leave the service process and start time unchanged.
 
-Repeat the fresh-install critical checks on Ubuntu 24.04 using the helper's
-advanced settings. Keep successful Debian and Ubuntu guests for rollback and
-soak testing. Report results on [issue #138](https://github.com/Kobii-git/rackpad/issues/138)
-with the PVE version, guest OS, CT settings, pass/fail checklist, failing step,
-and sanitized service logs. Never post `/etc/rackpad/rackpad.env`, secret values,
-database files, backups, access tokens, or private network details.
+For each failure below, start from a fresh **disposable clone** of the
+pre-upgrade guest. Use the [isolated updater fixtures](../deploy/proxmox/tests/test-proxmox.sh)
+to identify the relevant step and record how the fault was introduced and
+removed. Keep the original guest and its backup intact.
+
+| Failure point | Evidence to capture |
+| --- | --- |
+| Download or build | Update fails before downtime. The original service, code and data remain available. |
+| Snapshot preparation | Update stops before activation. The previous service recovers with its original data. |
+| Candidate startup or health verification after migration | Limit the fault to the candidate. Confirm automatic paired rollback restores v1.9.2, schema 63, environment and key, service unit and drop-in, helper origin and core pin. Reboot and recheck sign-in, the test device and the credential. |
+
+If rollback fails validation, keep the service stopped and follow
+[paired recovery](#rollback-retention-and-recovery). Never run older code
+against a newer database. A successful fixture run covers only the fixture.
 
 ## Required candidate evidence
 
-Successful Debian fresh installs were reported on [issue #138](https://github.com/Kobii-git/rackpad/issues/138)
-for 1.8.3 and 1.8.4-beta.0. Native LXC remains experimental until disposable
-Debian 13 and Ubuntu 24.04 install, update/paired rollback, reboot, recovery and
-seven-day soak evidence is complete. These individual reports do not establish
-Ubuntu coverage or the full operational acceptance matrix.
+Earlier [Debian install reports](https://github.com/Kobii-git/rackpad/issues/138)
+and the [historical beta.5 checklist](releases/v1.8.2-beta.5-test-notes.md)
+provide background. Record a new result for each guest and step in
+[#272](https://github.com/Kobii-git/rackpad/issues/272).
 
-
-Use the [beta.5 acceptance matrix](releases/v1.8.2-beta.5-test-notes.md) for
-both guest operating systems, the schema-49-to-50 update, paired rollback,
-security checks, and seven-day soak. Retain the original encryption key and a
-matching database/configuration snapshot before upgrading. A failed upgrade
-must restore the previous application together with that snapshot; never start
-an older binary against schema 50.
+- Record the exact Rackpad tags and commits, PVE and guest versions, architecture
+  and non-sensitive guest settings. Mark each check **Pass**, **Fail** or
+  **Blocked** with a reason and the first failing step where applicable.
+- Cover fresh setup, sign-in, permissions, reboot, custom port, safe and opt-in
+  Discovery, backup and restore, update, repeat update and every failure case.
+- After those checks, run the target build on both guests for seven consecutive
+  days with ordinary inventory, monitoring, integration status, Discovery and
+  backup workloads. Record UTC start and end, interruptions, failures and
+  recovery results. After a material fix, repeat affected checks and restart
+  the soak.
+- Include only sanitized diagnostics. Exclude environment files, tokens, keys,
+  addresses, database files, backups and private inventory.
 
 The base systemd unit permits `AF_UNIX AF_INET AF_INET6 AF_NETLINK`; this fixes
 the reported Node interface-enumeration startup error. `AF_PACKET` remains
@@ -243,13 +286,12 @@ current installation exits without restarting the service. Failed activation
 restores the paired code, database, configuration, systemd assets, script
 origin, and Community core pin.
 
-The combined 1.8.3-beta.1 verifier allows up to 60 seconds for service/HTTP startup,
+The native verifier allows up to 60 seconds for service/HTTP startup,
 with one-second retries and deadline-bounded HTTP/systemd calls. A failed or
 stopped service aborts early. Authentication, SPA, and collector checks run only
 after health succeeds. Fresh installation, candidate activation, rollback, and
 snapshot-failure recovery use the same wait; persistent failure retains the
-existing stop or paired-rollback behavior. See the
-[combined candidate acceptance checklist](releases/v1.8.3-beta.1.md).
+existing stop or paired-rollback behavior.
 
 ## Discovery privilege modes
 
@@ -304,6 +346,12 @@ systemctl is-active rackpad
 The restore command validates the source and replacement database. Keep the
 pre-restore recovery file it reports until acceptance checks pass.
 
+On builds with the machine API, the restore CLI clears service tokens,
+proposals, webhook subscriptions and queued deliveries, including when
+restoring a raw SQLite file. Issue new service credentials and configure
+webhooks again. Builds with GWN clear its credentials and current wireless
+observations. Re-enter the controller secret and collect a new snapshot.
+
 Reset a local user's password interactively while Rackpad is stopped:
 
 ```bash
@@ -349,23 +397,25 @@ recorded in `active-target`.
 Use a fresh native LXC. Do not install over `/opt/rackpad` from an existing
 Compose deployment, because the installer deliberately refuses that collision.
 
-1. In the Docker instance, create both a portable JSON export and a protected
-   copy of its SQLite database. Record the existing `RACKPAD_SECRET_KEY`
-   securely without printing it into logs.
-2. Stop the old Compose deployment and leave its LXC and volume intact. Do not
-   run the old and new instances against the same data.
+1. In the Docker instance, create a portable JSON export. Preserve the
+   existing `RACKPAD_SECRET_KEY` securely without printing it into logs.
+2. Stop the old Compose deployment before taking a protected, consistent
+   copy of the database volume, including any SQLite sidecar files. Leave
+   the old LXC and volume intact. Keep the two instances on separate data.
 3. Install the matching Rackpad version in a fresh native LXC through the
-   maintainer-controlled beta procedure. Put the original secret into
+   [tagged test procedure](#fresh-installation). Put the original secret into
    `/etc/rackpad/rackpad.env` with its existing `root:rackpad` ownership and
    `0640` mode.
-4. Choose one transfer path:
-   - Copy a stopped, validated SQLite database to a protected temporary path and
-     use the offline native restore CLI. This preserves the complete stored
-     state and requires the original secret to decrypt encrypted values.
-   - Import the portable JSON backup through **Users -> Backup and release
-     state**. This is safer across differing versions but intentionally redacts
-     Discord webhooks, Telegram bot tokens, SMTP passwords, and Docker source
-     tokens; re-enter those credentials after import.
+4. Choose one transfer path.
+   - Place a consistent SQLite snapshot at a protected temporary path and
+     use the [offline restore CLI](#backup-restore-and-password-reset).
+     Keep the original secret for encrypted settings that survive restore.
+   - Import the portable JSON backup through **Users → Backup and release
+     state**. Re-enter redacted credentials, including Discord webhooks,
+     Telegram bot tokens, SMTP passwords and Docker source tokens.
+
+   With either path, follow the service token, webhook and GWN
+   reconfiguration steps above when those features are present.
 5. Start the native instance and verify admin sign-in, inventory, images and
    documents, integrations, monitoring, discovery, backup creation, and both
    collector downloads.

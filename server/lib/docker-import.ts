@@ -1,4 +1,11 @@
 import http from "node:http";
+import { createHash } from "node:crypto";
+import { loadIntegrationConnectionSecrets } from "./integrations/connections.js";
+import { dockhandSnapshot } from "./integrations/providers/dockhand.js";
+import {
+  includedContainer, readContainerNetwork, storedInventoryOptions, storedNetwork,
+  type InventoryOptions, type NetworkObservations,
+} from "./docker-observations.js";
 import { isDeepStrictEqual } from "node:util";
 import { ValidationError } from "./validation.js";
 import { db } from "../db.js";
@@ -18,6 +25,7 @@ export interface DockerContainerPreview {
   state: string;
   status: string;
   stack?: DockerStack;
+  network?: NetworkObservations;
 }
 
 export interface DockerImportSource {
@@ -29,6 +37,7 @@ export interface DockerImportSource {
   enabled: boolean;
   verifyTls: boolean;
   autoImportHostDeviceId: string | null;
+  inventoryOptions: InventoryOptions;
   lastSyncAt?: string | null;
   lastSyncStatus?: string | null;
   lastSyncMessage?: string | null;
@@ -36,7 +45,8 @@ export interface DockerImportSource {
   updatedAt: string;
 }
 
-interface DockerImportSourceRow extends Omit<DockerImportSource, "verifyTls"> {
+interface DockerImportSourceRow extends Omit<DockerImportSource, "verifyTls" | "inventoryOptions"> {
+  inventoryOptions: string | null;
   tokenEnc?: string | null;
   verifyTls?: number | null;
 }
@@ -258,6 +268,7 @@ export async function buildDockerApiUrl(endpoint: string, apiPath: string) {
 
 export function parseDockerContainersJson(
   data: unknown,
+  observeNetwork = false,
 ): DockerContainerPreview[] {
   if (!Array.isArray(data)) {
     throw new ValidationError("Docker API response must be a JSON array.");
@@ -299,7 +310,8 @@ export function parseDockerContainersJson(
       : {};
     const stack = parseDockerStack("swarm", labels["com.docker.stack.namespace"]) ??
       parseDockerStack("compose", labels["com.docker.compose.project"]);
-    return { id, name, image, state, status, ...(stack ? { stack } : {}) };
+    return { id, name, image, state, status, ...(stack ? { stack } : {}),
+      ...(observeNetwork ? { network: readContainerNetwork(row) } : {}) };
   });
 }
 
@@ -395,7 +407,7 @@ async function fetchDockerHttpJson(
 export async function fetchDockerContainersPreview(
   endpoint: string,
   token?: string,
-  options?: { verifyTls?: boolean },
+  options?: { verifyTls?: boolean; observeNetwork?: boolean },
 ): Promise<DockerContainerPreview[]> {
   if (isDockerSocketEndpoint(endpoint)) {
     const { socketPath } = normalizeDockerSocketEndpoint(endpoint);
@@ -411,7 +423,7 @@ export async function fetchDockerContainersPreview(
         error instanceof Error ? error.message : "Request failed.";
       throw new ValidationError(`Could not reach Docker socket: ${message}`);
     }
-    return parseDockerContainersJson(payload);
+    return parseDockerContainersJson(payload, options?.observeNetwork);
   }
 
   const url = await buildDockerApiUrl(endpoint, "/containers/json");
@@ -433,7 +445,7 @@ export async function fetchDockerContainersPreview(
     const message = error instanceof Error ? error.message : "Request failed.";
     throw new ValidationError(`Could not reach Docker endpoint: ${message}`);
   }
-  return parseDockerContainersJson(payload);
+  return parseDockerContainersJson(payload, options?.observeNetwork);
 }
 
 export function buildDockerContainerNotes(
@@ -461,6 +473,7 @@ function parseSource(row: Record<string, unknown>): DockerImportSource {
     name: String(row.name),
     endpoint: String(row.endpoint),
     hasToken: Boolean(row.tokenEnc),
+    inventoryOptions: storedInventoryOptions(row.inventoryOptions),
     enabled: Number(row.enabled ?? 1) === 1,
     verifyTls: Number(row.verifyTls ?? 1) === 1,
     autoImportHostDeviceId: row.autoImportHostDeviceId ? String(row.autoImportHostDeviceId) : null,
@@ -515,7 +528,20 @@ export function listDockerImportSources(labId: string) {
       "SELECT * FROM dockerImportSources WHERE labId = ? ORDER BY name, id",
     )
     .all(labId) as Array<Record<string, unknown>>;
-  return rows.map(parseSource);
+  const observations = db.prepare(`
+    SELECT l.containerName, l.networkObservations, l.lastSyncedAt
+    FROM dockerContainerLinks l JOIN devices d ON d.id = l.deviceId
+    WHERE l.sourceId = ? AND d.labId = ? AND l.networkObservations IS NOT NULL ORDER BY l.containerName
+  `);
+  return rows.map(row => {
+    const source = parseSource(row);
+    const links = source.inventoryOptions.observeNetwork
+      ? observations.all(source.id, labId) as Array<{containerName: string; networkObservations: string; lastSyncedAt: string}>
+      : [];
+    return { ...source, observations: links.map(link => ({
+      name: link.containerName, lastSyncedAt: link.lastSyncedAt, ...storedNetwork(link.networkObservations),
+    })) };
+  });
 }
 
 export function listDockerStackMembers(labId: string) {
@@ -531,6 +557,48 @@ export function listDockerStackMembers(labId: string) {
     sourceId: string;
     sourceName: string;
   }>;
+}
+
+function dockhandConnection(connectionId: string, labId: string) {
+  if (!/^[A-Za-z0-9_-]{1,80}$/.test(connectionId)) throw new ValidationError("Invalid integration reference.");
+  const connection = loadIntegrationConnectionSecrets(connectionId, labId);
+  if (connection.provider !== "dockhand" || !connection.enabled || !connection.authSecret) {
+    throw new ValidationError("An enabled Dockhand connection with credentials is required.");
+  }
+  return connection;
+}
+
+async function loadDockhand(connectionId: string, environmentId: number, labId: string, observeNetwork: boolean) {
+  const connection = dockhandConnection(connectionId, labId);
+  const { environment, rows } = await dockhandSnapshot(connection, environmentId);
+  if (!isDeepStrictEqual(dockhandConnection(connectionId, labId), connection)) {
+    throw new ValidationError("Dockhand connection changed during refresh.", 409);
+  }
+  const fingerprint = createHash("sha256").update(JSON.stringify([
+    connection.baseUrl, environment.connectionType, environment.host,
+  ])).digest("hex");
+  return {
+    endpoint: ["dockhand", connectionId, environmentId, fingerprint].join(":"),
+    name: connection.name + " / " + environment.name.slice(0, 100),
+    containers: parseDockerContainersJson(rows, observeNetwork),
+  };
+}
+
+export async function addDockhandSource(labId: string, connectionId: string, environmentId: number, hostId: string,
+  options: InventoryOptions) {
+  const { endpoint, name } = await loadDockhand(connectionId, environmentId, labId, options.observeNetwork);
+  if (!isDockerHostInLab(hostId, labId)) throw new ValidationError("Host device not found in lab.", 404);
+  if (db.prepare("SELECT 1 FROM dockerImportSources WHERE labId = ? AND endpoint = ?").get(labId, endpoint)) {
+    throw new ValidationError("This Dockhand environment is already configured.", 409);
+  }
+  const id = createId("docksrc");
+  const now = new Date().toISOString();
+  db.prepare(`
+    INSERT INTO dockerImportSources (id, labId, name, endpoint, createdAt, updatedAt, enabled, verifyTls,
+                                     autoImportHostDeviceId, inventoryOptions)
+    VALUES (?, ?, ?, ?, ?, ?, 1, 1, ?, ?)
+  `).run(id, labId, name, endpoint, now, now, hostId, JSON.stringify(options));
+  return parseSource(db.prepare("SELECT * FROM dockerImportSources WHERE id = ?").get(id) as Record<string, unknown>);
 }
 
 export function upsertDockerImportSource(input: {
@@ -612,8 +680,8 @@ export function linkDockerContainerDevice(input: {
     `
     INSERT INTO dockerContainerLinks (
       deviceId, sourceId, containerId, containerName, image,
-      state, status, lastSyncedAt, createdAt, updatedAt, stackKind, stackName
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      state, status, lastSyncedAt, createdAt, updatedAt, stackKind, stackName, networkObservations
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(deviceId) DO UPDATE SET
       sourceId = excluded.sourceId,
       containerId = excluded.containerId,
@@ -623,6 +691,7 @@ export function linkDockerContainerDevice(input: {
       status = excluded.status,
       stackKind = excluded.stackKind,
       stackName = excluded.stackName,
+      networkObservations = excluded.networkObservations,
       lastSyncedAt = excluded.lastSyncedAt,
       updatedAt = excluded.updatedAt
   `,
@@ -639,6 +708,7 @@ export function linkDockerContainerDevice(input: {
     now,
     input.container.stack?.kind ?? null,
     input.container.stack?.name ?? null,
+    input.container.network ? JSON.stringify(input.container.network) : null,
   );
 }
 
@@ -762,7 +832,7 @@ function updateLinkedDeviceFromContainer(
 function updateMissingLinkedDevice(deviceId: string, syncedAt: string) {
   db.prepare("UPDATE devices SET status = 'offline' WHERE id = ? AND status NOT IN ('maintenance', 'unmanaged')").run(deviceId);
   db.prepare(`
-    UPDATE dockerContainerLinks SET state = 'missing', status = 'not found',
+    UPDATE dockerContainerLinks SET state = 'missing', status = 'not found', networkObservations = NULL,
         lastSyncedAt = ?, updatedAt = ? WHERE deviceId = ?
   `).run(syncedAt, syncedAt, deviceId);
 }
@@ -775,6 +845,7 @@ function reconcileDockerInventory(source: DockerImportSourceRow, containers: Doc
     FROM dockerContainerLinks JOIN devices ON devices.id = dockerContainerLinks.deviceId
     WHERE dockerContainerLinks.sourceId = ?
   `).all(source.id) as Array<DockerContainerLink & { deviceLabId: string }>;
+  const options = storedInventoryOptions(source.inventoryOptions);
   const byId = new Map(containers.map(container => [container.id, container]));
   const byName = new Map<string, DockerContainerPreview[]>();
   for (const container of containers.filter(hasStableContainerName)) {
@@ -790,11 +861,15 @@ function reconcileDockerInventory(source: DockerImportSourceRow, containers: Doc
   }
 
   for (const link of links) {
-    if (link.deviceLabId !== source.labId) {
+    if (link.deviceLabId !== source.labId || !includedContainer(options, link.containerName)) {
       result.skipped++;
       continue;
     }
     let container = byId.get(link.containerId);
+    if (container && !includedContainer(options, container.name)) {
+      result.skipped++;
+      continue;
+    }
     if (!container) {
       const sameName = link.containerName === link.containerId ? [] : byName.get(link.containerName) ?? [];
       if (sameName.length && (sameName.length !== 1 || previousNames.get(link.containerName) !== 1 ||
@@ -825,7 +900,7 @@ function reconcileDockerInventory(source: DockerImportSourceRow, containers: Doc
     ).all(source.labId, hostDeviceId) as Array<{ hostname: string }>).map(row => row.hostname));
     for (const container of containers) {
       if (linkedIds.has(container.id)) continue;
-      if (byName.get(container.name)?.length !== 1 || previousNames.has(container.name) ||
+      if (!includedContainer(options, container.name) || byName.get(container.name)?.length !== 1 || previousNames.has(container.name) ||
           occupied.has(container.name)) {
         result.skipped++;
         continue;
@@ -854,9 +929,18 @@ async function runDockerImportSourceSync(sourceId: string) {
   const syncedAt = new Date().toISOString();
   const sourceIsCurrent = () => isDeepStrictEqual(getDockerImportSourceRow(sourceId), source);
   try {
-    const containers = await fetchDockerContainersPreview(source.endpoint, decryptDockerToken(source), {
-      verifyTls: Number(source.verifyTls ?? 1) === 1,
-    });
+    const { observeNetwork } = storedInventoryOptions(source.inventoryOptions);
+    let containers: DockerContainerPreview[];
+    if (source.endpoint.startsWith("dockhand:")) {
+      const [, connectionId, environmentId] = source.endpoint.split(":");
+      const snapshot = await loadDockhand(connectionId, Number(environmentId), source.labId, observeNetwork);
+      if (snapshot.endpoint !== source.endpoint) throw new ValidationError("Dockhand environment identity changed.");
+      containers = snapshot.containers;
+    } else {
+      containers = await fetchDockerContainersPreview(source.endpoint, decryptDockerToken(source), {
+        verifyTls: Number(source.verifyTls ?? 1) === 1, observeNetwork,
+      });
+    }
 
     result = db.transaction(() => {
       if (!sourceIsCurrent()) {

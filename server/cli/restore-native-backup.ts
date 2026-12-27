@@ -1,3 +1,5 @@
+import { omitGwnCredentials } from "../lib/integrations/gwn-model.js";
+import { clearMachineCredentials } from "../lib/machine-schema.js";
 import {
   chmodSync,
   chownSync,
@@ -138,6 +140,16 @@ export async function restoreNativeBackup({
     activeDatabase.exec("BEGIN EXCLUSIVE");
     transactionOpen = true;
     await createSelfContainedSnapshot(resolvedSource, replacement);
+    // A raw SQLite snapshot can predate a revocation. Never re-enable its
+    // service credentials, drafts, or queued outbound deliveries.
+    const restored = new Database(replacement, { fileMustExist: true });
+    try {
+      restored.pragma("secure_delete = ON");
+      clearMachineCredentials(restored);
+      omitGwnCredentials(restored);
+    } finally {
+      restored.close();
+    }
     finalizeSelfContainedSnapshot(replacement);
     preserveOwnershipAndMode(replacement, activeStat);
     beforeReplace?.();

@@ -1,3 +1,4 @@
+import type { Capability } from "./lib/machine-schema.js";
 import type {
   FastifyInstance,
   FastifyRequest,
@@ -8,6 +9,7 @@ import type {
 export type RouteAuthorization =
   | { kind: "public" }
   | { kind: "mcp-token" }
+  | { kind: "machine-token"; capability?: Capability }
   | { kind: "authenticated" }
   | { kind: "admin"; denialMessage: string }
   | { kind: "lab-read" }
@@ -71,12 +73,34 @@ define({ kind: "mcp-token" }, [
   "DELETE /api/mcp",
 ]);
 
+define({ kind: "machine-token" }, [
+  "GET /api/v1/openapi.json",
+  "GET /api/v1/me",
+]);
+define({ kind: "machine-token", capability: "read" }, [
+  "GET /api/v1/labs/:labId/inventory",
+  "GET /api/v1/labs/:labId/observations",
+  "GET /api/v1/labs/:labId/events",
+  "GET /api/v1/labs/:labId/proposals",
+]);
+define({ kind: "machine-token", capability: "ingest" }, ["POST /api/v1/labs/:labId/observations"]);
+define({ kind: "machine-token", capability: "propose" }, ["POST /api/v1/labs/:labId/proposals"]);
+define({ kind: "machine-token", capability: "apply" }, ["POST /api/v1/labs/:labId/proposals/:id/apply"]);
+
 define({ kind: "admin", denialMessage: "Administrator access required." }, [
   "DELETE /api/admin/native-backups/:name",
   "DELETE /api/integrations/schedules/:id",
   "DELETE /api/labs/:id",
   "DELETE /api/snmp-sync/schedules/:id",
   "DELETE /api/users/:id",
+  "GET /api/admin/machine/:labId",
+  "POST /api/admin/machine/:labId/tokens",
+  "POST /api/admin/machine/:labId/tokens/:id/rotate",
+  "DELETE /api/admin/machine/:labId/tokens/:id",
+  "POST /api/admin/machine/:labId/webhooks",
+  "POST /api/admin/machine/:labId/webhooks/:id/rotate",
+  "DELETE /api/admin/machine/:labId/webhooks/:id",
+  "POST /api/admin/machine/:labId/proposals/:id/apply",
   "GET /api/admin/alert-settings",
   "GET /api/admin/export",
   "GET /api/admin/integrity",
@@ -91,6 +115,7 @@ define({ kind: "admin", denialMessage: "Administrator access required." }, [
   "PATCH /api/snmp-sync/schedules/:id",
   "PATCH /api/users/:id",
   "POST /api/admin/alert-settings/test",
+  "POST /api/device-monitors/history/settings",
   "POST /api/admin/native-backups",
   "POST /api/admin/restore",
   "POST /api/integrations/connections/:id/apply",
@@ -131,10 +156,13 @@ define({ kind: "lab-read" }, [
   "GET /api/integrations/connections/:id/readings",
   "GET /api/integrations/connections/:id/proxmox-observations",
   "GET /api/floorplans/:roomId",
+  "GET /api/logical-canvas/:labId",
+  "GET /api/topology/:labId",
   "GET /api/references/:reference",
   "GET /api/device-images",
   "GET /api/device-images/:id",
   "GET /api/device-monitors",
+  "GET /api/device-monitors/history",
   "GET /api/device-services",
   "GET /api/device-services/:id",
   "GET /api/devices",
@@ -150,12 +178,15 @@ define({ kind: "lab-read" }, [
   "GET /api/documentation/:pageId/attachments",
   "GET /api/documentation/:pageId/attachments/:attachmentId/download",
   "GET /api/documentation/links",
+  "GET /api/documentation/git/sources",
   "GET /api/imports/docker/sources",
   "GET /api/imports/docker/stacks",
   "GET /api/integrations/connections",
   "GET /api/integrations/schedules",
   "GET /api/ip-assignments",
   "GET /api/ip-assignments/:id",
+  "GET /api/ipam/reconciliation",
+  "GET /api/ipam/ipv6/addresses",
   "GET /api/ip-zones",
   "GET /api/labs",
   "GET /api/labs/:id",
@@ -178,6 +209,7 @@ define({ kind: "lab-read" }, [
   "GET /api/storage/drive-slots",
   "GET /api/storage/drives",
   "GET /api/storage/pools",
+  "GET /api/storage/observations/:labId",
   "GET /api/subnets",
   "GET /api/subnets/:id",
   "GET /api/virtual-switches",
@@ -186,6 +218,7 @@ define({ kind: "lab-read" }, [
   "GET /api/vlans/:id",
   "GET /api/network-segments",
   "GET /api/vlans/ranges",
+  "GET /api/integrations/gwn/wireless",
   "GET /api/wifi/access-points",
   "GET /api/wifi/associations",
   "GET /api/wifi/controllers",
@@ -206,6 +239,13 @@ define({ kind: "lab-write" }, [
   "POST /api/integrations/connections/:id/external-monitors",
   "PATCH /api/integrations/connections/:id/external-monitors/:monitorId",
   "PUT /api/floorplans/:roomId",
+  "PUT /api/logical-canvas/:labId",
+  "POST /api/topology/:labId/sync",
+  "PUT /api/topology/:labId/exclusions/:portId",
+  "POST /api/topology/:labId/dismiss/:id",
+  "PUT /api/storage/observations/:labId/:deviceId",
+  "PUT /api/storage/observations/:labId/:deviceId/mapping",
+  "POST /api/storage/observations/:labId/:deviceId/refresh",
   "POST /api/floorplans/:roomId/markers",
   "PATCH /api/floorplans/:roomId/markers/:id",
   "DELETE /api/floorplans/:roomId/markers/:id",
@@ -222,6 +262,8 @@ define({ kind: "lab-write" }, [
   "DELETE /api/documentation/:pageId/device-links/:deviceId",
   "DELETE /api/integrations/connections/:id",
   "DELETE /api/ip-assignments/:id",
+  "DELETE /api/ipam/ipv6/addresses/:id",
+  "DELETE /api/ipam/ipv6/prefixes/:id",
   "DELETE /api/ip-zones/:id",
   "DELETE /api/port-aggregates/:id",
   "DELETE /api/port-links/:id",
@@ -275,6 +317,7 @@ define({ kind: "lab-write" }, [
   "PATCH /api/wifi/ssids/:id",
   "POST /api/device-images",
   "POST /api/device-monitors",
+  "POST /api/device-monitors/history/maintenance",
   "POST /api/device-monitors/:id/run",
   "POST /api/device-monitors/run/:deviceId",
   "POST /api/device-monitors/snmp/discover-interfaces",
@@ -294,8 +337,11 @@ define({ kind: "lab-write" }, [
   "POST /api/discovery/schedules",
   "POST /api/discovery/schedules/:id/run",
   "POST /api/documentation",
+  "POST /api/documentation/git/preview",
+  "POST /api/documentation/git/apply",
   "POST /api/documentation/:pageId/attachments",
   "POST /api/documentation/:pageId/device-links",
+  "POST /api/imports/docker/dockhand",
   "POST /api/imports/docker/import",
   "POST /api/imports/docker/preview",
   "POST /api/imports/docker/sync",
@@ -304,6 +350,10 @@ define({ kind: "lab-write" }, [
   "POST /api/integrations/connections/:id/test",
   "POST /api/integrations/discover-scopes",
   "POST /api/ip-assignments",
+  "POST /api/ipam/ipv6/addresses",
+  "POST /api/ipam/ipv6/prefixes",
+  "POST /api/ipam/reconciliation/import",
+  "POST /api/ipam/reconciliation/expected",
   "POST /api/ip-zones",
   "POST /api/networks",
   "POST /api/port-aggregates",

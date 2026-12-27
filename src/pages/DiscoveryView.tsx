@@ -156,6 +156,8 @@ export default function DiscoveryView() {
   const canEdit = canEditInventory(currentUser);
   const canManageDiscovery = currentUser?.role === "admin";
   const [scanCidr, setScanCidr] = useState("");
+  const [scanInterface, setScanInterface] = useState("");
+  const [scheduleInterface, setScheduleInterface] = useState("");
   const [scanTarget, setScanTarget] = useState<DiscoveryScanTarget>(
     subnets[0]?.id ?? "manual",
   );
@@ -423,7 +425,7 @@ export default function DiscoveryView() {
     try {
       const results: DiscoveryScanResult[] = [];
       for (const cidr of scanCidrs) {
-        results.push(await scanDiscoveredSubnet(cidr, setActiveScanJob));
+        results.push(await scanDiscoveredSubnet(cidr, setActiveScanJob, scanInterface.trim() || undefined));
       }
       setLastScanResult(mergeScanResults(results));
       setFilter("all");
@@ -457,6 +459,7 @@ export default function DiscoveryView() {
       for (const cidr of cidrs) {
         await createDiscoveryScanSchedule({
           name: scheduleName.trim() || null,
+          neighborInterface: scheduleInterface.trim() || undefined,
           cidr,
           intervalMs: Math.max(1, intervalMinutes) * 60_000,
           enabled: true,
@@ -748,6 +751,12 @@ export default function DiscoveryView() {
                 ))}
                 <option value="manual">{t("Manual CIDR")}</option>
               </select>
+              {canManageDiscovery && (
+                <Input className="w-44" value={scanInterface} maxLength={15}
+                  aria-label={t("Passive ARP interface")} placeholder={t("Passive ARP interface")}
+                  title={t("Linux ARP cache only. Leave blank for ICMP.")}
+                  onChange={event => setScanInterface(event.target.value)} disabled={scanning} />
+              )}
               {scanTarget === "manual" && (
                 <Input
                   value={scanCidr}
@@ -763,7 +772,7 @@ export default function DiscoveryView() {
                 onClick={() => void handleScan()}
                 disabled={
                   !canManageDiscovery ||
-                  scanning ||
+                  scanning || (Boolean(scanInterface.trim()) && scanTarget === "all") ||
                   (scanTarget === "manual" && !scanCidr.trim()) ||
                   (scanTarget === "all" && subnets.length === 0)
                 }
@@ -887,7 +896,7 @@ export default function DiscoveryView() {
                   onClick={() => void handleAddSchedule()}
                   disabled={
                     !canManageDiscovery ||
-                    savingSchedule ||
+                    savingSchedule || (Boolean(scheduleInterface.trim()) && scheduleTarget === "all") ||
                     (scheduleTarget === "manual" && !scheduleCidr.trim()) ||
                     (scheduleTarget === "all" && subnets.length === 0)
                   }
@@ -896,6 +905,14 @@ export default function DiscoveryView() {
                   {savingSchedule ? t("Saving...") : t("Add schedule")}
                 </Button>
               </div>
+              {canManageDiscovery && (
+                <label className="flex flex-wrap items-center gap-2 text-xs">
+                  {t("Passive ARP interface")}
+                  <Input className="w-36" value={scheduleInterface} maxLength={15} placeholder={t("Interface")}
+                    onChange={event => setScheduleInterface(event.target.value)} disabled={savingSchedule} />
+                  <span className="text-[var(--color-fg-subtle)]">{t("Linux ARP cache only. Leave blank for ICMP.")}</span>
+                </label>
+              )}
               {scheduleTarget === "manual" && (
                 <Input
                   value={scheduleName}
@@ -930,6 +947,7 @@ export default function DiscoveryView() {
                         <tr key={schedule.id}>
                           <Td>
                             <Mono>{schedule.cidr}</Mono>
+                            {schedule.neighborInterface && <Badge tone="neutral">{t("Passive ARP interface")} · {schedule.neighborInterface}</Badge>}
                           </Td>
                           <Td>{schedule.name || "-"}</Td>
                           <Td>

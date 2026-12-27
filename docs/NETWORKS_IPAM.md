@@ -24,7 +24,14 @@ forcing a VLAN record.
 Name separate Layer 2 access networks under **Networks → Network segments**.
 Select the segment when adding a tagged network or editing a VLAN. Each segment
 can use the same VLAN numbers independently. Use the segment filter to browse
-the associated VLANs and subnets.
+the associated VLANs and subnets. Select more segments to include them, then
+remove individual choices or select **All segments**. Each column in **All VLANs**
+also has a filter. Choose **Add network → VLAN only** to record a VLAN before
+assigning a subnet.
+
+In **Devices**, combine hosts, statuses and device types. Choices within a filter
+are alternatives. A device must match each active filter. **Ports** lists assigned
+addresses and the selected port's properties link each address to its subnet.
 
 Existing VLANs and VLANs created by unscoped imports or range allocation use the
 default segment. VLAN ranges plan capacity for the default segment. SNMP and
@@ -33,6 +40,103 @@ alone. Move a segment's VLANs before deleting the segment.
 
 IPv4 CIDRs must still be unique and non-overlapping within each lab. Moving a
 VLAN preserves its existing subnet and interface links.
+
+## IPv6 and reconciliation
+
+Open **Networks → IPv6 · DHCP · DNS review**. Use **New subnet** to name a
+prefix and optionally link a VLAN in the same lab. **Assign IP** accepts
+multiple unicast addresses per device. The device's **Network** tab lists
+them alongside IPv4 addresses. Addresses are displayed in compressed form
+with their scope. An optional hostname overrides the device name for DNS
+matching. Remove addresses before deleting their prefix.
+
+Prefixes cannot overlap within a lab. Address uniqueness is also lab-wide,
+including link-local addresses. Use separate labs for reused link-local
+addresses. Zone suffixes such as `%eth0` are unsupported. Existing IPv4
+reports, management addresses, allocation pools and discovery targets
+stay IPv4-only.
+
+### Import DHCP and DNS observations
+
+As a lab editor, export a snapshot from a DHCP controller or DNS zone and
+paste the JSON under **Import**. Pick a stable, distinct `source` for each
+feed. Rackpad prefixes pasted sources with `manual:` and stores no source
+credentials. It never writes back to DHCP or DNS. Use the subnet list
+beside the editor to replace `subnet_id` with a Rackpad IPv4 subnet or
+IPv6 prefix ID. Replace the example timestamp with the actual collection
+time including the UTC offset.
+
+```json
+{
+  "source": "office-zone",
+  "observedAt": "2026-01-14T12:00:00Z",
+  "records": [
+    { "kind": "dhcp.lease", "subjectId": "subnet_id",
+      "value": { "ipAddress": "192.0.2.10", "macAddress": "02:00:00:00:00:10",
+        "hostname": "host.example", "state": "bound", "expiresAt": "2026-01-14T14:00:00Z" } },
+    { "kind": "dhcp.reservation", "subjectId": "subnet_id",
+      "value": { "ipAddress": "192.0.2.10", "macAddress": "02:00:00:00:00:10" } },
+    { "kind": "dns.record", "value": { "type": "A", "name": "host.example", "value": "192.0.2.10" } },
+    { "kind": "dns.record", "value": { "type": "AAAA", "name": "host.example", "value": "2001:db8::10" } },
+    { "kind": "dns.record", "value": { "type": "CNAME", "name": "app.example", "value": "host.example" } },
+    { "kind": "dns.record", "value": { "type": "PTR", "name": "10.2.0.192.in-addr.arpa", "value": "host.example" } }
+  ]
+}
+```
+
+Both DHCP kinds require an IP and a unicast MAC. Include optional
+`vlanNumber` (1–4094) and `ssid` when the source supplies them. Review
+lists current leases without reservations and reservations without active
+leases by subnet, address and MAC. A missing counterpart indicates a gap
+in the imported data and may be expected. [Service token](MACHINE_API.md)
+observations appear with the prefix `machine:` and are always partial.
+
+Lease state defaults to
+`active`. Supported states also include `bound`, `offered`, `expired`,
+`released`, `declined` and `reserved`. Use a reverse DNS owner in
+`in-addr.arpa` or `ip6.arpa` for PTR records. Alias chains must resolve
+within the same feed. A cycle or a chain beyond 15 hops is flagged as a
+conflict. For a target with more than four addresses, the alias has one
+summary row and the A or AAAA records show individual addresses.
+
+Imports are additive by default. For a **complete** DNS zone, add
+`"completeDns": true` to retire absent DNS entries for that source. For a
+**complete** lease collection add `"authoritativeSubnetIds": ["subnet_id"]`.
+Missing leases in those subnets are retired even if `records` is empty.
+Reservations are independent. Complete IPv4 lease snapshots contribute
+to presence history, with technical addresses and discovery exclusions
+filtered out. Presence events use the inventory subnet's VLAN and the
+device's documented WiFi association. Reported VLANs and SSIDs stay in
+the reconciliation table. Two consecutive misses are needed for a disappearance.
+Never mark individual pages of a larger export as complete.
+
+Each import allows up to 2,000 records, 100 complete subnets and 2 MiB.
+The observation time must be within the lab retention window and at most
+five minutes ahead. An invalid row or older conflicting import rejects the
+whole batch. Replaying a snapshot at the same timestamp does not create
+another revision or count another miss. A later identical reading advances
+last seen. Changed leases and reservations keep their previous values
+under **History**. The lab history policy defaults to 30 days. Each lab
+retains up to 20,000 observations and 2,000 complete snapshot markers.
+Old revisions are removed first. An import exceeding active capacity fails.
+
+### Review discrepancies
+
+Filter **Reconciliation** by status or search for an address, hostname,
+MAC or source. Rackpad compares the address, planned hostname and MAC when
+available. A short hostname can match the first label of a DNS name. A
+planned hostname without DNS or a planned DHCP reservation without an
+observed reservation is missing. Addresses without a plan are unplanned.
+Expired, released or declined leases and observations older than 24 hours
+are stale. Each observation shows its source, first and last seen times.
+
+Use **Mark expected** with a reason to acknowledge a discrepancy. It remains
+visible under **Expected** and **All**. Use **Remove exception** to undo it.
+The exception is tied to the specific plan, observation and discrepancy.
+A changed record requires another review. **Expected → History** lists
+older exceptions for removal. Each lab can save up to 5,000 exceptions.
+No action here alters inventory,
+upstream configuration or an IPv4 assignment.
 
 ## Subnet integrity
 

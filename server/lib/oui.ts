@@ -41,10 +41,10 @@ function envFlag(name: string, fallback = true) {
   return ['1', 'true', 'yes', 'on'].includes(raw)
 }
 
-export async function lookupOuiVendor(macAddress: string | null | undefined) {
+export async function lookupOuiVendor(macAddress: string | null | undefined, localOnly = false) {
   const mac = normalizeMac(macAddress)
   if (!mac) return null
-  const entries = (await loadOuiCache()).entries
+  const entries = localOnly ? memoryCache?.entries ?? FALLBACK_OUI_VENDOR_MAP : (await loadOuiCache()).entries
   for (const length of [9, 7, 6]) {
     const vendor = entries[mac.slice(0, length)]
     if (vendor) return vendor

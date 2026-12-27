@@ -1,6 +1,10 @@
+import { auditMachineRequest, authenticateMachine, machineFailure } from "./lib/machine-access.js";
+import { machineRoutes, machineAdminRoutes } from "./routes/machine.js";
 import { externalHealthRoutes } from "./routes/external-health.js";
 import { proxmoxObservationRoutes } from "./routes/proxmox-observations.js";
 import { floorplanRoutes } from "./routes/floorplans.js";
+import { logicalCanvasRoutes } from "./routes/logical-canvas.js";
+import { topologyRoutes } from "./routes/topology.js";
 import Fastify from "fastify";
 import { publicReferenceRoutes } from "./routes/public-references.js";
 import cors from "@fastify/cors";
@@ -25,6 +29,7 @@ import { cablesRoutes } from "./routes/cables.js";
 import { vlansRoutes } from "./routes/vlans.js";
 import { networkSegmentsRoutes } from "./routes/network-segments.js";
 import { ipamRoutes } from "./routes/ipam.js";
+import { ipamReviewRoutes } from "./routes/ipam-review.js";
 import { auditRoutes } from "./routes/audit.js";
 import { monitoringRoutes } from "./routes/monitoring.js";
 import { snmpCredentialsRoutes } from "./routes/snmp-credentials.js";
@@ -40,6 +45,7 @@ import { deviceServicesRoutes } from "./routes/device-services.js";
 import { referenceImagesRoutes } from "./routes/reference-images.js";
 import { importsRoutes } from "./routes/imports.js";
 import { integrationsRoutes } from "./routes/integrations.js";
+import { storageObservationRoutes } from "./routes/storage-observations.js";
 import { storageRoutes } from "./routes/storage.js";
 import {
   hardwareTemplatesRoutes,
@@ -218,6 +224,7 @@ export async function createApp() {
   app.decorateRequest("sessionId", null);
   app.decorateRequest("labAccess", null);
   app.decorateRequest("mcpAuth", null);
+  app.decorateRequest("machineAuth", null);
   configureRouteAuthorization(app);
 
   if (!envFlag("RACKPAD_RATE_LIMIT_DISABLED")) {
@@ -273,7 +280,17 @@ export async function createApp() {
     return payload;
   });
 
+  app.addHook("onResponse", async (req, reply) => {
+    if (req.routeOptions.config?.authorization?.kind === "machine-token")
+      auditMachineRequest(req, reply.statusCode);
+  });
+
   app.setErrorHandler((error, _req, reply) => {
+    if (_req.routeOptions.config?.authorization?.kind === "machine-token") {
+      const status = error instanceof Error && "statusCode" in error && typeof error.statusCode === "number"
+        ? error.statusCode : error instanceof Error && /UNIQUE constraint failed/.test(error.message) ? 409 : 500;
+      return reply.status(status).send(machineFailure(status));
+    }
     if (error instanceof ValidationError) {
       reply.status(error.statusCode).send({
         error: error.message,
@@ -392,6 +409,11 @@ export async function createApp() {
       ? ({ kind: "authenticated" } as const)
       : requestRouteAuthorization(req);
     if (authorization.kind === "public") return;
+    if (authorization.kind === "machine-token") {
+      const status = needsBootstrap() ? 503 : authenticateMachine(req, authorization.capability);
+      if (status) return reply.status(status).send(machineFailure(status));
+      return;
+    }
     if (authorization.kind === "mcp-token" && !envFlag("MCP_ENABLED")) {
       return reply.status(404).send({ error: "Not found." });
     }
@@ -433,6 +455,8 @@ export async function createApp() {
     }
   });
 
+  await app.register(machineRoutes, { prefix: "/api/v1" });
+  await app.register(machineAdminRoutes, { prefix: "/api/admin/machine" });
   await app.register(authRoutes, { prefix: "/api/auth" });
   await app.register(usersRoutes, { prefix: "/api/users" });
   await app.register(labsRoutes, { prefix: "/api/labs" });
@@ -446,11 +470,14 @@ export async function createApp() {
   await app.register(externalHealthRoutes, { prefix: "/api/integrations/connections" });
   await app.register(proxmoxObservationRoutes, { prefix: "/api/integrations/connections" });
   await app.register(floorplanRoutes, { prefix: "/api/floorplans" });
+  await app.register(logicalCanvasRoutes, { prefix: "/api/logical-canvas" });
+  await app.register(topologyRoutes, { prefix: "/api/topology" });
   await app.register(publicReferenceRoutes, { prefix: "/api/references" });
   await app.register(cablesRoutes, { prefix: "/api/port-links" });
   await app.register(vlansRoutes, { prefix: "/api/vlans" });
   await app.register(networkSegmentsRoutes, { prefix: "/api/network-segments" });
   await app.register(ipamRoutes, { prefix: "/api" });
+  await app.register(ipamReviewRoutes, { prefix: "/api/ipam" });
   await app.register(auditRoutes, { prefix: "/api/audit-log" });
   await app.register(monitoringRoutes, { prefix: "/api/device-monitors" });
   await app.register(snmpCredentialsRoutes, { prefix: "/api/snmp-credentials" });
@@ -468,6 +495,7 @@ export async function createApp() {
   await app.register(adminRoutes, { prefix: "/api/admin" });
   await app.register(importsRoutes, { prefix: "/api/imports" });
   await app.register(integrationsRoutes, { prefix: "/api/integrations" });
+  await app.register(storageObservationRoutes, { prefix: "/api/storage/observations" });
   await app.register(storageRoutes, { prefix: "/api/storage" });
   await app.register(hardwareTemplatesRoutes, {
     prefix: "/api/hardware-templates",

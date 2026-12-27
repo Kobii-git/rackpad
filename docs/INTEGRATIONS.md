@@ -1,10 +1,11 @@
 # Controller integrations
 
 Rackpad can connect directly to Proxmox VE, UniFi Network, TP-Link Omada,
-OPNsense, and Dockhand and pull live inventory over their HTTP APIs: devices,
+Grandstream GWN, OPNsense, and Dockhand and pull live inventory over their HTTP APIs: devices,
 VLANs, networks/subnets, DHCP ranges, and containers. Manual pulls stay
-review-first: they produce a preview diff against the active lab and nothing is
-written until an administrator applies it. Opt-in schedules write automatically
+review-first. They produce a diff against the active lab. Imported inventory
+changes only when an administrator applies it. Read-only observations such
+as GWN wireless clients can refresh during preview. Opt-in schedules write automatically
 without a per-run review.
 
 ![Rackpad Integrations workspace with provider tiles, a disabled credential-free UniFi example, sync scope, and an expanded UTC schedule](./screenshots/integrations.png)
@@ -13,7 +14,7 @@ The panel lives on the **Integrations** tab of the Imports page (the
 existing collector and Docker imports keep their own **Imports** tab).
 Adding a connection is a three-step flow: enter the URL and credentials,
 click **Test & discover** to prove them and list what the controller offers,
-then tick the sites (UniFi/Omada), cluster nodes (Proxmox), or environments
+then tick the sites (UniFi/Omada/GWN), cluster nodes (Proxmox), or environments
 (Dockhand) to pull from — leaving everything unticked uses the provider's
 default. Each provider shows its own pull checkboxes (for example Proxmox
 "SDN VLANs" versus Omada "LAN VLANs") with hover text explaining exactly
@@ -90,10 +91,10 @@ the new record to an existing device. Unbinding preserves the local device.
   reported MTU and multiple eligible IPv4 addresses per interface. Review
   address conflicts in the import result and filter guests by host in Devices.
   Guests missing from a later pull remain in inventory.
-  Matching existing devices remain unchanged under the merge-only contract,
-  including manual connector choices, port IDs and cables. Previously imported
-  hosts are not automatically enriched; review and add their missing fields
-  explicitly in inventory. API permission failures remain visible in the preview.
+  Reviewed pulls preserve existing devices, connector choices, port IDs and
+  cables. Scheduled runs can update four fields when an administrator enables
+  [automatic confirmation](#proxmox-sync-review). API permission failures
+  remain visible in the preview.
   The offline `collect-proxmox.sh` upload on the Imports tab remains for
   hosts Rackpad cannot reach.
 
@@ -115,6 +116,44 @@ ranges to preview-only scopes, and list switches, APs, and gateways with
 model, MAC, IP, state, and firmware. WAN and VPN networks are excluded from
 IPAM. **Test & discover** lists the console's sites; tick one or more to
 pull from (default: the first site).
+
+### Grandstream GWN
+
+Use [API Developer Mode](https://documentation.grandstream.com/knowledge-base/gwn-management-platforms-user-guide/)
+on a controller account with access to the intended networks. Enter its
+regional HTTPS origin, app ID as client ID and secret key as client secret.
+Use an account with the least available permissions. The provider requires
+certificate verification and rejects redirects. The vendor's OAuth GET
+includes the client secret in the query string. Avoid URL logging on any
+proxy under your control.
+
+1. Test and discover networks. Choose up to 25 networks. Leaving the list
+   empty uses the first network returned. The connection test identifies
+   the controller host, the first selected network and AP firmware when available.
+   If a network disappears, use **Test & discover** to select a replacement.
+   Saved schedules and previews stop until every saved selection is available.
+2. Preview VLAN IDs reported for SSIDs and clients, AP inventory and SSIDs.
+   Review and apply inventory changes or configure an opt-in merge schedule.
+   GWN reports numbers only, so existing VLAN names are preserved in both
+   sync modes.
+3. With SSIDs enabled, open **WiFi** to see the latest successful observation
+   of clients, their APs, IPs, SSIDs and channels. A successful empty list
+   clears old associations. A failed refresh retains the previous timestamp
+   and snapshot until the lab's history window expires. Observations stay
+   with the connection's lab. Include that lab among schedule targets to
+   refresh them automatically. Manual WiFi associations stay independent.
+
+The [GWN API](https://doc.grandstream.dev/GWN-API/EN/) calls are limited to
+OAuth and the v1.0.0 network, AP, SSID and client list operations. A run
+allows 30 seconds, 100 requests and 16 MiB in total, with at most 2 MiB per
+response and 50 pages per list. Select networks with at most 5,000 clients,
+500 APs and 200 SSIDs in total. Larger inventories fail before applying
+changes and keep the previous snapshot. The list operations do not supply
+authoritative gateway interfaces,
+lease expiry or static reservations. Use the separate DHCP observation
+[API](MACHINE_API.md) or [JSON import](NETWORKS_IPAM.md#import-dhcp-and-dns-observations)
+for those lease and reservation records.
+A wireless association alone never claims an IP address or creates a lease.
 
 ### TP-Link Omada
 
@@ -215,8 +254,8 @@ runs write without a per-run review.
   ticks once a minute and catches up runs missed by short stalls.
 - **Mode** — the same two non-destructive modes are available in the preview
   dialog and schedules:
-  - **Merge** adds missing records only.
-  - **Skip** adds and updates records but skips deletions.
+  - **Merge** adds missing network records only.
+  - **Skip** adds and updates network records but skips deletions.
   Mirror is intentionally unavailable until Rackpad can track record provenance
   per connection without risking manual or other-controller inventory.
 - **Target labs:** a checkbox multi-select. One schedule can populate
@@ -262,6 +301,31 @@ the listed fields and writes an Audit entry. **Dismiss** keeps the Rackpad value
 and suppresses that same proposal on later runs. Refresh after an external cron
 run to load the latest reviews.
 
+**Manual** is the default. To let future runs apply verified changes, an
+administrator can check **Automatically apply verified changes during future
+syncs in this lab** and select **Save changes**. The choice applies to all
+scheduled and **Run now** jobs on this connection, in either network sync
+mode, for the connection's own lab. Other target labs retain manual review.
+Only administrators can edit the connection while this option is enabled.
+Clear the checkbox and save to restore manual confirmation. Saving the
+setting leaves existing proposals, dismissals and missing flags intact.
+
+A first complete collection binds the device identity. A later complete
+collection can confirm changes to hostname, CPU cores, memory and storage
+for that same identity. Rackpad leaves new, returning, disputed or ambiguous
+matches for review. It also skips automatic confirmation when a reviewed
+field changed during collection, another Proxmox connection has a binding
+for the device, or a saved VM observation conflicts with the match.
+A dismissed proposal stays dismissed while the values match. An incomplete
+collection cannot clear a previous dismissal or a missing flag. A returning
+device needs a complete observation before later runs may apply edits automatically.
+Neither mode removes missing devices or changes notes, ports or cables.
+
+Filter **Audit** by `integration.proxmox.sync.policy` for setting changes
+or `integration.proxmox.sync.auto-apply` for each device's previous and new
+values. The run summary counts automatic updates. A write or audit failure
+rolls the entire inventory run back and records the retry delay.
+
 A complete sync establishes the identities of devices tracked by that
 connection. A later successful, complete sync can flag a tracked device
 **Missing**. Absence detection requires Proxmox VE 9.3 or later, a stable source
@@ -274,7 +338,7 @@ manually in **Devices**.
 
 ## Device and WiFi import
 
-Controllers that manage physical gear (UniFi, Omada, OPNsense) can import
+Controllers that manage physical gear (UniFi, Omada, GWN, OPNsense) can import
 those devices as real Rackpad device records — visible in **Devices** — not
 just as read-only previews:
 
@@ -357,7 +421,9 @@ just as read-only previews:
 
 ## Backup and recovery
 
-Portable JSON backups include integration connections and schedules. Stored
+Portable JSON backups include integration connections and schedules. For GWN,
+both JSON and downloadable native snapshots omit the secret and transient
+wireless observations. Enter the secret again after restore. Other stored
 controller credentials remain encrypted ciphertext in the backup, so protect the
 file as sensitive data and retain the matching `RACKPAD_SECRET_KEY`. Restore
 loads labs before connections and connections before schedules. Before upgrading

@@ -1,3 +1,8 @@
+import { discoveryTargets, technicalAddressForIp, collectTechnicalAddresses, type TechnicalAddressContext } from "../lib/discovery-eligibility.js";
+export { discoveryTargets } from "../lib/discovery-eligibility.js";
+import { checkNeighborTarget, readNeighbors, recordPresence } from "../lib/neighbor-presence.js";
+import { requireAdmin } from "../lib/auth.js";
+import { writeAuditLogEntry } from "../lib/audit-log.js";
 import { withAuditedDeletion } from '../lib/audited-deletion.js';
 import { execFile } from "node:child_process";
 import { reverse } from "node:dns/promises";
@@ -63,22 +68,13 @@ type DiscoveryScanDiagnostic = {
   detail?: string;
 };
 
-type TechnicalAddress = {
-  role: string;
-  reason: string;
-};
-
-type TechnicalAddressContext = {
-  byIp: Map<string, TechnicalAddress>;
-  ranges: Array<TechnicalAddress & { start: number; end: number }>;
-};
-
 type MacScanContext = {
   macByIp: Map<string, string>;
   diagnostics: DiscoveryScanDiagnostic[];
 };
 
 export type DiscoveryScanSchedule = {
+  neighborInterface: string | null;
   id: string;
   labId: string;
   name: string | null;
@@ -106,11 +102,13 @@ export type DiscoveryScanResult = {
 type DiscoveryScanRunner = (
   labId: string,
   cidr: string,
+  neighborInterface?: string | null,
 ) => Promise<DiscoveryScanResult>;
 
 type DiscoveryScanJobStatus = "queued" | "running" | "completed" | "failed";
 
 export type DiscoveryScanJob = {
+  neighborInterface: string | null;
   id: string;
   labId: string;
   cidr: string;
@@ -166,6 +164,7 @@ function parseDiscoveryScanSchedule(
     labId: String(row.labId),
     name: row.name ? String(row.name) : null,
     cidr: String(row.cidr),
+    neighborInterface: row.neighborInterface ? String(row.neighborInterface) : null,
     intervalMs: Number(row.intervalMs),
     enabled: Number(row.enabled ?? 0) === 1,
     lastRunAt: row.lastRunAt ? String(row.lastRunAt) : null,
@@ -215,14 +214,6 @@ function resetStaleImportedDiscoveryRows(labId?: string) {
       OR (status = 'imported' AND importedDeviceId IS NULL)
   `,
   ).run();
-}
-
-function ipToInt(ipAddress: string) {
-  return (
-    ipAddress
-      .split(".")
-      .reduce((acc, octet) => (acc << 8) + Number.parseInt(octet, 10), 0) >>> 0
-  );
 }
 
 function intToIp(value: number) {
@@ -304,196 +295,6 @@ export function expandDiscoveryScanChunks(cidr: string) {
       ),
     };
   });
-}
-
-// Resolve reservations at execution time for manual and scheduled jobs.
-// Range-wide tools cannot guarantee exclusion, even at a chunk boundary.
-export function discoveryTargets(labId: string, cidr: string, hosts: string[]) {
-  const exclusions = db.prepare(`
-    SELECT a.ipAddress FROM ipAssignments a JOIN subnets s ON s.id = a.subnetId
-    WHERE s.labId = ? AND a.skipDiscovery = 1
-  `).all(labId) as Array<{ ipAddress: string }>;
-  const { network, broadcast } = cidrBounds(cidr);
-  const skipped = new Set(exclusions.map(row => ipToInt(row.ipAddress))
-    .filter(address => address >= network && address <= broadcast));
-  return {
-    allowed: hosts.filter(host => !skipped.has(ipToInt(host))),
-    allowRange: skipped.size === 0,
-  };
-}
-
-function parseStringArray(value: unknown) {
-  if (!value) return [];
-  if (Array.isArray(value)) {
-    return value.filter((entry): entry is string => typeof entry === "string");
-  }
-  if (typeof value !== "string") return [];
-  try {
-    const parsed = JSON.parse(value) as unknown;
-    return Array.isArray(parsed)
-      ? parsed.filter((entry): entry is string => typeof entry === "string")
-      : [];
-  } catch {
-    return value
-      .split(",")
-      .map((entry) => entry.trim())
-      .filter(Boolean);
-  }
-}
-
-function setTechnicalAddress(
-  byIp: Map<string, TechnicalAddress>,
-  ipAddress: string | null | undefined,
-  address: TechnicalAddress,
-) {
-  const normalizedIp = ipAddress?.trim();
-  if (!normalizedIp || byIp.has(normalizedIp)) return;
-  byIp.set(normalizedIp, address);
-}
-
-function collectTechnicalAddresses(labId: string): TechnicalAddressContext {
-  const byIp = new Map<string, TechnicalAddress>();
-  const ranges: TechnicalAddressContext["ranges"] = [];
-
-  const subnets = db
-    .prepare(
-      `
-      SELECT name, gateway, dnsServers
-      FROM subnets
-      WHERE labId = ?
-    `,
-    )
-    .all(labId) as Array<{
-    name: string;
-    gateway: string | null;
-    dnsServers: string | null;
-  }>;
-
-  for (const subnet of subnets) {
-    setTechnicalAddress(byIp, subnet.gateway, {
-      role: "gateway",
-      reason: `${subnet.name} gateway`,
-    });
-    for (const dnsServer of parseStringArray(subnet.dnsServers)) {
-      setTechnicalAddress(byIp, dnsServer, {
-        role: "dns",
-        reason: `${subnet.name} DNS server`,
-      });
-    }
-  }
-
-  const scopes = db
-    .prepare(
-      `
-      SELECT
-        dhcpScopes.name,
-        dhcpScopes.gateway,
-        dhcpScopes.dnsServers,
-        subnets.name AS subnetName
-      FROM dhcpScopes
-      JOIN subnets ON subnets.id = dhcpScopes.subnetId
-      WHERE subnets.labId = ?
-    `,
-    )
-    .all(labId) as Array<{
-    name: string;
-    gateway: string | null;
-    dnsServers: string | null;
-    subnetName: string;
-  }>;
-
-  for (const scope of scopes) {
-    setTechnicalAddress(byIp, scope.gateway, {
-      role: "gateway",
-      reason: `${scope.subnetName} DHCP gateway`,
-    });
-    for (const dnsServer of parseStringArray(scope.dnsServers)) {
-      setTechnicalAddress(byIp, dnsServer, {
-        role: "dns",
-        reason: `${scope.subnetName} DNS server`,
-      });
-    }
-  }
-
-  const assignments = db
-    .prepare(
-      `
-      SELECT
-        ipAssignments.ipAddress,
-        ipAssignments.assignmentType,
-        ipAssignments.hostname,
-        ipAssignments.description,
-        subnets.name AS subnetName
-      FROM ipAssignments
-      JOIN subnets ON subnets.id = ipAssignments.subnetId
-      WHERE subnets.labId = ?
-        AND ipAssignments.assignmentType IN ('reserved', 'infrastructure')
-    `,
-    )
-    .all(labId) as Array<{
-    ipAddress: string;
-    assignmentType: string;
-    hostname: string | null;
-    description: string | null;
-    subnetName: string;
-  }>;
-
-  for (const assignment of assignments) {
-    setTechnicalAddress(byIp, assignment.ipAddress, {
-      role: assignment.assignmentType,
-      reason:
-        assignment.description ??
-        assignment.hostname ??
-        `${assignment.subnetName} ${assignment.assignmentType} IP`,
-    });
-  }
-
-  const zones = db
-    .prepare(
-      `
-      SELECT
-        ipZones.kind,
-        ipZones.startIp,
-        ipZones.endIp,
-        ipZones.description,
-        subnets.name AS subnetName
-      FROM ipZones
-      JOIN subnets ON subnets.id = ipZones.subnetId
-      WHERE subnets.labId = ?
-        AND ipZones.kind IN ('reserved', 'infrastructure')
-    `,
-    )
-    .all(labId) as Array<{
-    kind: string;
-    startIp: string;
-    endIp: string;
-    description: string | null;
-    subnetName: string;
-  }>;
-
-  for (const zone of zones) {
-    ranges.push({
-      start: ipToInt(zone.startIp),
-      end: ipToInt(zone.endIp),
-      role: zone.kind,
-      reason: zone.description ?? `${zone.subnetName} ${zone.kind} range`,
-    });
-  }
-
-  return { byIp, ranges };
-}
-
-function technicalAddressForIp(
-  ipAddress: string,
-  context: TechnicalAddressContext,
-) {
-  const normalizedIp = ipAddress.trim();
-  const direct = context.byIp.get(normalizedIp);
-  if (direct) return direct;
-  const value = ipToInt(normalizedIp);
-  return context.ranges.find(
-    (range) => value >= range.start && value <= range.end,
-  );
 }
 
 function inferDeviceType(hostname: string | null) {
@@ -845,13 +646,20 @@ async function scanHost(
   ipAddress: string,
   macByIp: Map<string, string>,
   labId: string,
+  neighborInterface: string | null,
+  unavailable: Set<string>,
 ) {
-  const result = await runIcmpProbe(ipAddress);
-  if (result.result !== "online") return null;
-
   const cachedMacAddress = macByIp.get(ipAddress);
+  if (neighborInterface) {
+    if (!cachedMacAddress) return null;
+  } else {
+    const result = await runIcmpProbe(ipAddress);
+    if (result.result === "unknown") unavailable.add(ipAddress);
+    if (result.result !== "online") return null;
+  }
+
   const [hostname, discoveredMacAddress] = await Promise.all([
-    resolveHostname(ipAddress),
+    neighborInterface ? null : resolveHostname(ipAddress),
     cachedMacAddress
       ? Promise.resolve(cachedMacAddress)
       : lookupMacAddress(ipAddress),
@@ -859,7 +667,7 @@ async function scanHost(
   const macAddress = cachedMacAddress ?? discoveredMacAddress;
   const deviceType = inferDeviceType(hostname);
   const displayName = hostname ? hostname.split(".")[0] : null;
-  const vendor = await lookupOuiVendor(macAddress);
+  const vendor = await lookupOuiVendor(macAddress, Boolean(neighborInterface));
 
   return {
     ipAddress,
@@ -883,7 +691,7 @@ async function scanHost(
     }),
     macAddress,
     vendor,
-    source: "icmp-scan",
+    source: neighborInterface ? "arp:" + neighborInterface : "icmp-scan",
     lastSeen: new Date().toISOString(),
   };
 }
@@ -892,6 +700,8 @@ async function scanHosts(
   hosts: string[],
   macByIp: Map<string, string>,
   labId: string,
+  neighborInterface: string | null,
+  unavailable: Set<string>,
   concurrency = 24,
 ) {
   const results: Array<Awaited<ReturnType<typeof scanHost>>> = [];
@@ -901,7 +711,7 @@ async function scanHosts(
     while (index < hosts.length) {
       const current = hosts[index];
       index += 1;
-      const result = await scanHost(current, macByIp, labId);
+      const result = await scanHost(current, macByIp, labId, neighborInterface, unavailable);
       if (result) results.push(result);
     }
   }
@@ -924,11 +734,12 @@ type DiscoveryScanChunkResult = Pick<
   | "vendorCount"
   | "technicalCount"
   | "diagnostics"
->;
+> & { observations: DiscoveryHostRecord[]; allowed: string[] };
 
 export async function runDiscoveryScan(
   labId: string,
   cidr: string,
+  neighborInterface: string | null = null,
 ): Promise<DiscoveryScanResult> {
   const lab = db.prepare("SELECT id FROM labs WHERE id = ?").get(labId);
   if (!lab) {
@@ -940,6 +751,7 @@ export async function runDiscoveryScan(
   const scanChunks = expandDiscoveryScanChunks(cidr);
   const technicalAddresses = collectTechnicalAddresses(labId);
   const results: DiscoveryScanChunkResult[] = [];
+  const neighbors = neighborInterface ? await readNeighbors(labId, cidr, neighborInterface) : null;
 
   for (const scanChunk of scanChunks) {
     results.push(
@@ -947,21 +759,31 @@ export async function runDiscoveryScan(
         labId,
         cidr: scanChunk.cidr,
         hosts: scanChunk.hosts,
-        scannedAt,
+        neighbors, neighborInterface,
         technicalAddresses,
       }),
     );
   }
 
+  const source = neighborInterface ? "arp:" + neighborInterface : "icmp-scan";
+  const observations = results.flatMap(result => result.observations);
+  db.transaction(() => {
+    if (neighborInterface) checkNeighborTarget(labId, cidr, neighborInterface);
+    const allowed = new Set(results.flatMap(result => result.allowed).filter(ip => !technicalAddressForIp(ip, technicalAddresses)));
+    recordPresence(labId, cidr, source, scannedAt, observations.filter(host => !host.technicalRole), allowed);
+    persistDiscoveredHosts(labId, scannedAt, observations);
+    if (neighborInterface) writeAuditLogEntry({ user: "system", action: "discovery.neighbors",
+      entityType: "Lab", entityId: labId, labIds: [labId], summary: `Observed ${observations.length} local ARP entries.` });
+  })();
   const rows = db
     .prepare(
       `
     SELECT * FROM discoveredDevices
-    WHERE labId = ? AND lastScannedAt = ?
+    WHERE labId = ? AND lastScannedAt = ? AND source = ?
     ORDER BY ipAddress ASC
   `,
     )
-    .all(labId, scannedAt) as Record<string, unknown>[];
+    .all(labId, scannedAt, source) as Record<string, unknown>[];
 
   return {
     chunkCount: scanChunks.length,
@@ -988,23 +810,25 @@ async function runDiscoveryScanChunk({
   labId,
   cidr,
   hosts,
-  scannedAt,
+  neighbors, neighborInterface,
   technicalAddresses,
 }: {
   labId: string;
   cidr: string;
   hosts: string[];
-  scannedAt: string;
+  neighbors: Map<string, string> | null;
+  neighborInterface: string | null;
   technicalAddresses: TechnicalAddressContext;
 }): Promise<DiscoveryScanChunkResult> {
   const { allowed, allowRange } = discoveryTargets(labId, cidr, hosts);
-  const macScan: MacScanContext = allowRange
+  const macScan: MacScanContext = neighbors ? { macByIp: neighbors, diagnostics: [] } : allowRange
     ? await collectSubnetMacAddresses(cidr)
     : { macByIp: new Map(), diagnostics: [{
         code: "discovery-exclusion", severity: "info",
         message: `Skipped ${hosts.length - allowed.length} reserved addresses. Range-wide MAC collection disabled for this block.`,
       }] };
-  const reachableHosts = (await scanHosts(allowed, macScan.macByIp, labId)).map(
+  const unavailable = new Set<string>();
+  const reachableHosts = (await scanHosts(allowed, macScan.macByIp, labId, neighborInterface, unavailable)).map(
     (record) => {
       if (!record) return record;
       const technical = technicalAddressForIp(
@@ -1030,9 +854,9 @@ async function runDiscoveryScanChunk({
     diagnostics.push(macUnavailableDiagnostic(reachableHosts.length));
   }
 
-  persistDiscoveredHosts(labId, scannedAt, reachableHosts);
-
   return {
+    observations: reachableHosts.filter((record): record is NonNullable<typeof record> => Boolean(record)),
+    allowed: allowed.filter(ip => !unavailable.has(ip)),
     scannedHostCount: allowed.length,
     macAddressCount,
     vendorCount,
@@ -1256,6 +1080,7 @@ function serializeDiscoveryScanJob(
     id: job.id,
     labId: job.labId,
     cidr: job.cidr,
+    neighborInterface: job.neighborInterface,
     status: job.status,
     createdAt: job.createdAt,
     updatedAt: job.updatedAt,
@@ -1276,11 +1101,11 @@ function attachScheduleToDiscoveryScanJob(
   job.updatedAt = new Date().toISOString();
 }
 
-function findActiveDiscoveryScanJob(labId: string, cidr: string) {
+function findActiveDiscoveryScanJob(labId: string, cidr: string, neighborInterface: string | null) {
   for (const job of discoveryScanJobs.values()) {
     if (
       job.labId === labId &&
-      job.cidr === cidr &&
+      job.cidr === cidr && job.neighborInterface === neighborInterface &&
       isActiveDiscoveryScanJob(job)
     ) {
       return job;
@@ -1301,12 +1126,14 @@ function findActiveDiscoveryScanJobForSchedule(scheduleId: string) {
 function startDiscoveryScanJob(
   labId: string,
   cidr: string,
-  options: { scheduleId?: string } = {},
+  options: { scheduleId?: string; neighborInterface?: string | null } = {},
 ) {
   cleanupDiscoveryScanJobs();
   dispatchDiscoveryScanJobs();
   const canonicalCidr = ensureCidr(cidr);
-  const active = findActiveDiscoveryScanJob(labId, canonicalCidr);
+  const neighborInterface = options.neighborInterface ?? null;
+  if (neighborInterface && !options.scheduleId) checkNeighborTarget(labId, canonicalCidr, neighborInterface);
+  const active = findActiveDiscoveryScanJob(labId, canonicalCidr, neighborInterface);
   if (active) {
     if (options.scheduleId) {
       attachScheduleToDiscoveryScanJob(active, options.scheduleId);
@@ -1342,6 +1169,7 @@ function startDiscoveryScanJob(
     id: createId("dsj"),
     labId,
     cidr: canonicalCidr,
+    neighborInterface,
     status: "queued",
     createdAt: now,
     updatedAt: now,
@@ -1391,7 +1219,7 @@ async function executeDiscoveryScanJob(id: string) {
   job.updatedAt = startedAt;
 
   try {
-    const result = await discoveryScanRunner(job.labId, job.cidr);
+    const result = await discoveryScanRunner(job.labId, job.cidr, job.neighborInterface);
     job.status = "completed";
     job.result = result;
     job.error = null;
@@ -1459,7 +1287,7 @@ export async function runDiscoveryScanSchedule(
   }
 
   const started = startDiscoveryScanJob(schedule.labId, schedule.cidr, {
-    scheduleId: schedule.id,
+    scheduleId: schedule.id, neighborInterface: schedule.neighborInterface,
   });
   const stored = discoveryScanJobs.get(started.id);
   if (!stored) throw new ValidationError("Discovery scan job not found.", 404);
@@ -1623,6 +1451,9 @@ export const discoveryRoutes: FastifyPluginAsync = async (app) => {
     }
 
     validateScheduleCidr(cidr);
+    const neighborInterface = optionalString(body, "neighborInterface", { maxLength: 15 });
+    if (neighborInterface && !requireAdmin(req, reply)) return;
+    if (neighborInterface) checkNeighborTarget(labId, cidr, neighborInterface);
     const lab = db.prepare("SELECT id FROM labs WHERE id = ?").get(labId);
     if (!lab) {
       return reply.status(404).send({ error: "Lab not found." });
@@ -1644,10 +1475,10 @@ export const discoveryRoutes: FastifyPluginAsync = async (app) => {
     db.prepare(
       `
       INSERT INTO discoveryScanSchedules
-        (id, labId, name, cidr, intervalMs, enabled, lastRunAt, lastResult, lastMessage, createdAt, updatedAt)
-      VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?)
+        (id, labId, name, cidr, intervalMs, enabled, lastRunAt, lastResult, lastMessage, createdAt, updatedAt, neighborInterface)
+      VALUES (?, ?, ?, ?, ?, ?, NULL, NULL, NULL, ?, ?, ?)
     `,
-    ).run(id, labId, name ?? null, cidr, intervalMs, enabled ? 1 : 0, now, now);
+    ).run(id, labId, name ?? null, cidr, intervalMs, enabled ? 1 : 0, now, now, neighborInterface ?? null);
 
     return reply
       .status(201)
@@ -1660,6 +1491,7 @@ export const discoveryRoutes: FastifyPluginAsync = async (app) => {
       const existing = getDiscoveryScanScheduleRow(req.params.id);
       if (!assertLabWriteFromRow(req, reply, existing)) return;
       const current = parseDiscoveryScanSchedule(existing!);
+      if (current.neighborInterface && !requireAdmin(req, reply)) return;
       const body = asObject(req.body);
       const updates: string[] = [];
       const values: unknown[] = [];
@@ -1671,6 +1503,14 @@ export const discoveryRoutes: FastifyPluginAsync = async (app) => {
         max: 86_400_000,
       });
       const enabled = optionalBoolean(body, "enabled");
+
+      const neighborInterface = optionalString(body, "neighborInterface", { maxLength: 15 });
+      if (neighborInterface !== undefined) {
+        if (!requireAdmin(req, reply)) return;
+        if (neighborInterface) checkNeighborTarget(current.labId, cidr ?? current.cidr, neighborInterface);
+        updates.push("neighborInterface = ?");
+        values.push(neighborInterface);
+      } else if (cidr && current.neighborInterface) checkNeighborTarget(current.labId, cidr, current.neighborInterface);
 
       if (name !== undefined) {
         updates.push("name = ?");
@@ -1743,8 +1583,9 @@ export const discoveryRoutes: FastifyPluginAsync = async (app) => {
           .send({ error: "Discovery scan schedule is already running." });
       }
       const schedule = parseDiscoveryScanSchedule(existing!);
+      if (schedule.neighborInterface && !requireAdmin(req, reply)) return;
       const job = startDiscoveryScanJob(schedule.labId, schedule.cidr, {
-        scheduleId: schedule.id,
+        scheduleId: schedule.id, neighborInterface: schedule.neighborInterface,
       });
       return reply.status(202).send({ job });
     },
@@ -1776,7 +1617,9 @@ export const discoveryRoutes: FastifyPluginAsync = async (app) => {
     }
     validateScheduleCidr(cidr);
 
-    const job = startDiscoveryScanJob(labId, cidr);
+    const neighborInterface = optionalString(body, "neighborInterface", { maxLength: 15 });
+    if (neighborInterface && !requireAdmin(req, reply)) return;
+    const job = startDiscoveryScanJob(labId, cidr, { neighborInterface });
     return reply.status(202).send({ job });
   });
 
@@ -1916,20 +1759,20 @@ export const discoveryRoutes: FastifyPluginAsync = async (app) => {
     }
 
     values.push(req.params.id);
-    db.prepare(
-      `UPDATE discoveredDevices SET ${updates.join(", ")} WHERE id = ?`,
-    ).run(...values);
-    const linkedMacAddress =
-      typeof discovered.macAddress === "string" ? discovered.macAddress : "";
-    if (importedDeviceId && linkedMacAddress) {
-      db.prepare(
-        `
-        UPDATE devices
-        SET macAddress = COALESCE(macAddress, ?)
-        WHERE id = ?
-      `,
-      ).run(linkedMacAddress, importedDeviceId);
-    }
+    db.transaction(() => {
+      db.prepare(`UPDATE discoveredDevices SET ${updates.join(", ")} WHERE id = ?`).run(...values);
+      if (!importedDeviceId) return;
+      const mac = typeof discovered.macAddress === "string" ? discovered.macAddress : null;
+      const updated = db.prepare(`UPDATE devices SET macAddress = COALESCE(macAddress, ?)
+        WHERE id = ? AND labId = ?`).run(mac, importedDeviceId, discovered.labId);
+      if (!updated.changes) throw new ValidationError("Imported device must belong to the same lab.");
+      // Only link observations for this reviewed address and source.
+      for (const table of ["discoveryPresence", "availabilityEvents"]) {
+        db.prepare(`UPDATE ${table} SET deviceId=? WHERE deviceId IS NULL AND labId=? AND source=?
+          AND ipAddress=? AND macAddress IS ?`)
+          .run(importedDeviceId, discovered.labId, discovered.source, discovered.ipAddress, mac);
+      }
+    })();
     const row = db
       .prepare("SELECT * FROM discoveredDevices WHERE id = ?")
       .get(req.params.id) as Record<string, unknown>;

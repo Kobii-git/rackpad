@@ -1,3 +1,4 @@
+import type { MachinePrincipal } from "./lib/machine-access.js";
 import 'fastify'
 import type { AuthUser } from './lib/auth.js'
 import type { LabAccessEntry } from './lib/lab-access.js'
@@ -13,6 +14,7 @@ declare module 'fastify' {
     sessionId: string | null
     labAccess: LabAccessEntry[] | null
     mcpAuth: McpTokenAccess | null
+    machineAuth: MachinePrincipal | null
   }
 
   interface FastifyContextConfig {

@@ -1,3 +1,5 @@
+import { inMaintenance, pruneAvailability } from "./availability.js";
+import { writeAuditLogEntry } from "./audit-log.js";
 import nodemailer from 'nodemailer'
 import { encryptNtfyToken, validateNtfyConfiguration, sendNtfyAlert } from './ntfy.js'
 import { NotificationDeliveryError, type NotificationChannelResult } from './notification-delivery.js'
@@ -102,6 +104,7 @@ export const saveAlertSettings = db.transaction((value: Partial<AlertSettings> &
   const stored: StoredAlertSettings = { ...next, ntfyTokenEnc }
   putJsonSetting(ALERT_SETTINGS_KEY, stored)
   // Disabling a category must invalidate an in-flight event immediately.
+  if (!stored.enabled) db.prepare("UPDATE availabilityEvents SET notificationState='skipped' WHERE notificationState='pending'").run()
   if (!stored.enabled) db.prepare('UPDATE deviceMonitors SET pendingAlertKind=NULL, pendingAlertAt=NULL, lastAlertAttemptAt=NULL').run()
   else {
     if (!stored.notifyOnDown) db.prepare("UPDATE deviceMonitors SET pendingAlertKind=NULL, pendingAlertAt=NULL, lastAlertAttemptAt=NULL WHERE pendingAlertKind IN ('down','repeat')").run()
@@ -170,7 +173,7 @@ export async function sendMonitorTransitionAlert(
   const setEvent = (next: AlertKind | null) => {
     kind = next; eventAt = next ? payload.checkedAt : null; attemptAt = null
   }
-  if (!settings.enabled || !row.enabled) setEvent(null)
+  if (!settings.enabled || !row.enabled || inMaintenance(payload.deviceId)) setEvent(null)
   else {
     if (payload.result === 'offline' && previousResult !== 'offline' &&
       !(previousResult === 'unknown' && (kind === 'down' || kind === 'repeat'))) {
@@ -201,7 +204,7 @@ export async function sendMonitorTransitionAlert(
   const selectedAt = eventAt
   activeMonitorDeliveries.add(payload.monitorId)
   db.prepare('UPDATE deviceMonitors SET lastAlertAttemptAt=? WHERE id=?').run(payload.checkedAt, payload.monitorId)
-  const stillCurrent = () => epoch === notificationEpoch && Boolean(db.prepare(`SELECT id FROM deviceMonitors
+  const stillCurrent = () => epoch === notificationEpoch && !inMaintenance(payload.deviceId) && Boolean(db.prepare(`SELECT id FROM deviceMonitors
     WHERE id=? AND pendingAlertKind=? AND pendingAlertAt=? AND lastAlertAttemptAt=? AND enabled=1`)
     .get(payload.monitorId, selectedKind, selectedAt, payload.checkedAt))
 
@@ -445,4 +448,68 @@ function recordAlertAudit(input: { action: string; actor: string; summary: strin
 
 function truncate(value: string, maxLength: number) {
   return value.length <= maxLength ? value : `${value.slice(0, maxLength - 1)}…`
+}
+
+type InventoryAlert = {
+  id: string; labId: string; deviceId: string | null; kind: string; label: string; source: string
+  occurredAt: string; beforeValue: string | null; afterValue: string | null; ipAddress: string | null
+}
+
+// Claim before sending. An interrupted attempt stays failed rather than
+// duplicating an already delivered message on the next tick.
+export async function deliverAvailabilityEvents() {
+  const epoch = notificationEpoch
+  for (let i = 0; i < 25 && epoch === notificationEpoch && db.open; i++) {
+    const event = db.prepare(`SELECT * FROM availabilityEvents
+      WHERE notificationState='pending' ORDER BY sequence LIMIT 1`).get() as InventoryAlert | undefined
+    if (!event) return
+    const settings = loadStoredAlertSettings()
+    if (!settings.enabled || (event.deviceId && inMaintenance(event.deviceId)) ||
+      !db.prepare("SELECT 1 FROM availabilityPolicy WHERE labId=? AND notifyInventory=1").get(event.labId)) {
+      db.prepare("UPDATE availabilityEvents SET notificationState='skipped' WHERE id=?").run(event.id)
+      continue
+    }
+    db.prepare("UPDATE availabilityEvents SET notificationState='failed' WHERE id=?").run(event.id)
+    const message = [
+      "Rackpad " + event.kind, event.label, event.ipAddress,
+      event.beforeValue || event.afterValue ? (event.beforeValue ?? "–") + " → " + (event.afterValue ?? "–") : null,
+      event.source, event.occurredAt,
+    ].filter(Boolean).map(line => String(line).replace(/[\r\n@]/g, " ").slice(0,180)).join("\n")
+    let delivered = false
+    try {
+      await dispatchAlert(settings, message)
+      delivered = true
+    } catch {
+      // Transport details and destinations must not be copied into lab history.
+    }
+    if (epoch !== notificationEpoch || !db.open) return
+    if (delivered) db.prepare("UPDATE availabilityEvents SET notificationState='delivered' WHERE id=?").run(event.id)
+    writeAuditLogEntry({ action: delivered ? "alert.inventory" : "alert.inventory.error", user: "system",
+      entityType: "AvailabilityEvent", entityId: event.id, labIds: [event.labId],
+      summary: delivered ? "Inventory notification delivered." : "Inventory notification failed." })
+  }
+}
+
+export function startAvailabilityLoop() {
+  let nextPrune = 0
+  let busy = false
+  async function tick() {
+    if (busy) return
+    busy = true
+    try {
+      if (nextPrune <= Date.now()) {
+        for (const lab of db.prepare("SELECT id FROM labs").all() as { id: string }[]) pruneAvailability(lab.id)
+        nextPrune = Date.now() + 3_600_000
+      }
+      await deliverAvailabilityEvents()
+    } catch {
+      console.error("[rackpad] availability processing failed")
+    } finally {
+      busy = false
+    }
+  }
+  void tick()
+  const timer = setInterval(() => void tick(), 15_000)
+  timer.unref()
+  return () => clearInterval(timer)
 }

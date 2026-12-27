@@ -36,7 +36,7 @@ Imported containers store:
 ## Safety Guarantees
 
 - API tokens are encrypted with `RACKPAD_SECRET_KEY` before they are persisted.
-- Sync reads container inventory from saved Docker and Portainer endpoints. It writes inventory updates only in Rackpad.
+- Sync reads container inventory from saved Docker, Portainer and Dockhand endpoints. It writes inventory updates only in Rackpad.
 - A failed request or incomplete container record leaves every device and group on that source unchanged. Rackpad requires a unique ID, a name, an image and a recognized Docker state on every row. A successful empty list means the engine reports no containers and marks tracked containers missing.
 - Container deletion stays manual in Rackpad.
 - Mounting the Docker socket gives Rackpad access to the host Docker API. Rackpad only calls read-only container-list endpoints for this feature, but the Docker socket itself is a privileged interface.
@@ -48,6 +48,18 @@ The Rackpad server syncs enabled Docker import sources every five minutes by def
 Rackpad matches a container by Docker ID first. If Docker recreates it with the same unambiguous name on the same saved source, Rackpad attaches the new Docker ID to the existing device. The Rackpad device ID, local name, parent, notes, and links are preserved. Running containers refresh **Last seen**. Docker updates the link’s image and status, and Rackpad updates image specs it owns.
 
 With an auto-import host selected, new containers become device records under that host. Ambiguous identities and names already in use on the target host are skipped and counted in the source’s last result. When a container is absent from a successful inventory response, its existing record stays in Rackpad and becomes offline. Maintenance and unmanaged statuses are preserved. If you manually delete a record while Docker still reports that container, an enabled auto-import source can discover it again.
+
+### Dockhand environments
+
+Save an enabled Dockhand connection in the same lab under Integrations. In Docker import choose **Add · Dockhand**, select an allowed environment and a host, and set the filters before saving. The next scheduled sync or **Refresh** uses that connection’s stored credentials and TLS settings. The source stores a reference to the environment. After restoring, check the connection credentials before refreshing.
+
+An offline environment, absent dashboard count, mismatched count, changed controller address or changed engine host stops reconciliation. Existing records stay intact. Disable the old source if you intentionally switch controllers.
+
+### Filters and network observations
+
+Open **Filters · Network** on a saved source. Enter comma-separated, case-sensitive names such as `web-*, db`. A trailing asterisk matches a prefix. An empty allow list includes all names. Ignored names take precedence. Excluded containers stay untouched even when missing.
+
+Optionally record the last reported IP addresses and published port mappings (host port to container port and protocol). These observations never create ports or change IPAM. Turning collection off clears the stored observations. A complete sync also clears observations for missing containers. A source accepts up to 64 entries per filter and retains up to 64 addresses and 64 mappings per container.
 
 ## Compose Projects and Swarm Stacks
 
@@ -66,11 +78,11 @@ Rackpad status is maintenance or unmanaged. Delete their records manually.
 - Portainer environment selection UI
 - Health rollups on the host device
 - Automatic port/interface synthesis from exposed container ports
-- Scheduled Dockhand inventory
 - TLS client certificate auth for locked-down Docker endpoints
 
 ## API Endpoints
 
+- `POST /api/imports/docker/dockhand` binds a lab, saved connection, environment ID and auto-import host. Supply `inventoryOptions` with `allow`, `ignore` and `observeNetwork` on creation or when updating a source.
 - `POST /api/imports/docker/preview` — list containers from a provided endpoint
 - `POST /api/imports/docker/import` — create one imported `container` device
 - `PATCH /api/imports/docker/sources/:id` updates the source, including its optional `autoImportHostDeviceId`. Send `null` to disable new-container discovery.

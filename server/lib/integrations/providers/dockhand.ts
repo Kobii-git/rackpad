@@ -14,6 +14,25 @@ import {
 } from "../inventory.js";
 import type { IntegrationConnectionSecrets } from "../types.js";
 
+export async function dockhandSnapshot(connection: IntegrationConnectionSecrets, environmentId: number) {
+  const environments = filterEnvironments(await dockhandEnvironments(connection), connectionScopeRefs(connection));
+  const matches = environments.filter(environment => environment.id === environmentId);
+  if (matches.length !== 1) throw new ValidationError("Select an available Dockhand environment.");
+  // Offline engines can return an empty container list. Only reconcile
+  // against an explicitly online environment with a matching total.
+  const stats = asArray(await dockhandJson(connection, "/api/dashboard/stats"))
+    .map(asRecord).filter(entry => entry.id === environmentId);
+  const total = asRecord(stats[0]?.containers).total;
+  if (stats.length !== 1 || stats[0].online !== true || !Number.isSafeInteger(total)) {
+    throw new ValidationError("Dockhand environment is offline or has no reliable inventory count.");
+  }
+  const rows = await dockhandJson(connection, "/api/containers", { query: { env: environmentId, all: true } });
+  if (!Array.isArray(rows) || rows.length !== total) {
+    throw new ValidationError("Incomplete Dockhand inventory. Retry after the environment is stable.");
+  }
+  return { environment: matches[0], rows };
+}
+
 const TARGET_LABEL = "Dockhand";
 
 type JsonRecord = Record<string, unknown>;

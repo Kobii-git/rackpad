@@ -22,7 +22,7 @@ Major domains are:
 
 Images and attachment-like data are stored as bounded base64 data URLs in SQLite.
 The database is therefore the complete durable state. The logical JSON backup is
-portable. Alert-delivery secrets are redacted, while controller integration
+portable. Alert-delivery and Grandstream GWN secrets are redacted. Other controller integration
 credentials are preserved only as encrypted ciphertext so connections survive
 restore when the same `RACKPAD_SECRET_KEY` is retained.
 
@@ -67,7 +67,7 @@ schema-coverage decisions.
 `server/routes/admin.ts` exports `rackpad-backup-v1` with app and schema versions.
 Every application table must appear under `data` or be on the test’s short,
 commented exclusion list. `schemaVersion` metadata, ephemeral `userSessions`
-and personal `mcpTokens` are excluded. Sessions and MCP tokens are deliberately
+and personal `mcpTokens` are excluded, as are machine credentials, drafts and deliveries. Sessions and MCP tokens are deliberately
 invalidated on restore.
 
 Restore validates format/integrity, rejects snapshots from a newer schema,
@@ -234,8 +234,9 @@ data, and marks restored readings refresh-required. Missing legacy fields defaul
 to disabled polling (60-second interval) and empty new tables.
 
 Schema 62 appends `integrationConnections.options`, a JSON object defaulting to
-`{}`. Only NUT accepts `allowUnencrypted` (boolean); all other option keys/providers
-are rejected in routes and recovery. Option changes invalidate outstanding health
+`{}`. NUT accepts `allowUnencrypted` and Proxmox accepts
+`autoConfirmProxmoxChanges`. Both options require booleans. Routes and
+recovery reject other keys. Option changes invalidate outstanding health
 and preview completions. Genuine schema-61 snapshots remain valid for migration.
 
 Schema 64 adds `documentationAttachments` as a page-owned PDF table with
@@ -267,6 +268,13 @@ preserve reviews and validate their lab, provider, device type, and field values
 Native validation also requires the review table's keys and scope triggers.
 Older snapshots migrate to an empty table.
 
+Proxmox automatic confirmation defaults off. Administrators can opt the
+connection's own lab into applying the reviewed fields during scheduled and
+on-demand runs. A policy change invalidates an in-flight collection while
+preserving existing identity bindings, dismissals and reviews. Automatic
+decisions require a previously bound device and fresh complete coverage.
+Updates and audit entries share the Proxmox run transaction.
+
 Schema 68 adds nullable `deviceMonitors.observedLinkSpeedMbps`. A linked
 SNMP interface monitor records one speed from its most recent poll, timestamped
 by `lastCheckAt`. Logical and native backups preserve both fields. Older
@@ -280,9 +288,83 @@ by a unique provider name when the previous ID is absent. Recreating a container
 changes the linked Docker ID while preserving the Rackpad device. Logical and
 native backups preserve and validate the host setting.
 
+Schema 71 adds optional JSON filters and network collection settings in
+`dockerImportSources.inventoryOptions`. The latest observed addresses and port
+mappings are stored in `dockerContainerLinks.networkObservations`. Both backup
+paths validate these fields. A Dockhand source references a saved connection
+and environment and does not store a second copy of credentials.
+
 Schema 70 adds nullable `dockerContainerLinks.stackKind` and `stackName`.
 A successful Docker import or sync stores a validated Compose project or Swarm
 stack label on the existing link. Missing containers retain the last group.
 Compute renders groups under the existing parent device, scoped to the saved
 Docker source. Logical and native backups preserve the pair. Legacy links
 upgrade with both fields null and acquire a group from their next observation.
+
+Schema 75 stores one optional `storageSources` reading per device and explicit
+`storageDiskMappings` to lab-owned drives. A null mapping suppresses automatic
+serial matching. Changing device lab clears its source. Logical restore disables
+polling and discards credentials. Drive and pool inventory remain manual.
+
+Schema 78 adds lab-owned `ipv6Prefixes`, `ipv6Addresses`, `ipamObservations`,
+`ipamSnapshotMarks` and `ipamExceptions`. IPv4 tables and reports keep their
+existing address family. A device move clears its IPv6 addresses and VLAN
+moves unlink prefixes. Removing or changing a subnet retires its live DHCP
+evidence. Complete per-source snapshots advance a watermark, while partial
+observations never imply absence. Observation retention uses the lab's
+availability policy and caps each lab at 20,000 records. Exceptions are
+manual records keyed by discrepancy. Native and portable backups validate
+scope, canonical addresses and evidence. Older databases start empty in
+these tables. Roll back with the pre-upgrade database and paired image.
+
+Schema 74 adds lab-owned `documentationSources` and page-owned
+`documentationPageMetadata`. Folder, position, tags, type and derived state
+are independent of page identity. A source-relative path maps to one page in
+the same lab. The Git blob ID and last applied page hash support idempotent
+updates and local edit detection. Existing pages retain their IDs and default
+to the root. Logical and native restore validate metadata and same-lab mapping.
+Tokens and preview plans are transient. Roll back with the pre-upgrade
+database and paired image.
+
+Schema 73 adds `logicalCanvasPositions`. Each pin has exactly one unique owner
+in `devices`, `vlans` or `wifiSsids`. Its lab follows that record and deletion
+cascades. The authenticated canvas routes check lab scope and compare the
+expected coordinates before an audited move or reset. Sync and automatic
+placement never write pins. Logical and native backups validate ownership and
+bounded integer coordinates. Older inventories start with no pins.
+
+Schema 72 adds per-lab `availabilityPolicy`, per-device
+`availabilityMaintenance`, ordered `availabilityEvents`, hourly
+`monitorAvailability` and `deviceAvailability`, and latest `discoveryPresence`
+per lab, CIDR, source and identity. Schedules have a nullable
+`neighborInterface`. Inventory triggers emit transitions inside the originating
+transaction. Event device IDs survive inventory removal. Rollups cascade
+with subjects and moving a device clears its rollups, presence links and
+maintenance. Lab deletion cascades all history. Cleanup defaults to 30 days
+and is configurable per lab for 1–90 days. Logical restore discards synthetic
+rebuild events and pending inventory notifications. Legacy snapshots start
+with empty history and retain ICMP schedules.
+
+Schema 79 adds `gwnWireless`, one replaceable set of observed client and radio
+data per Grandstream connection. Lab access follows its owner. Changed source
+settings clear the snapshot. Pruning uses the lab history window. JSON and
+downloadable native backups omit this cache and the GWN secret. Restore
+requires entering that secret again and collecting a fresh snapshot.
+
+Schema 77 adds `topologyEvidence` and `topologyExclusions`. Evidence references
+a switch port and a same-lab peer with an optional port for FDB observations.
+Only an explicit sync of selected credentialed switches collects evidence.
+Dismissals suppress the same physical pair across subsequent syncs. Exclusions
+follow port IDs. Owner removal cascades and identity changes or cable creation
+clear stale suggestions. Confirmation uses the ordinary audited `portLinks`
+transaction and records provenance in cable notes. Logical and native backups
+validate topology owners. Legacy snapshots start with empty tables.
+
+Schema 76 adds `machineTokens`, `machineObservations`, `machineProposals`,
+`machineWebhooks` and `machineDeliveries`. Service token hashes and encrypted
+webhook settings are omitted from portable and downloadable native backups.
+Drafts and delivery work are authority-bound and also excluded. Restore drops
+these records, including when the source is a raw SQLite copy. Historical
+observations keep their lab, source, token ID, subject, collection and receipt
+times, digests and conflict link. History is pruned by the per-lab availability
+policy and a 50,000-row ceiling. Delivery rows cascade with retained events.

@@ -1,12 +1,21 @@
+import { MACHINE_COLUMNS, validMachineObservations } from "../lib/machine-schema.js";
+import { IPAM_COLUMNS, validateStoredIpam } from "../lib/ipam-schema.js";
+import { AVAILABILITY_COLUMNS, NEIGHBOR_INTERFACE, validAvailabilityScope } from "../lib/availability-schema.js";
 import { parseStoredProxmoxObservation } from "../lib/integrations/proxmox-observation-model.js";
 import { parseStoredProxmoxSyncRecord, validateStoredProxmoxSyncRecords } from "../lib/integrations/proxmox-sync-review-model.js";
+import { storedInventoryOptions, storedNetwork } from "../lib/docker-observations.js";
 import { parseDockerStack } from "../lib/docker-stack.js";
 import { validateDocumentationPdf } from "../lib/documentation-pdf.js";
+import { validateStoredDocumentation } from "../lib/documentation-model.js";
+import { invalidateDocumentationPreviews } from "../lib/documentation-sync.js";
 import { parseIntegrationOptions } from "../lib/integrations/options.js";
 import { validateExternalHealthRows } from "../lib/integrations/external-health-validation.js";
 import { requireFreshExternalReadings } from "../lib/integrations/external-health.js";
 import { INTEGRATION_PROVIDERS, INTEGRATION_PROVIDER_INFO, type IntegrationProvider } from "../lib/integrations/types.js";
 import { validateFloorplanRows } from "../lib/floorplans.js";
+import { validateStorageSources } from "../lib/storage-observation-model.js";
+import { validateCanvasPositions } from "../lib/logical-canvas.js";
+import { validateStoredTopology } from "../lib/topology-schema.js";
 import { validatePublicReferenceRows } from "../lib/public-references.js";
 import { backfillAuditScopes, parseAuditLabIds } from "../lib/audit-scope.js";
 import { parsePendingAlertState } from '../lib/notification-state.js';
@@ -228,6 +237,9 @@ const exportBackupSnapshot = db.transaction(
             .prepare("SELECT * FROM driveBayTemplates ORDER BY name, id")
             .all() as Record<string, unknown>[]
         ).map((row) => parseRow(row, ["deviceTypes", "sections"])),
+        storageSources: db.prepare(`SELECT deviceId,labId,endpoint,attemptedAt,observedAt,failed,snapshot
+          FROM storageSources ORDER BY deviceId`).all(),
+        storageDiskMappings: db.prepare("SELECT * FROM storageDiskMappings ORDER BY deviceId,diskKey").all(),
         storageDrives: db
           .prepare(
             "SELECT * FROM storageDrives ORDER BY labId, manufacturer, model, id",
@@ -275,6 +287,13 @@ const exportBackupSnapshot = db.transaction(
             "SELECT * FROM discoveredDevices ORDER BY lastScannedAt DESC, ipAddress, id",
           )
           .all(),
+        ...Object.fromEntries(Object.keys(IPAM_COLUMNS).map(table => [
+          table, db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all(),
+        ])),
+        machineObservations: db.prepare("SELECT * FROM machineObservations ORDER BY sequence").all(),
+        ...Object.fromEntries(Object.keys(AVAILABILITY_COLUMNS).map(table => [
+          table, db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all(),
+        ])),
         discoveryScanSchedules: db
           .prepare(
             "SELECT * FROM discoveryScanSchedules ORDER BY labId, cidr, id",
@@ -289,7 +308,10 @@ const exportBackupSnapshot = db.transaction(
           .prepare(
             "SELECT * FROM integrationConnections ORDER BY labId, provider, name, id",
           )
-          .all(),
+          .all().map((item) => {
+            const row = item as Record<string, unknown>;
+            return row.provider === "gwn" ? { ...row, authSecretEnc: null } : row;
+          }),
         integrationSyncSchedules: db
           .prepare(
             "SELECT * FROM integrationSyncSchedules ORDER BY connectionId, name, id",
@@ -302,6 +324,8 @@ const exportBackupSnapshot = db.transaction(
           .all(),
         proxmoxObservations: db.prepare("SELECT * FROM proxmoxObservations ORDER BY labId, connectionId, vmid").all(),
         proxmoxSyncRecords: db.prepare("SELECT * FROM proxmoxSyncRecords ORDER BY connectionId, labId, deviceId").all(),
+        documentationSources: db.prepare("SELECT * FROM documentationSources ORDER BY labId, id").all(),
+        documentationPageMetadata: db.prepare("SELECT * FROM documentationPageMetadata ORDER BY pageId").all(),
         documentationAttachments: db
           .prepare("SELECT * FROM documentationAttachments ORDER BY documentationPageId, createdAt, id")
           .all(),
@@ -324,6 +348,9 @@ const exportBackupSnapshot = db.transaction(
         integrationLatestReadings: db.prepare("SELECT * FROM integrationLatestReadings ORDER BY connectionId,providerRecordId,readingKey").all(),
         externalMonitorMappings: db.prepare("SELECT * FROM externalMonitorMappings ORDER BY monitorId").all(),
         roomFloorplans: db.prepare("SELECT * FROM roomFloorplans ORDER BY roomId").all(),
+        logicalCanvasPositions: db.prepare("SELECT * FROM logicalCanvasPositions ORDER BY deviceId, vlanId, ssidId").all(),
+        topologyEvidence: db.prepare("SELECT * FROM topologyEvidence ORDER BY id").all(),
+        topologyExclusions: db.prepare("SELECT * FROM topologyExclusions ORDER BY portId").all(),
         roomFloorplanMarkers: db.prepare("SELECT * FROM roomFloorplanMarkers ORDER BY id").all(),
         auditLog: db
           .prepare("SELECT * FROM auditLog ORDER BY ts DESC, id DESC")
@@ -350,7 +377,7 @@ const exportBackupSnapshot = db.transaction(
           .all(),
         dockerImportSources: db
           .prepare(
-            "SELECT id, labId, name, endpoint, NULL AS tokenEnc, lastSyncAt, lastSyncStatus, lastSyncMessage, createdAt, updatedAt, enabled, verifyTls, autoImportHostDeviceId FROM dockerImportSources ORDER BY labId, name, id",
+            "SELECT id, labId, name, endpoint, NULL AS tokenEnc, lastSyncAt, lastSyncStatus, lastSyncMessage, createdAt, updatedAt, enabled, verifyTls, autoImportHostDeviceId, inventoryOptions FROM dockerImportSources ORDER BY labId, name, id",
           )
           .all(),
         dockerContainerLinks: db
@@ -1292,6 +1319,10 @@ const restoreBackupSnapshot = db.transaction(
 
     const legacySecurity = Number(snapshot.schemaVersion ?? 0) < 50;
     const data = asObject(snapshot.data);
+    function versionedRows(table: string, introduced: number) {
+      if (Number(snapshot.schemaVersion ?? 0) < introduced && data[table] === undefined) return [];
+      return normalizeArrayRecordArray(data[table], `data.${table}`);
+    }
     const proxmoxObservations = normalizeArrayRecordArray(data.proxmoxObservations ?? [], "data.proxmoxObservations");
     const proxmoxSyncRecords = normalizeArrayRecordArray(data.proxmoxSyncRecords ?? [], "data.proxmoxSyncRecords")
       .map(parseStoredProxmoxSyncRecord);
@@ -1299,6 +1330,13 @@ const restoreBackupSnapshot = db.transaction(
     const integrationLatestReadings = normalizeArrayRecordArray(data.integrationLatestReadings ?? [], "data.integrationLatestReadings");
     const externalMonitorMappings = normalizeArrayRecordArray(data.externalMonitorMappings ?? [], "data.externalMonitorMappings");
     const roomFloorplans = normalizeArrayRecordArray(data.roomFloorplans ?? [], "data.roomFloorplans");
+    const logicalCanvasPositions = normalizeArrayRecordArray(
+      Number(snapshot.schemaVersion ?? 0) < 73 && data.logicalCanvasPositions === undefined
+        ? [] : data.logicalCanvasPositions,
+      "data.logicalCanvasPositions",
+    );
+    const topologyEvidence = versionedRows("topologyEvidence", 77);
+    const topologyExclusions = versionedRows("topologyExclusions", 77);
     const roomFloorplanMarkers = normalizeArrayRecordArray(data.roomFloorplanMarkers ?? [], "data.roomFloorplanMarkers");
     const labs = normalizeArrayRecordArray(data.labs, "data.labs");
     const rooms = normalizeArrayRecordArray(data.rooms ?? [], "data.rooms");
@@ -1338,6 +1376,8 @@ const restoreBackupSnapshot = db.transaction(
       data.driveBayTemplates ?? [],
       "data.driveBayTemplates",
     );
+    const storageSources = versionedRows("storageSources", 75);
+    const storageDiskMappings = versionedRows("storageDiskMappings", 75);
     const storageDrives = normalizeArrayRecordArray(
       data.storageDrives ?? [],
       "data.storageDrives",
@@ -1374,6 +1414,29 @@ const restoreBackupSnapshot = db.transaction(
       data.discoveredDevices ?? [],
       "data.discoveredDevices",
     );
+    const ipamInserts = {
+      ipv6Prefixes: "INSERT INTO ipv6Prefixes",
+      ipv6Addresses: "INSERT INTO ipv6Addresses",
+      ipamObservations: "INSERT INTO ipamObservations",
+      ipamSnapshotMarks: "INSERT INTO ipamSnapshotMarks",
+      ipamExceptions: "INSERT INTO ipamExceptions",
+    } satisfies Record<keyof typeof IPAM_COLUMNS, string>;
+    const ipam = (Object.keys(ipamInserts) as (keyof typeof ipamInserts)[]).map(table => ({
+      table, columns: IPAM_COLUMNS[table],
+      rows: versionedRows(table, 78),
+    }));
+    const observations = versionedRows("machineObservations", 76);
+    const historyInserts = {
+      availabilityPolicy: "INSERT INTO availabilityPolicy",
+      availabilityMaintenance: "INSERT INTO availabilityMaintenance",
+      availabilityEvents: "INSERT INTO availabilityEvents",
+      deviceAvailability: "INSERT INTO deviceAvailability",
+      monitorAvailability: "INSERT INTO monitorAvailability",
+      discoveryPresence: "INSERT INTO discoveryPresence",
+    } satisfies Record<keyof typeof AVAILABILITY_COLUMNS, string>;
+    const availability = (Object.keys(historyInserts) as (keyof typeof historyInserts)[]).map(table => ({
+      table, columns: AVAILABILITY_COLUMNS[table], rows: versionedRows(table, 72),
+    }));
     const discoveryScanSchedules = normalizeArrayRecordArray(
       data.discoveryScanSchedules ?? [],
       "data.discoveryScanSchedules",
@@ -1394,6 +1457,8 @@ const restoreBackupSnapshot = db.transaction(
       data.documentationPages ?? [],
       "data.documentationPages",
     );
+    const documentationSources = versionedRows("documentationSources", 74);
+    const documentationPageMetadata = versionedRows("documentationPageMetadata", 74);
     const documentationAttachments = normalizeArrayRecordArray(
       data.documentationAttachments ?? [],
       "data.documentationAttachments",
@@ -1674,6 +1739,7 @@ const restoreBackupSnapshot = db.transaction(
     }
     validateExternalHealthRows({ connections: integrationConnections, devices, monitors: deviceMonitors, bindings: integrationRecordBindings, readings: integrationLatestReadings, mappings: externalMonitorMappings });
     validateFloorplanRows({ rooms, racks, devices, referenceImages, roomFloorplans, roomFloorplanMarkers });
+    validateCanvasPositions(logicalCanvasPositions, { devices, vlans, wifiSsids });
     validatePublicReferenceRows(devices, "device");
     validatePublicReferenceRows(portLinks, "cable");
     const backupDeviceIds = new Set(devices.map((row) => String(row.id ?? "")));
@@ -1747,12 +1813,27 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM snmpTrapLog;
     DELETE FROM snmpTrapSources;
     DELETE FROM snmpCredentials;
+    DELETE FROM machineDeliveries;
+    DELETE FROM machineWebhooks;
+    DELETE FROM machineProposals;
+    DELETE FROM machineTokens;
+    DELETE FROM machineObservations;
     DELETE FROM appSettings;
     DELETE FROM auditLog;
     DELETE FROM roomFloorplans;
+    DELETE FROM ipamExceptions;
+    DELETE FROM ipamSnapshotMarks;
+    DELETE FROM ipamObservations;
+    DELETE FROM ipv6Addresses;
+    DELETE FROM ipv6Prefixes;
+    DELETE FROM logicalCanvasPositions;
+    DELETE FROM topologyEvidence;
+    DELETE FROM topologyExclusions;
     DELETE FROM roomFloorplanMarkers;
     DELETE FROM referenceImages;
     DELETE FROM deviceImages;
+    DELETE FROM documentationPageMetadata;
+    DELETE FROM documentationSources;
     DELETE FROM documentationAttachments;
     DELETE FROM documentationDeviceLinks;
     DELETE FROM documentationPages;
@@ -1771,6 +1852,8 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM deviceStackMemberMacs;
     DELETE FROM deviceStackMembers;
     DELETE FROM virtualSwitches;
+    DELETE FROM storageDiskMappings;
+    DELETE FROM storageSources;
     DELETE FROM storagePoolDrives;
     DELETE FROM storagePools;
     DELETE FROM driveSlots;
@@ -1897,8 +1980,8 @@ const restoreBackupSnapshot = db.transaction(
   `);
     const insertDiscoveryScanSchedule = db.prepare(`
     INSERT INTO discoveryScanSchedules
-      (id, labId, name, cidr, intervalMs, enabled, lastRunAt, lastResult, lastMessage, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      (id, labId, name, cidr, intervalMs, enabled, lastRunAt, lastResult, lastMessage, createdAt, updatedAt, neighborInterface)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
     const insertSnmpSyncSchedule = db.prepare(`
     INSERT INTO snmpSyncSchedules
@@ -2009,14 +2092,14 @@ const restoreBackupSnapshot = db.transaction(
     INSERT INTO dockerImportSources (
       id, labId, name, endpoint, tokenEnc,
       lastSyncAt, lastSyncStatus, lastSyncMessage, createdAt, updatedAt,
-      enabled, verifyTls, autoImportHostDeviceId
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      enabled, verifyTls, autoImportHostDeviceId, inventoryOptions
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
     const insertDockerContainerLink = db.prepare(`
     INSERT INTO dockerContainerLinks (
       deviceId, sourceId, containerId, containerName, image,
-      state, status, lastSyncedAt, createdAt, updatedAt, stackKind, stackName
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      state, status, lastSyncedAt, createdAt, updatedAt, stackKind, stackName, networkObservations
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
   `);
     const insertSnmpTrapSource = db.prepare(`
     INSERT INTO snmpTrapSources (id, labId, deviceId, sourceIp, community, credentialId, lastTrapAt)
@@ -2077,7 +2160,7 @@ const restoreBackupSnapshot = db.transaction(
         baseUrl: row.baseUrl,
         authKind: row.authKind,
         authId: row.authId ?? null,
-        authSecretEnc: row.authSecretEnc ?? null,
+        authSecretEnc: row.provider === "gwn" ? null : row.authSecretEnc ?? null,
         siteRef: row.siteRef ?? null,
         verifyTls: row.verifyTls == null ? 1 : Number(Boolean(row.verifyTls)),
         enabled: row.enabled == null ? 1 : Number(Boolean(row.enabled)),
@@ -2317,6 +2400,7 @@ const restoreBackupSnapshot = db.transaction(
         row.enabled == null ? 1 : Number(Boolean(row.enabled)),
         row.verifyTls == null ? 1 : Number(Boolean(row.verifyTls)),
         autoImportHostDeviceId,
+        row.inventoryOptions == null ? null : JSON.stringify(storedInventoryOptions(row.inventoryOptions)),
       );
     }
     const restoredShelfIndexes = new Map<string, number>();
@@ -2474,6 +2558,19 @@ const restoreBackupSnapshot = db.transaction(
         row.createdAt ?? new Date().toISOString(),
       );
     }
+    // Logical restore preserves the last good snapshot, never live access.
+    try {
+      const source = db.prepare(`INSERT INTO storageSources
+        (deviceId,labId,endpoint,attemptedAt,observedAt,failed,snapshot,revision) VALUES (?,?,?,?,?,?,?,?)`);
+      const mapping = db.prepare("INSERT INTO storageDiskMappings (deviceId,diskKey,driveId) VALUES (?,?,?)");
+      for (const row of storageSources) {
+        source.run(row.deviceId, row.labId, row.endpoint, row.attemptedAt, row.observedAt, row.failed, row.snapshot, createId("revision"));
+      }
+      for (const row of storageDiskMappings) mapping.run(row.deviceId, row.diskKey, row.driveId);
+      validateStorageSources(db);
+    } catch {
+      throw new ValidationError("Invalid storage observations.", 422, "BACKUP_INTEGRITY_INVALID");
+    }
     for (const row of dockerContainerLinks) {
       insertDockerContainerLink.run(
         row.deviceId,
@@ -2488,6 +2585,7 @@ const restoreBackupSnapshot = db.transaction(
         row.updatedAt ?? row.createdAt ?? new Date().toISOString(),
         row.stackKind,
         row.stackName,
+        row.networkObservations == null ? null : JSON.stringify(storedNetwork(row.networkObservations)),
       );
     }
     for (const row of snmpTrapSources) {
@@ -2836,6 +2934,10 @@ const restoreBackupSnapshot = db.transaction(
       );
     }
     for (const row of discoveryScanSchedules) {
+      if (row.neighborInterface != null && (typeof row.neighborInterface !== "string" ||
+          !NEIGHBOR_INTERFACE.test(row.neighborInterface))) {
+        throw new ValidationError("Backup contains an invalid ARP interface.", 422, "BACKUP_INTEGRITY_INVALID");
+      }
       const now = new Date().toISOString();
       insertDiscoveryScanSchedule.run(
         row.id,
@@ -2849,6 +2951,7 @@ const restoreBackupSnapshot = db.transaction(
         row.lastMessage ?? null,
         row.createdAt ?? now,
         row.updatedAt ?? row.createdAt ?? now,
+        row.neighborInterface ?? null,
       );
     }
     for (const row of snmpSyncSchedules) {
@@ -2878,6 +2981,21 @@ const restoreBackupSnapshot = db.transaction(
         row.createdAt ?? now,
         row.updatedAt ?? row.createdAt ?? now,
       );
+    }
+    const insertDocSource = db.prepare(`
+      INSERT INTO documentationSources (id, labId, repository, branch, root, treeSha, syncedAt)
+      VALUES (@id, @labId, @repository, @branch, @root, @treeSha, @syncedAt)
+    `);
+    const insertDocMetadata = db.prepare(`
+      INSERT INTO documentationPageMetadata (pageId, folder, position, pageType, tags, derived, sourceId, sourcePath, blobSha, syncedHash)
+      VALUES (@pageId, @folder, @position, @pageType, @tags, @derived, @sourceId, @sourcePath, @blobSha, @syncedHash)
+    `);
+    try {
+      for (const row of documentationSources) insertDocSource.run(row);
+      for (const row of documentationPageMetadata) insertDocMetadata.run(row);
+      validateStoredDocumentation(db);
+    } catch {
+      throw new ValidationError("Backup contains invalid documentation metadata.", 422, "BACKUP_INTEGRITY_INVALID");
     }
     const insertDocumentationAttachment = db.prepare(`
       INSERT INTO documentationAttachments (id, documentationPageId, fileName, dataBase64, byteLength, createdAt)
@@ -3019,6 +3137,10 @@ const restoreBackupSnapshot = db.transaction(
         row.color ?? null,
       );
     }
+    const insertCanvasPosition = db.prepare("INSERT INTO logicalCanvasPositions (deviceId, vlanId, ssidId, x, y) VALUES (?, ?, ?, ?, ?)");
+    for (const row of logicalCanvasPositions) {
+      insertCanvasPosition.run(row.deviceId ?? null, row.vlanId ?? null, row.ssidId ?? null, row.x, row.y);
+    }
     for (const row of wifiAccessPoints) {
       insertWifiAccessPoint.run(
         row.deviceId,
@@ -3056,6 +3178,21 @@ const restoreBackupSnapshot = db.transaction(
         row.lastRoamAt ?? null,
         row.notes ?? null,
       );
+    }
+    const insertExclusion = db.prepare("INSERT INTO topologyExclusions (portId) VALUES (?)");
+    const insertEvidence = db.prepare(`
+      INSERT INTO topologyEvidence (id, fromPortId, peerDeviceId, peerPortId, source, observedAt, dismissed)
+      VALUES (?, ?, ?, ?, ?, ?, ?)
+    `);
+    try {
+      for (const row of topologyExclusions) insertExclusion.run(row.portId);
+      for (const row of topologyEvidence) {
+        insertEvidence.run(row.id, row.fromPortId, row.peerDeviceId, row.peerPortId ?? null,
+          row.source, row.observedAt, row.dismissed);
+      }
+      validateStoredTopology(db);
+    } catch {
+      throw new ValidationError("Invalid topology inventory in backup.", 422, "BACKUP_INTEGRITY_INVALID");
     }
     for (const row of appSettings) {
       insertAppSetting.run(
@@ -3134,6 +3271,46 @@ const restoreBackupSnapshot = db.transaction(
       if (!(error instanceof ValidationError)) throw error;
       throw new ValidationError("Backup contains an invalid Proxmox sync record scope.", 422, "BACKUP_INTEGRITY_INVALID");
     }
+    try {
+      for (const { table, columns, rows } of ipam) {
+        const insert = db.prepare(`${ipamInserts[table]} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
+        for (const row of rows) insert.run(...columns.map(column => row[column] ?? null));
+      }
+      validateStoredIpam(db);
+    } catch {
+      throw new ValidationError("Backup contains invalid IPAM data.", 422, "BACKUP_INTEGRITY_INVALID");
+    }
+    // Discard events generated by rebuilding inventory. Do not replay queued
+    // notifications or recalculate suppression from today's maintenance state.
+    try {
+      db.exec(`
+        DELETE FROM availabilityPolicy;
+        DELETE FROM availabilityMaintenance;
+        DELETE FROM availabilityEvents;
+        DELETE FROM deviceAvailability;
+        DELETE FROM monitorAvailability;
+        DELETE FROM discoveryPresence;
+      `);
+      for (const { table, columns, rows } of availability) {
+        const insert = db.prepare(`${historyInserts[table]} (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
+        for (const row of rows) {
+          insert.run(...columns.map(column => column === "notificationState" &&
+            (row[column] === "pending" || row[column] === "skipped") ? "pending" : row[column] ?? null));
+        }
+      }
+      db.prepare("UPDATE availabilityEvents SET notificationState='skipped' WHERE notificationState='pending'").run();
+      if (!validAvailabilityScope(db)) throw new ValidationError("Invalid availability history.");
+    } catch {
+      throw new ValidationError("Backup contains invalid availability history.", 422, "BACKUP_INTEGRITY_INVALID");
+    }
+    try {
+      const columns = MACHINE_COLUMNS.machineObservations;
+      const insert = db.prepare(`INSERT INTO machineObservations (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
+      for (const observation of observations) insert.run(...columns.map(column => observation[column] ?? null));
+      if (!validMachineObservations(db)) throw new ValidationError("Invalid observations.");
+    } catch {
+      throw new ValidationError("Backup contains invalid machine observations.", 422, "BACKUP_INTEGRITY_INVALID");
+    }
     validateStackIntegrity(db);
     const restoredAt = new Date().toISOString();
     const restoreAuditId = createId("a");
@@ -3164,12 +3341,18 @@ const restoreBackupSnapshot = db.transaction(
         discoveryScanSchedules: discoveryScanSchedules.length,
         snmpSyncSchedules: snmpSyncSchedules.length,
         documentationPages: documentationPages.length,
+        documentationSources: documentationSources.length,
+        documentationPageMetadata: documentationPageMetadata.length,
         documentationDeviceLinks: documentationDeviceLinks.length,
         proxmoxObservations: proxmoxObservations.length,
         documentationAttachments: documentationAttachments.length,
         deviceImages: deviceImages.length,
         referenceImages: referenceImages.length,
         roomFloorplans: roomFloorplans.length,
+        ...Object.fromEntries(ipam.map(({ table, rows }) => [table, rows.length])),
+        logicalCanvasPositions: logicalCanvasPositions.length,
+        topologyEvidence: topologyEvidence.length,
+        topologyExclusions: topologyExclusions.length,
         roomFloorplanMarkers: roomFloorplanMarkers.length,
         deviceServices: deviceServices.length,
         portTemplates: portTemplates.length,
@@ -3465,6 +3648,7 @@ export const adminRoutes: FastifyPluginAsync = async (app) => {
     const restored = restoreBackupSnapshot(snapshot, req.authUser.username);
     invalidateNotificationAttempts();
     invalidateMonitorObservations();
+    invalidateDocumentationPreviews();
     requireFreshExternalReadings();
     return reply.send(restored);
   });

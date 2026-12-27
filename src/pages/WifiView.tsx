@@ -7,6 +7,7 @@ import {
 } from "react";
 import { Link } from "react-router-dom";
 import { DeviceDrawer } from "@/components/shared/DeviceDrawer";
+import { GwnWireless } from "@/components/shared/GwnWireless";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TopBar } from "@/components/layout/TopBar";
 import { useI18n } from "@/i18n";
@@ -338,6 +339,8 @@ export default function WifiView() {
             hint={t("Clients missing AP/SSID telemetry")}
           />
         </div>
+
+        <GwnWireless key={activeLab.id} labId={activeLab.id} />
 
         <div className="grid gap-4 xl:grid-cols-[1.05fr_1.55fr]">
           <div className="space-y-4">

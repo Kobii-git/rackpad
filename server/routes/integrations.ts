@@ -1,4 +1,5 @@
 import { parseIntegrationOptions } from "../lib/integrations/options.js";
+import { writeAuditLogEntry } from "../lib/audit-log.js";
 import { assertSavedSecretCanBeReused } from "../lib/integrations/connection-endpoint.js";
 import { externalHealthWorkGeneration, beginExternalHealthWork } from "../lib/integrations/external-health-epoch.js";
 import { externalConfigurationRevision } from "../lib/integrations/external-health.js";
@@ -34,7 +35,7 @@ import {
   buildIntegrationNetworkPreview,
 } from "../lib/integrations/network-sync.js";
 import { isValidCronExpression } from "../lib/integrations/cron.js";
-import { decideProxmoxSyncReview, listProxmoxSyncReviews } from "../lib/integrations/proxmox-sync-review.js";
+import { decideProxmoxSyncReview, listProxmoxSyncReviews, proxmoxReviewRevision } from "../lib/integrations/proxmox-sync-review.js";
 import {
   runIntegrationSyncSchedule,
   withIntegrationSyncLock,
@@ -85,8 +86,28 @@ import {
   ValidationError,
 } from "../lib/validation.js";
 
+import { listGwnWireless, storeGwnWireless } from "../lib/integrations/gwn-wireless.js";
+
 const SECRET_KEY_REQUIRED_MESSAGE =
   "RACKPAD_SECRET_KEY must be configured before storing integration credentials.";
+
+function saveConnection<T extends { id: string; labId: string; options?: { autoConfirmProxmoxChanges?: boolean } } | null>(
+  actor: string, previouslyAutomatic: boolean, save: () => T,
+) {
+  return db.transaction(() => {
+    const connection = save();
+    const automatic = !!connection?.options?.autoConfirmProxmoxChanges;
+    if (connection && previouslyAutomatic !== automatic) {
+      writeAuditLogEntry({
+        user: actor, action: "integration.proxmox.sync.policy", entityType: "IntegrationConnection",
+        entityId: connection.id, labIds: [connection.labId],
+        summary: automatic ? "Enabled automatic confirmation of verified Proxmox changes in this lab."
+          : "Restored manual review of Proxmox changes.",
+      });
+    }
+    return connection;
+  })();
+}
 
 interface IntegrationDeviceSnapshot {
   importableDevices: IntegrationImportableDevice[];
@@ -96,13 +117,14 @@ interface IntegrationDeviceSnapshot {
 }
 
 function guardedHealthRequest(req: FastifyRequest, row: Record<string, unknown>) {
-  if (!INTEGRATION_PROVIDER_INFO[row.provider as IntegrationProvider].capabilities.health) return undefined;
+  if (row.provider !== "gwn" && !INTEGRATION_PROVIDER_INFO[row.provider as IntegrationProvider].capabilities.health) return undefined;
   const work = beginExternalHealthWork(String(row.id));
-  const revision = externalConfigurationRevision(row);
+  const fingerprint = row.provider === "gwn" ? integrationPreviewConnectionRevision : externalConfigurationRevision;
+  const revision = fingerprint(row);
   const isCurrent = () => {
     const latest = getIntegrationConnectionRow(String(row.id));
     const actor = getPublicUserById(req.authUser!.id);
-    return work.current() && Boolean(latest && latest.enabled && externalConfigurationRevision(latest) === revision && actor && !actor.disabled && canWriteLab(actor, String(latest.labId), fetchUserLabAccess(actor.id)));
+    return work.current() && Boolean(latest && latest.enabled && fingerprint(latest) === revision && actor && !actor.disabled && canWriteLab(actor, String(latest.labId), fetchUserLabAccess(actor.id)));
   };
   const assertCurrent = () => { if (!isCurrent()) throw new ValidationError("The connection or access changed. Retry the request.", 409, "EXTERNAL_REQUEST_OBSOLETE"); };
   return { isCurrent, assertCurrent, finish: work.finish };
@@ -128,6 +150,13 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
   app.get("/providers", async (req, reply) => {
     if (!requireAuth(req, reply)) return;
     return INTEGRATION_PROVIDERS.map((id) => INTEGRATION_PROVIDER_INFO[id]);
+  });
+
+  app.get("/gwn/wireless", async (req, reply) => {
+    if (!requireAuth(req, reply)) return;
+    const labId = requiredString(asObject(req.query), "labId", { maxLength: 80 });
+    if (!assertLabRead(req, reply, labId)) return;
+    return { snapshots: listGwnWireless(labId) };
   });
 
   app.get("/connections", async (req, reply) => {
@@ -173,10 +202,12 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
     const authSecret = authKind === "anonymous" ? null : requiredString(body, "authSecret", { maxLength: 500 });
     validateConnectionAuth(provider, authKind, authId);
 
-    const created = createIntegrationConnection({
+    const options = parseIntegrationOptions(body.options, provider);
+    if (options.autoConfirmProxmoxChanges && !requireAdmin(req, reply)) return;
+    const created = saveConnection(req.authUser.username, false, () => createIntegrationConnection({
       labId,
       provider,
-      options:parseIntegrationOptions(body.options,provider),
+      options,
       name: requiredString(body, "name", { maxLength: 120 }),
       baseUrl: requiredString(body, "baseUrl", { maxLength: 500 }),
       authKind,
@@ -196,7 +227,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
       syncHosts: optionalBoolean(body, "syncHosts") ?? true,
       syncGuests: optionalBoolean(body, "syncGuests") ?? true,
       syncWifi: optionalBoolean(body, "syncWifi") ?? true,
-    });
+    }));
 
     return reply.status(201).send(created);
   });
@@ -241,6 +272,9 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
       }
       secrets = { ...parseIntegrationConnectionSecrets(existing, inlineSecret ?? undefined), ...next };
       const inlineAuthId = optionalString(body, "authId", { maxLength: 200 });
+      if (current.provider === "gwn" && current.hasSecret && !inlineSecret &&
+          inlineAuthId !== undefined && inlineAuthId !== current.authId)
+        throw new ValidationError("Enter the GWN secret again to change the app ID.");
       if (inlineAuthId !== undefined) {
         secrets = { ...secrets, authId: inlineAuthId };
       }
@@ -306,7 +340,11 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
     };
     const assertCurrent = () => { if (!current()) throw new ValidationError("The connection or access changed. Retry the request.",409,"EXTERNAL_REQUEST_OBSOLETE"); };
     try {
-      const result = await client.test(secrets, {isCurrent:current});
+      // An upstream network may have disappeared since the last save.
+      // Discovery can list replacements. Inventory and schedules must
+      // continue to require every network in the saved selection.
+      const probe = secrets.provider === "gwn" ? { ...secrets, siteRef: null, scopeRefs: [] } : secrets;
+      const result = await client.test(probe, {isCurrent:current});
       assertCurrent();
       const scopes = client.listScopes ? await client.listScopes(secrets) : [];
       assertCurrent();
@@ -352,8 +390,14 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
         true,
       );
 
-      const updated = updateIntegrationConnection(req.params.id, {
-        options: body.options === undefined ? undefined : parseIntegrationOptions(body.options,provider),
+      const options = body.options === undefined ? undefined : parseIntegrationOptions(body.options, provider);
+      const automatic = !!parseIntegrationOptions(existing.options, provider).autoConfirmProxmoxChanges;
+      // Changing endpoints or scope can alter which devices an enabled policy
+      // updates. Only administrators may edit these connections.
+      if ((automatic || options?.autoConfirmProxmoxChanges) && !requireAdmin(req, reply)) return;
+      const updated = saveConnection(req.authUser.username, automatic, () => updateIntegrationConnection(req.params.id, {
+        // Legacy forms submit an empty options object on an unrelated edit.
+        options: provider === "proxmox" && options?.autoConfirmProxmoxChanges === undefined ? undefined : options,
         name: optionalString(body, "name", { maxLength: 120 }) ?? undefined,
         baseUrl:
           optionalString(body, "baseUrl", { maxLength: 500 }) ?? undefined,
@@ -383,7 +427,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
         syncGuests: optionalBoolean(body, "syncGuests") ?? undefined,
         syncWifi: optionalBoolean(body, "syncWifi") ?? undefined,
         clearSecret: optionalBoolean(body, "clearSecret") ?? false,
-      });
+      }));
 
       return updated;
     },
@@ -511,6 +555,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
 
       const work = guardedHealthRequest(req, existing);
       try {
+        const observedAt = new Date().toISOString();
         const inventory = await client.fetchInventory(connection, work);
         work?.assertCurrent();
         const preview = buildIntegrationNetworkPreview({
@@ -583,6 +628,9 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
               .map((entry) => entry.providerRecordId),
           },
         );
+        if (provider === "gwn" && connection.syncWifi && inventory.gwnWireless) {
+          storeGwnWireless(connection.id, observedAt, inventory.gwnWireless);
+        }
         return {
           connection: updated,
           preview,
@@ -817,7 +865,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
     if (!requireAdmin(req, reply)) return;
     const connection = getIntegrationConnectionRow(req.params.id);
     if (connection?.provider !== "proxmox") throw new ValidationError("Proxmox connection not found.", 404);
-    return listProxmoxSyncReviews(req.params.id, integrationPreviewConnectionRevision(connection));
+    return listProxmoxSyncReviews(req.params.id, proxmoxReviewRevision(connection));
   });
 
   app.post<{ Params: { id: string; deviceId: string } }>("/connections/:id/proxmox-sync-reviews/:deviceId", async (req, reply) => {
@@ -831,7 +879,7 @@ export const integrationsRoutes: FastifyPluginAsync = async (app) => {
       if (connection?.provider !== "proxmox") throw new ValidationError("Proxmox connection not found.", 404);
       if (!connection.enabled) throw new ValidationError("Enable the Proxmox connection before reviewing changes.", 409);
       decideProxmoxSyncReview({
-        connectionId: req.params.id, revision: integrationPreviewConnectionRevision(connection),
+        connectionId: req.params.id, revision: proxmoxReviewRevision(connection),
         deviceId: req.params.deviceId, decision, token, actor: req.authUser!.username,
       });
       return reply.status(204).send();

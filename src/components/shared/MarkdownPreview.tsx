@@ -289,6 +289,15 @@ function renderHeading(
   );
 }
 
+function markdownHref(target: string) {
+  try {
+    const url = new URL(target, window.location.href);
+    return ["https:", "http:", "mailto:"].includes(url.protocol) ? target : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 function renderInline(text: string, imageOpenLabel: (name: string) => string) {
   const parts: ReactNode[] = [];
   const pattern =
@@ -325,7 +334,7 @@ function renderInline(text: string, imageOpenLabel: (name: string) => string) {
       parts.push(
         <a
           key={`a-${match.index}`}
-          href={match[5]}
+          href={markdownHref(match[5])}
           target="_blank"
           rel="noreferrer"
           className="text-[var(--color-accent)] hover:underline"

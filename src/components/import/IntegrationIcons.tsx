@@ -128,6 +128,14 @@ export function IntegrationIcon({
   if (provider === "omada") {
     return <OmadaMark className={className} title={label} />;
   }
+  if (provider === "gwn") {
+    return (
+      <SvgBase className={className} title={label}>
+        <path d="M3 8a14 14 0 0 1 18 0M6 11a9.5 9.5 0 0 1 12 0M9 14a5 5 0 0 1 6 0" />
+        <circle cx="12" cy="18" r="1" />
+      </SvgBase>
+    );
+  }
   if (provider === "dockhand") {
     return <DockhandMark className={className} title={label} />;
   }

@@ -2,6 +2,7 @@ import { withAuditedDeletion } from '../lib/audited-deletion.js';
 import type { FastifyPluginAsync } from "fastify";
 import { db } from "../db.js";
 import { writeAuditLogEntry } from "../lib/audit-log.js";
+import { confirmEvidence } from "../lib/topology.js";
 import {
   decodeCableRouteWaypoints,
   decodeCableRouteGuides,
@@ -216,7 +217,8 @@ export const cablesRoutes: FastifyPluginAsync = async (app) => {
     const routeWaypoints = parseCableRouteWaypoints(body.routeWaypoints);
     const routeMode = parseCableRouteMode(body.routeMode, routeWaypoints);
     const routeGuides = parseCableRouteGuides(body.routeGuides);
-    const physicalMode = optionalBoolean(body, "physicalMode") === true;
+    const evidenceId = optionalString(body, "topologyEvidenceId", { maxLength: 80 });
+    const physicalMode = optionalBoolean(body, "physicalMode") === true || !!evidenceId;
     const confirmUnusual =
       optionalBoolean(body, "confirmUnusual") === true;
 
@@ -258,6 +260,11 @@ export const cablesRoutes: FastifyPluginAsync = async (app) => {
 
     const id = createId("l");
     db.transaction(() => {
+      const provenance = evidenceId
+        ? confirmEvidence(fromPort.labId, evidenceId, fromPortId, toPortId)
+        : null;
+      const cableNotes = provenance ? [provenance, notes].filter(Boolean).join("\n") : notes;
+      if (cableNotes && cableNotes.length > 500) throw new ValidationError("Cable notes are too long.");
       db.prepare(
         `INSERT INTO portLinks
           (id, fromPortId, toPortId, cableType, cableLength, color, notes, label, visible, routeWaypoints, routeMode, routeGuides)
@@ -269,7 +276,7 @@ export const cablesRoutes: FastifyPluginAsync = async (app) => {
         cableType ?? null,
         cableLength ?? null,
         color ?? null,
-        notes ?? null,
+        cableNotes ?? null,
         label ?? null,
         visible === false ? 0 : 1,
         JSON.stringify(routeWaypoints),
@@ -282,10 +289,11 @@ export const cablesRoutes: FastifyPluginAsync = async (app) => {
       ).run(fromPortId, toPortId);
       writeAuditLogEntry({
         user: req.authUser!.username,
-        action: physicalMode ? "port.link.physical" : "port.link",
+        action: provenance ? "port.link.topology" : physicalMode ? "port.link.physical" : "port.link",
         entityType: "PortLink",
         entityId: id,
-        summary: `Linked ${fromPort.hostname}:${fromPort.name} to ${toPort.hostname}:${toPort.name}`,
+        summary: `Linked ${fromPort.hostname}:${fromPort.name} to ${toPort.hostname}:${toPort.name}` +
+          (provenance ? " " + provenance : ""),
       });
     })();
 

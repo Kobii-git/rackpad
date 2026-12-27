@@ -5,7 +5,7 @@ real check; “manual” is not a gate and must be reviewed honestly.
 
 ## Routes and authorization
 
-- New or changed route ⇒ decide public/authenticated/admin/lab-read/lab-write,
+- New or changed route ⇒ decide public/authenticated/admin/lab-read/lab-write or scoped token,
   validate input, use parameterized SQL, and add negative authorization tests.
 - Use `requireAdmin` from `server/lib/auth.ts`; use `assertGlobalAdmin`,
   `assertLabRead`, `assertLabWrite`, and row-based variants from
@@ -26,7 +26,7 @@ real check; “manual” is not a gate and must be reviewed honestly.
 - Backup change ⇒ run schema coverage, scoped-grant round trip, compatibility,
   and atomic rejection tests against a temporary database.
 - Enforcement: `npm run test:server` enumerates SQLite tables, permits only the
-  commented `schemaVersion`/`userSessions`/`mcpTokens` exclusions, and tests round trips.
+  commented metadata, credential and authority-bound work exclusions, and tests round trips.
 
 ## Outbound network access
 

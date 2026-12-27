@@ -3,7 +3,6 @@ import { useSearchParams } from "react-router-dom";
 import {
   FileText,
   ImagePlus,
-  Pencil,
   Plus,
   Printer,
   Save,
@@ -42,7 +41,8 @@ import {
   imageSizeLimitLabel,
   readImageFileAsDataUrl,
 } from "@/lib/image-data-url";
-import { relativeTime } from "@/lib/utils";
+import { DocumentationTree, linksToPage } from "@/components/shared/DocumentationTree";
+import { DocumentationSync } from "@/components/shared/DocumentationSync";
 
 const DOC_PRINT_DATE_FORMAT = new Intl.DateTimeFormat(undefined, {
   dateStyle: "medium",
@@ -60,6 +60,7 @@ export default function DocumentationView() {
   const [pageLinks, setPageLinks] = useState<DocumentationDeviceLink[]>([]);
   const [linkDeviceId, setLinkDeviceId] = useState("");
   const [query, setQuery] = useState("");
+  const [metadata, setMetadata] = useState({ folder: "", position: 0, pageType: "", tags: "", derived: false });
   const [draftTitle, setDraftTitle] = useState("");
   const [draftContent, setDraftContent] = useState("");
   const [saving, setSaving] = useState(false);
@@ -73,12 +74,15 @@ export default function DocumentationView() {
     const normalized = query.trim().toLowerCase();
     if (!normalized) return pages;
     return pages.filter((page) =>
-      [page.title, page.content].join(" ").toLowerCase().includes(normalized),
+      [page.title, page.content, page.folder, page.pageType, ...(page.tags ?? [])]
+        .some(value => value?.toLowerCase().includes(normalized)),
     );
   }, [pages, query]);
 
   const selectedPage =
     pages.find((page) => page.id === selectedPageId) ?? pages[0];
+  const backlinks = useMemo(() => selectedPage ? pages.filter(page =>
+    page.id !== selectedPage.id && linksToPage(page.content, selectedPage.id)) : [], [pages, selectedPage]);
   const printStamp = DOC_PRINT_DATE_FORMAT.format(new Date());
 
   useEffect(() => {
@@ -88,6 +92,10 @@ export default function DocumentationView() {
       return;
     }
     setDraftTitle(selectedPage.title);
+    setMetadata({
+      folder: selectedPage.folder ?? "", position: selectedPage.position ?? 0, pageType: selectedPage.pageType ?? "",
+      tags: selectedPage.tags?.join(", ") ?? "", derived: selectedPage.derived ?? false,
+    });
     setDraftContent(selectedPage.content);
     setError("");
   }, [selectedPage, selectedPageId, setSearchParams]);
@@ -152,7 +160,9 @@ export default function DocumentationView() {
     try {
       const updated = await updateDocumentationPageRecord(selectedPage.id, {
         title: draftTitle.trim() || "Untitled documentation",
-        content: draftContent,
+        ...(draftContent === selectedPage.content ? {} : { content: draftContent }),
+        ...metadata,
+        tags: metadata.tags.split(",").map(value => value.trim()).filter(Boolean),
       });
       if (updated) setSearchParams({ pageId: updated.id }, { replace: true });
     } catch (err) {
@@ -293,32 +303,15 @@ export default function DocumentationView() {
                 className="pl-7"
               />
             </div>
+            <DocumentationSync key={lab.id} labId={lab.id} canEdit={canEdit} pages={pages}
+              dirty={Boolean(selectedPage && (draftTitle !== selectedPage.title || draftContent !== selectedPage.content ||
+                metadata.folder !== (selectedPage.folder ?? "") || metadata.position !== (selectedPage.position ?? 0) ||
+                metadata.pageType !== (selectedPage.pageType ?? "") || metadata.tags !== (selectedPage.tags?.join(", ") ?? "") ||
+                metadata.derived !== (selectedPage.derived ?? false)))} />
           </div>
-          <div className="flex-1 overflow-y-auto py-2">
-            {filteredPages.map((page) => {
-              const active = page.id === selectedPage?.id;
-              return (
-                <button
-                  key={page.id}
-                  onClick={() => setSearchParams({ pageId: page.id })}
-                  className={`w-full border-l-2 px-4 py-3 text-left transition-colors ${
-                    active
-                      ? "border-[var(--color-accent)] bg-[var(--color-surface)]"
-                      : "border-transparent hover:bg-[var(--color-surface)]/40"
-                  }`}
-                >
-                  <div className="truncate text-xs font-medium text-[var(--color-fg)]">
-                    {page.title}
-                  </div>
-                  <div className="mt-1 flex items-center justify-between gap-2">
-                    <Mono className="text-[10px] text-[var(--color-fg-subtle)]">
-                      {relativeTime(page.updatedAt)}
-                    </Mono>
-                    <Pencil className="size-3 text-[var(--color-fg-faint)]" />
-                  </div>
-                </button>
-              );
-            })}
+          <div className="flex-1 overflow-auto py-2">
+            <DocumentationTree pages={filteredPages} selectedId={selectedPage?.id} searching={Boolean(query.trim())}
+              onSelect={pageId => setSearchParams({ pageId })} />
             {filteredPages.length === 0 && (
               <div className="px-4 py-8 text-sm text-[var(--color-fg-subtle)]">
                 {t("No matching pages.")}
@@ -393,6 +386,57 @@ export default function DocumentationView() {
                       onChange={(event) => setDraftTitle(event.target.value)}
                       disabled={!canEdit}
                     />
+                    <details className="space-y-2 rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3 text-xs">
+                      <summary className="cursor-pointer break-words">
+                        {t("Metadata")} · {[metadata.folder || "/", metadata.pageType, metadata.tags,
+                          metadata.derived && t("Derived page")].filter(Boolean).join(" · ")}
+                      </summary>
+                      <fieldset disabled={!canEdit} className="grid grid-cols-2 gap-2">
+                        <label>{t("Folder")}
+                          <Input placeholder={t("Optional")} value={metadata.folder}
+                            onChange={e => setMetadata({ ...metadata, folder: e.target.value })} />
+                        </label>
+                        <label>{t("Position")}
+                          <Input type="number" min={0} max={1000000} value={metadata.position}
+                            onChange={e => setMetadata({ ...metadata, position: Number(e.target.value) })} />
+                        </label>
+                        <label>{t("Type")}
+                          <Input value={metadata.pageType} onChange={e => setMetadata({ ...metadata, pageType: e.target.value })} />
+                        </label>
+                        <label>{t("Tags (comma-separated)")}
+                          <Input value={metadata.tags} onChange={e => setMetadata({ ...metadata, tags: e.target.value })} />
+                        </label>
+                        <label className="col-span-2 flex items-center gap-2">
+                          <input type="checkbox" checked={metadata.derived}
+                            onChange={e => setMetadata({ ...metadata, derived: e.target.checked })} />
+                          {t("Derived page")}
+                        </label>
+                      </fieldset>
+                      <p className="break-all">{t("ID")} · {selectedPage.id}</p>
+                      {selectedPage.sourcePath && <p className="break-all">{t("Source")} · {selectedPage.sourcePath}</p>}
+                      {canEdit && pages.length > 1 && (
+                        <select aria-label={t("Create link")} className="rk-control w-full" value=""
+                          onChange={event => {
+                            const target = pages.find(page => page.id === event.target.value);
+                            if (!target) return;
+                            const label = target.title.replace(/[\x5b\x5d\n]/g, " ");
+                            setDraftContent(text => text + "\n[" + label + "](/documentation?pageId=" + encodeURIComponent(target.id) + ")\n");
+                          }}>
+                          <option value="">{t("Create link")}</option>
+                          {pages.filter(page => page.id !== selectedPage.id).map(page =>
+                            <option key={page.id} value={page.id}>{page.folder && page.folder + " / "}{page.title}</option>)}
+                        </select>
+                      )}
+                    </details>
+                    {backlinks.length > 0 && (
+                      <div className="flex flex-wrap gap-2 text-xs">
+                        <strong>{t("Backlinks")}</strong>
+                        {backlinks.map(page => (
+                          <button key={page.id} className="text-[var(--color-accent)] hover:underline"
+                            onClick={() => setSearchParams({ pageId: page.id })}>{page.title}</button>
+                        ))}
+                      </div>
+                    )}
                     {canEdit && (
                       <div className="rounded-[var(--radius-md)] border border-[var(--border-subtle)] p-3">
                         <div className="rk-kicker">{t("Linked devices")}</div>
@@ -459,6 +503,9 @@ export default function DocumentationView() {
                         </div>
                       </div>
                     )}
+                    <p className="text-xs text-[var(--color-fg-subtle)]">
+                      {t("Images and PDFs (up to 6 MiB each) increase SQLite and backup size. Git imports Markdown only.")}
+                    </p>
                     <DocumentationAttachments
                       key={selectedPage.id}
                       pageId={selectedPage.id}

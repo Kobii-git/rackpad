@@ -41,7 +41,8 @@ documented behavior:
   documentation, reports, users, alerts, and backups.
 - The application HTTP API primarily serves the SPA using user sessions.
   The [scoped MCP surface](MCP.md) has personal tokens, read tools, and
-  separately reviewed proposals. A versioned machine ingestion API is planned.
+  separately reviewed proposals. The [machine API](MACHINE_API.md) provides
+  lab-scoped service access, observation ingestion and signed webhooks.
 - Integration secrets are encrypted at rest, but the current key model does not
   provide transparent key rotation.
 - SQLite is appropriate for canonical inventory and operational state, but it

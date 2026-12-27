@@ -8,6 +8,22 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ### Added
 
+- Create VLANs before assigning a subnet, combine device and segment
+  filters, and see assigned addresses in Ports.
+- Arrange a logical canvas for compute, Wi-Fi and network equipment.
+  Review LLDP, CDP and forwarding evidence before confirming a cable.
+- Organize documentation into folders, keep links through moves and
+  preview a read-only GitHub Markdown sync before applying it.
+- Track uptime, maintenance, presence and inventory events. History
+  defaults to 30 days per lab, configurable from 1 to 90 days.
+- Model IPv6 prefixes and assignments, reconcile DHCP and DNS exports,
+  and optionally use Linux neighbor tables for passive IPv4 discovery.
+- Import read-only Grandstream GWN inventory and view current wireless
+  clients and AP channels. Supply DHCP data separately via JSON or API.
+- Overlay Unraid disk and array health on manual storage inventory.
+  Other NAS collectors can submit pool and dataset observations.
+- Automate lab inventory and observations through an opt-in service API
+  with scoped tokens, reviewed proposals and signed webhooks.
 - Docker and Portainer sources can discover new containers on a selected
   host. Compute groups containers by Compose project or Swarm stack.
 - Port views show observed SNMP link speed alongside configured capacity.
@@ -19,9 +35,14 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 ### Changed
 
 - Proxmox sync records observations and audit history, shows proposed edits
-  and keeps missing devices available for review.
-- Upgrades from 1.10.0 advance the database from schema 66 to 70. Keep a
+  and keeps missing devices available for review. Administrators can opt in
+  to automatically confirm verified updates in the connection's own lab.
+- Scheduled Docker and Dockhand imports support name filters, optional
+  network observations and stack grouping.
+- Upgrades from 1.10.0 advance the database from schema 66 to 79. Keep a
   pre-upgrade snapshot paired with its original image for rollback.
+  After restore, reissue service credentials, configure webhook destinations
+  again and re-enter Grandstream credentials.
 
 ### Fixed
 

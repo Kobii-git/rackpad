@@ -1,5 +1,7 @@
-import type { ExternalHealthView } from "./types";
+import type { ExternalHealthView, StorageSource } from "./types";
+import type { CanvasData, CanvasMove } from "../pages/visualizer/logical-model";
 import type {
+  AvailabilityHistoryData,
   AlertSettings,
   AdminIntegrityReport,
   AppUser,
@@ -21,11 +23,14 @@ import type {
   DiscoveredSnmpInterface,
   DocumentationAttachment,
   DocumentationPage,
+  DocumentationSource,
+  DocumentationSyncPreview,
   DockerImportSource,
   DiscoveredDevice,
   DiscoveryScanJobResponse,
   DiscoveryScanSchedule,
   DhcpScope,
+  GwnWirelessSnapshot,
   IntegrationConnection,
   ProxmoxGuestObservation,
   ProxmoxObservation,
@@ -114,6 +119,32 @@ export class ApiError extends Error {
 }
 
 export type DevicePatch = Nullable<Omit<Device, "id" | "labId">>;
+
+export const MACHINE_OPENAPI_PATH = "/api/v1/openapi.json";
+export type MachineCapability = "read" | "ingest" | "propose" | "apply";
+
+export interface ServiceObservation {
+  id: string;
+  kind: string;
+  source: string;
+  subjectId: string;
+  observedAt: string;
+  value: Record<string, unknown>;
+  conflictWith: string | null;
+}
+
+export interface MachineOverview {
+  tokens: { id: string; source: string; capabilities: MachineCapability[];
+    expiresAt: string; revokedAt: string | null; lastUsedAt: string | null }[];
+  webhooks: { id: string; name: string; createdAt: string; revision: number }[];
+  deliveries: { webhookId: string; eventId: string; name: string; kind: string; attempts: number;
+    state: "pending" | "failed" | "delivered"; nextAttemptAt: string | null;
+    lastAttemptAt: string | null; statusCode: number | null }[];
+  observations: ServiceObservation[];
+  conflicts: ServiceObservation[];
+  proposals: { id: string; source: string; kind: string; expiresAt: string; appliedAt: string | null;
+    batch: Record<string, unknown>; summary: Record<string, unknown> }[];
+}
 
 export interface McpTokenRecord {
   id: string;
@@ -244,7 +275,7 @@ export type ReferenceImagePatch = Nullable<
   Pick<ReferenceImage, "label" | "notes" | "face">
 >;
 export type DocumentationPagePatch = Nullable<
-  Pick<DocumentationPage, "title" | "content">
+  Pick<DocumentationPage, "title" | "content" | "folder" | "position" | "tags" | "pageType" | "derived">
 >;
 export type LabPatch = Nullable<Omit<Lab, "id">>;
 export type RoomPatch = Nullable<Omit<Room, "id" | "labId">>;
@@ -294,6 +325,7 @@ export type PortLinkBulkPatch = Nullable<
 >;
 export type PortLinkCreate = Omit<PortLink, "id"> & {
   id?: string;
+  topologyEvidenceId?: string;
   physicalMode?: boolean;
   confirmUnusual?: boolean;
 };
@@ -349,7 +381,7 @@ export type DiscoveredDevicePatch = Nullable<
   >
 >;
 export type DiscoveryScanSchedulePatch = Nullable<
-  Pick<DiscoveryScanSchedule, "name" | "cidr" | "intervalMs" | "enabled">
+  Pick<DiscoveryScanSchedule, "name" | "cidr" | "neighborInterface" | "intervalMs" | "enabled">
 >;
 export type WifiControllerPatch = Nullable<
   Pick<
@@ -577,7 +609,107 @@ export interface ReferenceLookupResult {
   endpoints: Array<{ portId: string; portName: string; deviceId: string; hostname: string; labId: string }>;
 }
 
+export type IPv6Prefix = { id: string; labId: string; cidr: string; name: string; vlanId: string | null };
+export type IPv6Address = {
+  id: string; labId: string; prefixId: string; deviceId: string; ipAddress: string; hostname: string | null;
+  scope: "global" | "link-local" | "unique-local" | "loopback";
+};
+export type IpamObservation = {
+  source: string; firstSeen: string; lastSeen: string; retiredAt: string | null;
+  record: { kind: "dhcp.lease" | "dhcp.reservation"; subjectId: string;
+    value: { ipAddress: string; macAddress: string; hostname?: string | null; expiresAt?: string | null; state?: string;
+      vlanNumber?: number; ssid?: string } }
+    | { kind: "dns.record"; value: { type: "A" | "AAAA" | "CNAME" | "PTR"; name: string; value: string } };
+};
+export type IpamDifference = {
+  issueKey: string; ipAddress: string | null; status: "matched" | "unplanned" | "missing" | "conflict" | "stale";
+  kind: IpamObservation["record"]["kind"] | "assignment"; expected: string | null;
+  observation: IpamObservation | null;
+  plan: { id: string; subnetId: string; ipAddress: string; deviceId: string | null;
+    hostname: string | null; macAddress: string | null; allocationMode: string } | null;
+};
+export type IpamReviewData = {
+  prefixes: IPv6Prefix[]; addresses: IPv6Address[]; rows: IpamDifference[];
+  inactiveExceptions: { issueKey: string; reason: string; createdAt: string }[];
+  history: IpamObservation[]; retentionDays: number;
+};
+
+export type TopologyCandidate = {
+  id: string;
+  fromDeviceId: string;
+  fromPortId: string;
+  peerDeviceId: string;
+  peerPortId: string | null;
+  observedAt: string;
+  sources: string[];
+};
+export type TopologyResult = {
+  deviceId: string;
+  status: "ok" | "partial" | "unconfigured" | "failed" | "busy" | "changed";
+  count: number;
+};
+export type TopologyReview = {
+  enabled: boolean;
+  configured: string[];
+  excluded: string[];
+  interfaces: string[];
+  available: string[];
+  candidates: TopologyCandidate[];
+};
+
 export const api = {
+  getTopology(labId: string, signal?: AbortSignal) {
+    return request<TopologyReview>(`/topology/${encodeURIComponent(labId)}`, { signal });
+  },
+  syncTopology(labId: string, deviceIds: string[]) {
+    return request<TopologyReview & { results: TopologyResult[] }>(`/topology/${encodeURIComponent(labId)}/sync`, {
+      method: "POST", body: JSON.stringify({ deviceIds }),
+    });
+  },
+  dismissTopology(labId: string, id: string) {
+    return request<TopologyReview>(`/topology/${encodeURIComponent(labId)}/dismiss/${encodeURIComponent(id)}`, {
+      method: "POST",
+    });
+  },
+  excludeTopologyPort(labId: string, portId: string, excluded: boolean) {
+    return request<TopologyReview>(`/topology/${encodeURIComponent(labId)}/exclusions/${encodeURIComponent(portId)}`, {
+      method: "PUT", body: JSON.stringify({ excluded }),
+    });
+  },
+  ipamReview(labId: string, signal?: AbortSignal) {
+    return request<IpamReviewData>(`/ipam/reconciliation?${new URLSearchParams({ labId })}`, { signal });
+  },
+  ipv6Addresses(labId: string, deviceId: string, signal?: AbortSignal) {
+    return request<IPv6Address[]>(`/ipam/ipv6/addresses?${new URLSearchParams({ labId, deviceId })}`, { signal });
+  },
+  savePrefix(input: Omit<IPv6Prefix, "id"> & { id?: string }) {
+    return request<IPv6Prefix>("/ipam/ipv6/prefixes", { method: "POST", body: JSON.stringify(input) });
+  },
+  saveIpv6Address(input: Omit<IPv6Address, "id" | "scope"> & { id?: string }) {
+    return request<Omit<IPv6Address, "scope">>("/ipam/ipv6/addresses", { method: "POST", body: JSON.stringify(input) });
+  },
+  removeIpv6(kind: "addresses" | "prefixes", labId: string, id: string) {
+    return request<void>(`/ipam/ipv6/${kind}/${encodeURIComponent(id)}?${new URLSearchParams({ labId })}`, { method: "DELETE" });
+  },
+  importIpam(labId: string, batch: Record<string, unknown>) {
+    return request<{ inserted: number; unchanged: number; retired: number }>("/ipam/reconciliation/import", {
+      method: "POST", body: JSON.stringify({ ...batch, labId }),
+    });
+  },
+  expectIpam(labId: string, issueKey: string, reason: string | null) {
+    return request<void>("/ipam/reconciliation/expected", {
+      method: "POST", body: JSON.stringify({ labId, issueKey, reason }),
+    });
+  },
+  getLogicalCanvas(labId: string, signal?: AbortSignal) {
+    return request<CanvasData>(`/logical-canvas/${encodeURIComponent(labId)}`, { signal });
+  },
+  moveLogicalNode(labId: string, move: CanvasMove) {
+    return request<void>(`/logical-canvas/${encodeURIComponent(labId)}`, {
+      method: "PUT",
+      body: JSON.stringify(move),
+    });
+  },
   getFloorplan(roomId: string) {
     return request<RoomFloorplan>(`/floorplans/${encodeURIComponent(roomId)}`);
   },
@@ -598,6 +730,35 @@ export const api = {
   },
   generateReference(kind: "device" | "cable", id: string) {
     return request<{ kind: "device" | "cable"; id: string; publicReference: string }>(`/references/${kind}/${encodeURIComponent(id)}`, { method: "POST" });
+  },
+  getMachineOverview(labId: string) {
+    return request<MachineOverview>(`/admin/machine/${encodeURIComponent(labId)}`);
+  },
+  createServiceToken(labId: string, source: string, capabilities: MachineCapability[], expiresInDays: number) {
+    return request<{ token: string }>(`/admin/machine/${encodeURIComponent(labId)}/tokens`, {
+      method: "POST", body: JSON.stringify({ source, capabilities, expiresInDays }),
+    });
+  },
+  createWebhook(labId: string, name: string, url: string) {
+    return request<{ secret: string }>(`/admin/machine/${encodeURIComponent(labId)}/webhooks`, {
+      method: "POST", body: JSON.stringify({ name, url }),
+    });
+  },
+  rotateMachineCredential(labId: string, type: "tokens" | "webhooks", id: string, days: number) {
+    return request<{ secret?: string; token?: string }>(
+      `/admin/machine/${encodeURIComponent(labId)}/${type}/${encodeURIComponent(id)}/rotate`, {
+        method: "POST", body: type === "tokens" ? JSON.stringify({ expiresInDays: days }) : undefined,
+      });
+  },
+  removeMachineCredential(labId: string, type: "tokens" | "webhooks", id: string) {
+    return request<{ id: string }>(`/admin/machine/${encodeURIComponent(labId)}/${type}/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+  applyMachineProposal(labId: string, id: string) {
+    return request<{ id: string }>(`/admin/machine/${encodeURIComponent(labId)}/proposals/${encodeURIComponent(id)}/apply`, {
+      method: "POST",
+    });
   },
   listMcpTokens() {
     return request<McpTokenRecord[]>("/mcp-tokens");
@@ -852,6 +1013,25 @@ export const api = {
 
   getDocumentationPages(params?: { labId?: string }) {
     return request<DocumentationPage[]>("/documentation", undefined, params);
+  },
+
+  getDocumentationSources(labId: string) {
+    return request<DocumentationSource[]>("/documentation/git/sources", undefined, { labId });
+  },
+
+  previewDocumentationSource(body: Pick<DocumentationSource, "labId" | "repository" | "branch" | "root"> & {
+    token?: string;
+    mapping?: Record<string, string>;
+  }) {
+    return request<DocumentationSyncPreview>("/documentation/git/preview", {
+      method: "POST", body: JSON.stringify(body),
+    });
+  },
+
+  applyDocumentationSource(labId: string, previewId: string) {
+    return request<{ changed: number }>("/documentation/git/apply", {
+      method: "POST", body: JSON.stringify({ labId, previewId }),
+    });
   },
 
   getDocumentationAttachments(pageId: string, signal?: AbortSignal) {
@@ -1365,6 +1545,24 @@ export const api = {
     return request<void>(`/storage/drive-slots/${id}`, { method: "DELETE" });
   },
 
+  getStorageObservations(labId: string, signal?: AbortSignal) {
+    return request<StorageSource[]>(`/storage/observations/${encodeURIComponent(labId)}`, { signal });
+  },
+  saveStorageSource(labId: string, deviceId: string, data: { endpoint: string; enabled: boolean; apiKey?: string; clearKey?: boolean }) {
+    return request<void>(`/storage/observations/${encodeURIComponent(labId)}/${encodeURIComponent(deviceId)}`, {
+      method: "PUT", body: JSON.stringify(data),
+    });
+  },
+  mapStorageDisk(labId: string, deviceId: string, data: { diskKey: string; driveId: string | null; automatic: boolean }) {
+    return request<void>(`/storage/observations/${encodeURIComponent(labId)}/${encodeURIComponent(deviceId)}/mapping`, {
+      method: "PUT", body: JSON.stringify(data),
+    });
+  },
+  refreshStorage(labId: string, deviceId: string) {
+    return request<void>(`/storage/observations/${encodeURIComponent(labId)}/${encodeURIComponent(deviceId)}/refresh`, {
+      method: "POST",
+    });
+  },
   getStorageDrives(params?: { labId?: string; deviceId?: string }) {
     return request<StorageDrive[]>("/storage/drives", undefined, params);
   },
@@ -1523,9 +1721,16 @@ export const api = {
     return request<DockerStackMember[]>("/imports/docker/stacks", { signal }, { labId });
   },
 
+  addDockhandSource(input: {
+    labId: string; connectionId: string; environmentId: number;
+    autoImportHostDeviceId: string; inventoryOptions: DockerImportSource["inventoryOptions"];
+  }) {
+    return request<DockerImportSource>("/imports/docker/dockhand", { method: "POST", body: JSON.stringify(input) });
+  },
+
   updateDockerImportSource(
     id: string,
-    input: { enabled?: boolean; verifyTls?: boolean; autoImportHostDeviceId?: string | null },
+    input: Partial<Pick<DockerImportSource, "enabled" | "verifyTls" | "autoImportHostDeviceId" | "inventoryOptions">>,
   ) {
     return request<DockerImportSource>(`/imports/docker/sources/${id}`, {
       method: "PATCH",
@@ -1831,6 +2036,22 @@ export const api = {
     });
   },
 
+  getAvailabilityHistory(params: { labId: string; deviceId?: string; monitorId?: string; before?: number }) {
+    return request<AvailabilityHistoryData>("/device-monitors/history", undefined, params);
+  },
+
+  setAvailabilityPolicy(body: { labId: string; retentionDays: number; notifyInventory: boolean }) {
+    return request<AvailabilityHistoryData["policy"]>("/device-monitors/history/settings", {
+      method: "POST", body: JSON.stringify(body),
+    });
+  },
+
+  setMaintenance(body: { deviceId: string; startsAt?: string; endsAt: string | null }) {
+    return request<{ ok: boolean }>("/device-monitors/history/maintenance", {
+      method: "POST", body: JSON.stringify(body),
+    });
+  },
+
   getDeviceMonitors(params?: { deviceId?: string }) {
     return request<DeviceMonitor[]>("/device-monitors", undefined, params);
   },
@@ -2078,6 +2299,12 @@ export const api = {
     return request<void>(`/snmp-sync/schedules/${id}`, { method: "DELETE" });
   },
 
+  getGwnWireless(labId: string, signal?: AbortSignal) {
+    return request<{ snapshots: GwnWirelessSnapshot[] }>(
+      "/integrations/gwn/wireless", { signal }, { labId },
+    );
+  },
+
   getIntegrationProviders() {
     return request<IntegrationProviderInfo[]>("/integrations/providers");
   },
@@ -2300,7 +2527,7 @@ export const api = {
     return request<DiscoveredDevice[]>("/discovery", undefined, params);
   },
 
-  scanDiscoveredDevices(body: { labId: string; cidr: string }) {
+  scanDiscoveredDevices(body: { labId: string; cidr: string; neighborInterface?: string | null }) {
     return request<DiscoveryScanJobResponse>("/discovery/scan", {
       method: "POST",
       body: JSON.stringify(body),
