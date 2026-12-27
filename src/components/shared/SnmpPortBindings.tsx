@@ -12,7 +12,7 @@ export function SnmpPortBindings({ deviceId, ports, monitors, onApplied }: {
 }) {
   const { t } = useI18n();
   const [selected, setSelected] = useState<number>();
-  const [destination, setDestination] = useState<string | null>();
+  const [choice, setChoice] = useState<{ snapshot: string; portId: string | null }>();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const interfaces = monitors.filter(monitor =>
@@ -25,6 +25,13 @@ export function SnmpPortBindings({ deviceId, ports, monitors, onApplied }: {
   const ifIndex = selected && indices.includes(selected) ? selected : indices[0]!;
   const bound = ports.filter(port => port.snmpIfIndex === ifIndex);
   const linked = interfaces.filter(monitor => monitor.snmpIfIndex === ifIndex);
+  const expectedPortIds = bound.map(port => port.id).sort();
+  const expectedMonitorPorts = Object.fromEntries(linked.map(monitor => [monitor.id, monitor.portId ?? null]));
+  const snapshot = JSON.stringify([ifIndex, expectedPortIds, expectedMonitorPorts]);
+  // A reload or deletion can change the reviewed interface without a select event.
+  const destination = choice?.snapshot === snapshot && (choice.portId === null ||
+    ports.some(port => port.id === choice.portId && (port.snmpIfIndex == null || port.snmpIfIndex === ifIndex)))
+    ? choice.portId : undefined;
   const selectClass = "max-w-full rounded-[var(--radius-sm)] border border-[var(--color-line)] bg-[var(--color-bg)] p-2";
 
   async function apply() {
@@ -34,10 +41,9 @@ export function SnmpPortBindings({ deviceId, ports, monitors, onApplied }: {
     try {
       await api.setSnmpPortBinding({
         deviceId, ifIndex, portId: destination,
-        expectedPortIds: bound.map(port => port.id).sort(),
-        expectedMonitorPorts: Object.fromEntries(linked.map(monitor => [monitor.id, monitor.portId ?? null])),
+        expectedPortIds, expectedMonitorPorts,
       });
-      setDestination(undefined);
+      setChoice(undefined);
       await onApplied();
     } catch (err) {
       setError(err instanceof Error ? err.message : t("Applying the preview failed."));
@@ -55,7 +61,7 @@ export function SnmpPortBindings({ deviceId, ports, monitors, onApplied }: {
           {t("ifIndex")}
           <select className={selectClass} disabled={saving} value={ifIndex} onChange={event => {
             setSelected(Number(event.target.value));
-            setDestination(undefined);
+            setChoice(undefined);
             setError("");
           }}>
             {indices.map(index => <option key={index}>{index}</option>)}
@@ -70,7 +76,7 @@ export function SnmpPortBindings({ deviceId, ports, monitors, onApplied }: {
         <div className="flex flex-wrap items-center gap-2">
           <select aria-label={t("Select a port")} className={selectClass} disabled={saving}
             value={destination === undefined ? "" : destination ?? "-"}
-            onChange={event => setDestination(event.target.value === "-" ? null : event.target.value)}>
+            onChange={event => setChoice({ snapshot, portId: event.target.value === "-" ? null : event.target.value })}>
             <option disabled value="">{t("Select a port")}</option>
             <option value="-">{t("None")}</option>
             {ports.map(port => (
@@ -83,7 +89,7 @@ export function SnmpPortBindings({ deviceId, ports, monitors, onApplied }: {
             {saving ? t("Saving...") : t("Apply changes")}
           </Button>
         </div>
-        {error && <p role="alert" className="text-[var(--color-danger)]">{error}</p>}
+        {error && <p role="alert" className="text-[var(--color-err)]">{error}</p>}
       </div>
     </details>
   );
