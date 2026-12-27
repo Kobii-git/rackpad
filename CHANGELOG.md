@@ -6,6 +6,8 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## 1.11.0-beta.0
+
 ### Added
 
 - Create VLANs before assigning a subnet, combine device and segment

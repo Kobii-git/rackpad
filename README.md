@@ -30,6 +30,10 @@ devices, ports, cables, Networks/IPAM, storage, Wi-Fi, compute, discovery,
 monitoring, documentation, images, integrations, reports, labs, and
 administration into one clean app.
 
+This branch prepares **v1.11.0-beta.0** for Docker testing. The
+[beta notes](docs/releases/v1.11.0-beta.0.md) cover the schema 79 upgrade,
+rollback and outstanding hardware checks.
+
 The stable release is **v1.10.0**. Read the [upgrade and rollback notes](docs/releases/v1.10.0.md)
 before upgrading. Confirm the published tag and artifacts on
 [GitHub Releases](https://github.com/Kobii-git/rackpad/releases).
