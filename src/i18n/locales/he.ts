@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const he = {
   "Proxmox observations": "תצפיות Proxmox",
+  "Proxmox sync review": "סקירת סנכרון Proxmox",
   "Proxmox VMID": "VMID של המכונה האורחת ב־Proxmox",
   "No linked Proxmox guests.": "אין מכונות אורחות מקושרות ב־Proxmox.",
   "Last successful collection": "האיסוף המוצלח האחרון",
@@ -355,6 +356,7 @@ export const he = {
   "Import container": "מיכל ייבוא",
   "Preview containers": "תצוגה מקדימה של מיכלים",
   "Select a container": "בחר מיכל",
+  "Auto-import host": "מארח לייבוא אוטומטי",
   "Select a host device": "בחר מכשיר מארח",
   "Imported container {name}.": "מיכל מיובא {name}.",
   "Subnet": "תת-רשת",
@@ -505,6 +507,7 @@ export const he = {
   "Rear": "אחורי",
   "Face": "צד",
   "Speed": "מהירות",
+  "Observed link speed": "מהירות קישור שנמדדה",
   "Mode": "מצב",
   "Linked to": "מקושר ל",
   "Select": "בחירה",
@@ -833,6 +836,8 @@ export const he = {
   "Unassign": "إلغاء التعيين",
   "{count} assigned": "{count} הוקצה",
   "VMs": "VMs",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "حاويات",
   "Reservations": "حجوزات",
   "New subnet": "רשת משנה חדשה",

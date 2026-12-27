@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const fa = {
   "Proxmox observations": "مشاهدات Proxmox",
+  "Proxmox sync review": "بازبینی همگام‌سازی Proxmox",
   "Proxmox VMID": "شناسه VMID مهمان Proxmox",
   "No linked Proxmox guests.": "هیچ مهمان Proxmox پیوند داده نشده است.",
   "Last successful collection": "آخرین گردآوری موفق",
@@ -355,6 +356,7 @@ export const fa = {
   "Import container": "کانتینر وارداتی",
   "Preview containers": "پیش نمایش کانتینرها",
   "Select a container": "یک ظرف انتخاب کنید",
+  "Auto-import host": "میزبان وارد کردن خودکار",
   "Select a host device": "یک دستگاه میزبان را انتخاب کنید",
   "Imported container {name}.": "ظرف {name} وارد شده است.",
   "Subnet": "زیرشبکه",
@@ -505,6 +507,7 @@ export const fa = {
   "Rear": "عقب",
   "Face": "سمت",
   "Speed": "سرعت",
+  "Observed link speed": "سرعت پیوند مشاهده‌شده",
   "Mode": "حالت",
   "Linked to": "متصل به",
   "Select": "انتخاب",
@@ -833,6 +836,8 @@ export const fa = {
   "Unassign": "إلغاء التعيين",
   "{count} assigned": "{count} اختصاص داده شد",
   "VMs": "ماشین های مجازی",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "حاويات",
   "Reservations": "حجوزات",
   "New subnet": "زیر شبکه جدید",

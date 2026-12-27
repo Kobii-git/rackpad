@@ -29,6 +29,7 @@ import type {
   IntegrationConnection,
   ProxmoxGuestObservation,
   ProxmoxObservation,
+  ProxmoxSyncReview,
   IntegrationAutoSyncMode,
   IntegrationDeviceSyncResult,
   IntegrationInventoryResponse,
@@ -192,9 +193,20 @@ export interface DockerContainerPreview {
   status: string;
 }
 
+export interface DockerStackMember {
+  deviceId: string;
+  sourceId: string;
+  sourceName: string;
+  kind: "compose" | "swarm";
+  name: string;
+}
+
 export interface DockerStatusSyncResult {
   sources: number;
   updated: number;
+  created: number;
+  recreated: number;
+  skipped: number;
   missing: number;
   failed: number;
   devices: Device[];
@@ -1497,9 +1509,13 @@ export const api = {
     });
   },
 
+  getDockerStackMembers(labId: string, signal: AbortSignal) {
+    return request<DockerStackMember[]>("/imports/docker/stacks", { signal }, { labId });
+  },
+
   updateDockerImportSource(
     id: string,
-    input: { enabled?: boolean; verifyTls?: boolean },
+    input: { enabled?: boolean; verifyTls?: boolean; autoImportHostDeviceId?: string | null },
   ) {
     return request<DockerImportSource>(`/imports/docker/sources/${id}`, {
       method: "PATCH",
@@ -2147,6 +2163,14 @@ export const api = {
 
   getProxmoxObservations(id: ID, signal?: AbortSignal) {
     return request<ProxmoxObservation[]>(`/integrations/connections/${id}/proxmox-observations`, { signal });
+  },
+  getProxmoxSyncReviews(id: ID, signal?: AbortSignal) {
+    return request<ProxmoxSyncReview[]>(`/integrations/connections/${encodeURIComponent(id)}/proxmox-sync-reviews`, { signal });
+  },
+  decideProxmoxSyncReview(id: ID, deviceId: ID, decision: "apply" | "dismiss", token: string, signal?: AbortSignal) {
+    return request<void>(`/integrations/connections/${encodeURIComponent(id)}/proxmox-sync-reviews/${encodeURIComponent(deviceId)}`, {
+      method: "POST", body: JSON.stringify({ decision, token }), signal,
+    });
   },
   previewProxmoxObservation(id: ID, vmid: number, signal?: AbortSignal) {
     return request<ProxmoxGuestObservation>(`/integrations/connections/${id}/proxmox-observations/preview`, {

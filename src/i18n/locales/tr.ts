@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const tr = {
   "Proxmox observations": "Proxmox gözlemleri",
+  "Proxmox sync review": "Proxmox eşitlemesini incele",
   "Proxmox VMID": "Proxmox konuğunun VMID değeri",
   "No linked Proxmox guests.": "Bağlı Proxmox konuğu yok.",
   "Last successful collection": "Son başarılı veri toplama",
@@ -355,6 +356,7 @@ export const tr = {
   "Import container": "Konteyneri içe aktar",
   "Preview containers": "Kapsayıcıları önizle",
   "Select a container": "Bir kapsayıcı seçin",
+  "Auto-import host": "Otomatik içe aktarma konağı",
   "Select a host device": "Bir ana cihaz seçin",
   "Imported container {name}.": "İçe aktarılan kapsayıcı {name}.",
   "Subnet": "Alt ağ",
@@ -505,6 +507,7 @@ export const tr = {
   "Rear": "Arka",
   "Face": "Taraf",
   "Speed": "Hız",
+  "Observed link speed": "Gözlemlenen bağlantı hızı",
   "Mode": "Mod",
   "Linked to": "Bağlı",
   "Select": "Seç",
@@ -833,6 +836,8 @@ export const tr = {
   "Unassign": "Zuweisung aufheben",
   "{count} assigned": "{count} atandı",
   "VMs": "VM'ler",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "Container",
   "Reservations": "Reservierungen",
   "New subnet": "Yeni alt ağ",

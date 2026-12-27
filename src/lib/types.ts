@@ -624,6 +624,20 @@ export interface IntegrationScope {
 
 export type IntegrationAutoSyncMode = "merge" | "skip";
 
+export interface ProxmoxSyncReview {
+  deviceId: string;
+  hostname: string;
+  labName: string;
+  observedAt: string;
+  missingSince: string | null;
+  token: string;
+  changes: Array<{
+    field: "hostname" | "cpuCores" | "memoryGb" | "storageGb";
+    before: string | number | null;
+    after: string | number;
+  }>;
+}
+
 export interface ProxmoxGuestObservation {
   vmid: number;
   sourceId: string;
@@ -1075,6 +1089,7 @@ export interface DockerImportSource {
   hasToken: boolean;
   enabled: boolean;
   verifyTls: boolean;
+  autoImportHostDeviceId: ID | null;
   lastSyncAt?: string | null;
   lastSyncStatus?: string | null;
   lastSyncMessage?: string | null;
@@ -1182,6 +1197,7 @@ export interface DiscoveredSnmpInterface {
 }
 
 export interface DeviceMonitor {
+  observedLinkSpeedMbps?: number | null;
   pendingAlertKind?: "down" | "recovery" | "repeat" | null;
   pendingAlertAt?: string | null;
   lastAlertAttemptAt?: string | null;

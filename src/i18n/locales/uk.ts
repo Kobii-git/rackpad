@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const uk = {
   "Proxmox observations": "Спостереження Proxmox",
+  "Proxmox sync review": "Перевірка синхронізації Proxmox",
   "Proxmox VMID": "VMID гостьової системи Proxmox",
   "No linked Proxmox guests.": "Немає прив’язаних гостьових систем Proxmox.",
   "Last successful collection": "Останній успішний збір",
@@ -355,6 +356,7 @@ export const uk = {
   "Import container": "Імпортний контейнер",
   "Preview containers": "Попередній перегляд контейнерів",
   "Select a container": "Виберіть контейнер",
+  "Auto-import host": "Хост для автоматичного імпорту",
   "Select a host device": "Виберіть хост-пристрій",
   "Imported container {name}.": "Імпортований контейнер {name}.",
   "Subnet": "Підмережа",
@@ -505,6 +507,7 @@ export const uk = {
   "Rear": "Ззаду",
   "Face": "Сторона",
   "Speed": "Швидкість",
+  "Observed link speed": "Спостережена швидкість з’єднання",
   "Mode": "Режим",
   "Linked to": "Пов'язано з",
   "Select": "Обрати",
@@ -833,6 +836,8 @@ export const uk = {
   "Unassign": "Zuweisung aufheben",
   "{count} assigned": "{count} призначено",
   "VMs": "віртуальні машини",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "Container",
   "Reservations": "Reservierungen",
   "New subnet": "Нова підмережа",

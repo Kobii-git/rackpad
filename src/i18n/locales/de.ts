@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const de = {
   "Proxmox observations": "Proxmox-Beobachtungen",
+  "Proxmox sync review": "Proxmox-Synchronisierung prüfen",
   "Proxmox VMID": "VMID des Proxmox-Gasts",
   "No linked Proxmox guests.": "Keine verknüpften Proxmox-Gäste.",
   "Last successful collection": "Letzte erfolgreiche Erfassung",
@@ -355,6 +356,7 @@ export const de = {
   "Import container": "Container importieren",
   "Preview containers": "Vorschau der Container",
   "Select a container": "Wählen Sie einen Container aus",
+  "Auto-import host": "Host für automatischen Import",
   "Select a host device": "Wählen Sie ein Hostgerät aus",
   "Imported container {name}.": "Importierter Container {name}.",
   "Subnet": "Subnetz",
@@ -505,6 +507,7 @@ export const de = {
   "Rear": "Hinten",
   "Face": "Seite",
   "Speed": "Geschwindigkeit",
+  "Observed link speed": "Gemeldete Link-Geschwindigkeit",
   "Mode": "Modus",
   "Linked to": "Verbunden mit",
   "Select": "Auswählen",
@@ -833,6 +836,8 @@ export const de = {
   "Unassign": "Zuweisung aufheben",
   "{count} assigned": "{count} zugewiesen",
   "VMs": "VMs",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "Container",
   "Reservations": "Reservierungen",
   "New subnet": "Neues Subnetz",

@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const hi = {
   "Proxmox observations": "Proxmox अवलोकन",
+  "Proxmox sync review": "Proxmox सिंक की समीक्षा",
   "Proxmox VMID": "Proxmox गेस्ट का VMID",
   "No linked Proxmox guests.": "कोई Proxmox गेस्ट लिंक नहीं है।",
   "Last successful collection": "पिछला सफल संग्रह",
@@ -355,6 +356,7 @@ export const hi = {
   "Import container": "कंटेनर आयात करें",
   "Preview containers": "कंटेनरों का पूर्वावलोकन करें",
   "Select a container": "एक कंटेनर चुनें",
+  "Auto-import host": "स्वचालित आयात का होस्ट",
   "Select a host device": "एक होस्ट डिवाइस चुनें",
   "Imported container {name}.": "आयातित कंटेनर {name}।",
   "Subnet": "सबनेट",
@@ -505,6 +507,7 @@ export const hi = {
   "Rear": "पीछे",
   "Face": "तरफ़",
   "Speed": "गति",
+  "Observed link speed": "देखी गई लिंक गति",
   "Mode": "मोड",
   "Linked to": "से जुड़ा",
   "Select": "चुनें",
@@ -833,6 +836,8 @@ export const hi = {
   "Unassign": "असाइन हटाएँ",
   "{count} assigned": "已分配 {count} 个",
   "VMs": "वीएम",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "容器",
   "Reservations": "保留",
   "New subnet": "新子网",

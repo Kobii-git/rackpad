@@ -142,6 +142,166 @@ test("both rows show SNMP markers and monitor actions stay inside the form", asy
   }
 });
 
+test("port views distinguish observed link speed from configured capacity", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const deviceResponse = await request.post("/api/devices", {
+    headers,
+    data: { labId: "lab_home", hostname: `speed-${crypto.randomUUID()}`, deviceType: "switch", placement: "room" },
+  });
+  expect(deviceResponse.status()).toBe(201);
+  const deviceId = (await deviceResponse.json()).id as string;
+  try {
+    const port = await request.post("/api/ports", {
+      headers, data: { deviceId, name: "Speed fixture", kind: "rj45", linkState: "up", speed: "2.5G" },
+    });
+    expect(port.status()).toBe(201);
+    const portId = (await port.json()).id as string;
+    const monitor = await request.post("/api/device-monitors", {
+      headers,
+      data: {
+        deviceId, name: "Fixture link", type: "snmp", target: "10.234.40.2", portId,
+        snmpOid: "1.3.6.1.2.1.2.2.1.8.11", snmpIfIndex: 11, enabled: true,
+      },
+    });
+    expect(monitor.ok()).toBeTruthy();
+    const monitorId = (await monitor.json()).id as string;
+
+    const checkedAt = "2026-12-26T12:00:00.000Z";
+    let observedLinkSpeedMbps: number | null = 1000;
+    await page.route("**/api/device-monitors", async route => {
+      const response = await route.fetch();
+      const monitors = await response.json() as Array<{ id: string }>;
+      await route.fulfill({
+        response,
+        json: monitors.map(entry => entry.id === monitorId
+          ? { ...entry, lastCheckAt: checkedAt, observedLinkSpeedMbps }
+          : entry),
+      });
+    });
+
+    for (const url of [`/devices/${deviceId}?tab=ports`, `/ports?deviceId=${deviceId}`]) {
+      await page.goto(url);
+      const gridPort = page.getByRole("button", { name: /^Speed fixture\b/ });
+      await expect(gridPort).toContainText("2.5G");
+      await expect(gridPort).toContainText("SNMP 1 Gbps");
+      const row = page.getByRole("row").filter({ hasText: "Speed fixture" });
+      await expect(row).toContainText("Capacity 2.5G");
+      await expect(row).toContainText("Observed link speed 1 Gbps");
+      await expect(row.locator("time")).toHaveAttribute("datetime", checkedAt);
+      await gridPort.hover();
+      await expect(page.getByRole("tooltip")).toContainText("Observed link speed 1 Gbps");
+    }
+
+    observedLinkSpeedMbps = null;
+    await page.reload();
+    const row = page.getByRole("row").filter({ hasText: "Speed fixture" });
+    await expect(row).toContainText("Capacity 2.5G");
+    await expect(row).not.toContainText("Observed link speed");
+    await expect(page.getByRole("button", { name: /^Speed fixture\b/ })).not.toContainText("1 Gbps");
+  } finally {
+    await request.delete(`/api/devices/${deviceId}`, { headers });
+  }
+});
+
+test("Docker auto-import host can be selected and cleared on a saved source", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const response = await request.post("/api/devices", {
+    headers,
+    data: { labId: "lab_home", hostname: "scheduled-docker-test-host", deviceType: "server" },
+  });
+  expect(response.status()).toBe(201);
+  const host = await response.json() as { id: string };
+  const source = {
+    id: "e2e-docker-source", labId: "lab_home", name: "Fixture Docker source",
+    endpoint: "https://docker.example.test", hasToken: false, enabled: true, verifyTls: true,
+    autoImportHostDeviceId: null as string | null,
+    lastSyncMessage: "Synced 1 container(s), 1 recreated, 1 imported, 0 missing, 0 skipped.",
+  };
+  const saved: Array<string | null> = [];
+  try {
+    await page.route("**/api/imports/docker/sources?*", route => route.fulfill({ json: [source] }));
+    await page.route(`**/api/imports/docker/sources/${source.id}`, async route => {
+      expect(route.request().method()).toBe("PATCH");
+      source.autoImportHostDeviceId = route.request().postDataJSON().autoImportHostDeviceId;
+      saved.push(source.autoImportHostDeviceId);
+      await route.fulfill({ json: source });
+    });
+    await page.goto("/imports");
+    const control = page.getByLabel("Auto-import host");
+    await expect(control).toHaveValue("");
+    await expect(page.getByText(source.lastSyncMessage)).toBeVisible();
+    await control.selectOption(host.id);
+    await expect.poll(() => saved).toEqual([host.id]);
+    await expect(control).toBeEnabled();
+    await expect(control).toHaveValue(host.id);
+    await control.selectOption("");
+    await expect.poll(() => saved).toEqual([host.id, null]);
+    await expect(control).toHaveValue("");
+  } finally {
+    await request.delete(`/api/devices/${host.id}`, { headers });
+  }
+});
+
+test("Docker stacks group containers by host and saved source in Compute", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const ids: string[] = [];
+  const createDevice = async (
+    hostname: string,
+    deviceType: string,
+    parentDeviceId?: string,
+  ) => {
+    const response = await request.post("/api/devices", {
+      headers,
+      data: { labId: "lab_home", hostname, deviceType, parentDeviceId,
+        placement: parentDeviceId ? "virtual" : undefined },
+    });
+    expect(response.status(), await response.text()).toBe(201);
+    const { id } = await response.json() as { id: string };
+    ids.push(id);
+    return id;
+  };
+
+  try {
+    const host = await createDevice("stack-fixture-host", "server");
+    const otherHost = await createDevice("stack-fixture-host-two", "server");
+    const web = await createDevice("shop-web-1", "container", host);
+    const db = await createDevice("shop-db-1", "container", host);
+    const worker = await createDevice("shop-worker-1", "container", host);
+    const proxy = await createDevice("shop-proxy-1", "container", host);
+    const cache = await createDevice("shop-cache-1", "container", otherHost);
+    await createDevice("fixture-standalone", "container", host);
+    await page.route("**/api/imports/docker/stacks?labId=lab_home", route => route.fulfill({
+      json: [
+        { deviceId: web, sourceId: "docker-a", sourceName: "Engine A", kind: "compose", name: "shop" },
+        { deviceId: db, sourceId: "docker-a", sourceName: "Engine A", kind: "compose", name: "shop" },
+        { deviceId: worker, sourceId: "docker-b", sourceName: "Engine B", kind: "compose", name: "shop" },
+        { deviceId: proxy, sourceId: "docker-a", sourceName: "Engine A", kind: "swarm", name: "shop" },
+        { deviceId: cache, sourceId: "docker-a", sourceName: "Engine A", kind: "compose", name: "shop" },
+      ],
+    }));
+
+    await page.goto("/compute");
+    const stack = page.getByRole("region", { name: "shop", exact: true });
+    await expect(stack).toHaveCount(4);
+    const project = stack.filter({ has: page.getByRole("link", { name: "shop-web-1" }) });
+    await expect(project.getByRole("link", { name: "shop-db-1" })).toBeVisible();
+    await expect(project.getByRole("link")).toHaveCount(2);
+    await expect(stack.filter({ hasText: "Docker Compose · Engine B" }).getByRole("link", { name: "shop-worker-1" })).toBeVisible();
+    await expect(stack.filter({ hasText: "Docker Swarm · Engine A" }).getByRole("link", { name: "shop-proxy-1" })).toBeVisible();
+    await expect(page.getByRole("link", { name: "fixture-standalone" })).toBeVisible();
+    await expect(stack.getByRole("link", { name: "fixture-standalone" })).toHaveCount(0);
+
+    await page.goto(`/devices/${host}?tab=compute`);
+    const panel = page.getByTestId("device-compute-panel");
+    await expect(panel.getByRole("region", { name: "shop", exact: true })).toHaveCount(3);
+    await expect(panel.getByRole("link", { name: "shop-web-1" })).toHaveAttribute("href", `/devices/${web}`);
+    await expect(panel.getByRole("link", { name: "shop-cache-1" })).toHaveCount(0);
+    await expect(panel.getByRole("link", { name: "fixture-standalone" })).toBeVisible();
+  } finally {
+    for (const id of ids.reverse()) await request.delete(`/api/devices/${id}`, { headers });
+  }
+});
+
 test("template naming makes built-in duplication and custom rename discoverable", async ({
   page,
   request,
@@ -731,5 +891,54 @@ test("multiple port addresses and a reserved discovery exclusion persist in Netw
     for (const entry of await assignments()) await request.delete(`/api/ip-assignments/${entry.id}`, { headers });
     await request.delete(`/api/devices/${device.id}`, { headers });
     await request.delete(`/api/subnets/${subnet.id}`, { headers });
+  }
+});
+
+test("Proxmox sync review shows field changes and missing devices with manual links", async ({ page, request }) => {
+  const headers = await authenticate(page, request);
+  const connection = await request.post("/api/integrations/connections", {
+    headers,
+    data: {
+      labId: "lab_home", provider: "proxmox", name: "Sync review fixture",
+      baseUrl: "https://pve.example.test:8006", authKind: "api-token",
+      authId: "fixture@pve!reader", authSecret: "fixture-review-token",
+    },
+  });
+  expect(connection.status()).toBe(201);
+  const { id } = await connection.json();
+  const url = `**/api/integrations/connections/${id}/proxmox-sync-reviews`;
+  const observedAt = "2026-08-15T11:00:00.000Z";
+  const token = "a".repeat(64);
+  let pending = true;
+  await page.route(url, route => route.fulfill({ json: [
+    ...(pending ? [{
+      deviceId: "fixture-host", hostname: "pve-review", labName: "Home", observedAt, token,
+      missingSince: null, changes: [{ field: "cpuCores", before: 8, after: 16 }],
+    }] : []),
+    { deviceId: "fixture-vm", hostname: "missing-vm", labName: "Home", observedAt, token, missingSince: observedAt, changes: [] },
+  ] }));
+  await page.route(`${url}/fixture-host`, async route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().postDataJSON()).toEqual({ decision: "apply", token });
+    pending = false;
+    await route.fulfill({ status: 204 });
+  });
+  try {
+    await page.goto("/imports");
+    await page.getByRole("tab", { name: "Integrations", exact: true }).click();
+    const review = page.locator("details").filter({ has: page.locator("summary").getByText("Proxmox sync review", { exact: true }) });
+    await review.getByText("Proxmox sync review", { exact: true }).click();
+    const values = review.getByRole("row").filter({ hasText: "CPU cores" });
+    await expect(values.getByRole("cell", { name: "8", exact: true })).toBeVisible();
+    await expect(values.getByRole("cell", { name: "16", exact: true })).toBeVisible();
+    const missing = review.getByRole("listitem").filter({ has: page.getByRole("link", { name: "missing-vm" }) });
+    await expect(missing.getByText("Missing", { exact: true })).toBeVisible();
+    await expect(missing.getByRole("link")).toHaveAttribute("href", "/devices/fixture-vm");
+    await expect(missing.getByRole("button")).toHaveCount(0);
+    await review.getByRole("button", { name: "Apply changes", exact: true }).click();
+    await expect(review.getByRole("link", { name: "pve-review" })).toHaveCount(0);
+    await expect(missing).toBeVisible();
+  } finally {
+    await request.delete(`/api/integrations/connections/${id}`, { headers });
   }
 });

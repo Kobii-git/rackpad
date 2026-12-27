@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const ja = {
   "Proxmox observations": "Proxmox の観測結果",
+  "Proxmox sync review": "Proxmox 同期の確認",
   "Proxmox VMID": "Proxmox ゲストの VMID",
   "No linked Proxmox guests.": "リンク済みの Proxmox ゲストはありません。",
   "Last successful collection": "前回の収集成功日時",
@@ -355,6 +356,7 @@ export const ja = {
   "Import container": "輸入コンテナ",
   "Preview containers": "コンテナのプレビュー",
   "Select a container": "コンテナを選択してください",
+  "Auto-import host": "自動インポート先のホスト",
   "Select a host device": "ホストデバイスを選択してください",
   "Imported container {name}.": "輸入コンテナ {name}。",
   "Subnet": "サブネット",
@@ -505,6 +507,7 @@ export const ja = {
   "Rear": "背面",
   "Face": "面",
   "Speed": "速度",
+  "Observed link speed": "観測されたリンク速度",
   "Mode": "モード",
   "Linked to": "接続先",
   "Select": "選択",
@@ -833,6 +836,8 @@ export const ja = {
   "Unassign": "割り当て解除",
   "{count} assigned": "已分配 {count} 个",
   "VMs": "VM",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "容器",
   "Reservations": "保留",
   "New subnet": "新子网",

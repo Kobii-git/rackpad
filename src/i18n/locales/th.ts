@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const th = {
   "Proxmox observations": "ข้อมูลที่สังเกตจาก Proxmox",
+  "Proxmox sync review": "ตรวจสอบการซิงค์ Proxmox",
   "Proxmox VMID": "VMID ของเกสต์ Proxmox",
   "No linked Proxmox guests.": "ไม่มีเกสต์ Proxmox ที่เชื่อมโยง",
   "Last successful collection": "การเก็บข้อมูลสำเร็จครั้งล่าสุด",
@@ -355,6 +356,7 @@ export const th = {
   "Import container": "นำเข้าคอนเทนเนอร์",
   "Preview containers": "ดูตัวอย่างคอนเทนเนอร์",
   "Select a container": "เลือกคอนเทนเนอร์",
+  "Auto-import host": "โฮสต์สำหรับนำเข้าอัตโนมัติ",
   "Select a host device": "เลือกอุปกรณ์โฮสต์",
   "Imported container {name}.": "ตู้คอนเทนเนอร์นำเข้า {name}.",
   "Subnet": "ซับเน็ต",
@@ -505,6 +507,7 @@ export const th = {
   "Rear": "ด้านหลัง",
   "Face": "ด้าน",
   "Speed": "ความเร็ว",
+  "Observed link speed": "ความเร็วลิงก์ที่ตรวจพบ",
   "Mode": "โหมด",
   "Linked to": "เชื่อมต่อกับ",
   "Select": "เลือก",
@@ -833,6 +836,8 @@ export const th = {
   "Unassign": "Desasignar",
   "{count} assigned": "{count} asignado(s)",
   "VMs": "VM",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "Contenedores",
   "Reservations": "Reservas",
   "New subnet": "Nueva subred",

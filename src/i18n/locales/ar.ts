@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const ar = {
   "Proxmox observations": "عمليات رصد Proxmox",
+  "Proxmox sync review": "مراجعة مزامنة Proxmox",
   "Proxmox VMID": "VMID للجهاز الافتراضي في Proxmox",
   "No linked Proxmox guests.": "لا توجد أجهزة افتراضية مرتبطة في Proxmox.",
   "Last successful collection": "آخر جمع ناجح",
@@ -355,6 +356,7 @@ export const ar = {
   "Import container": "حاوية الاستيراد",
   "Preview containers": "معاينة الحاويات",
   "Select a container": "حدد حاوية",
+  "Auto-import host": "مضيف الاستيراد التلقائي",
   "Select a host device": "حدد جهازًا مضيفًا",
   "Imported container {name}.": "الحاوية المستوردة {name}.",
   "Subnet": "الشبكة الفرعية",
@@ -505,6 +507,7 @@ export const ar = {
   "Rear": "خلفي",
   "Face": "الجانب",
   "Speed": "السرعة",
+  "Observed link speed": "سرعة الارتباط المرصودة",
   "Mode": "الوضع",
   "Linked to": "موصول بـ",
   "Select": "اختيار",
@@ -833,6 +836,8 @@ export const ar = {
   "Unassign": "إلغاء التعيين",
   "{count} assigned": "{count} تم تعيينه",
   "VMs": "أجهزة افتراضية",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "حاويات",
   "Reservations": "حجوزات",
   "New subnet": "شبكة فرعية جديدة",

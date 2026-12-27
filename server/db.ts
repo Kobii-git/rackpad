@@ -15,6 +15,7 @@ import {
 } from "./lib/physical-layout.js";
 import { legacyShelfGeometry } from "./lib/legacy-shelf-geometry.js";
 import { CURRENT_SCHEMA_VERSION } from "./schema-version.js";
+import { DOCKER_STACK_CHECK_SQL } from "./lib/docker-stack.js";
 import { upgradeLegacySecurityState } from "./lib/security-migration.js";
 
 export { CURRENT_SCHEMA_VERSION } from "./schema-version.js";
@@ -1730,6 +1731,67 @@ const SCHEMA_MIGRATIONS = [
       CREATE TRIGGER proxmox_observation_device_change AFTER UPDATE OF labId, deviceType ON devices
         WHEN NEW.labId != OLD.labId OR NEW.deviceType != 'vm'
         BEGIN DELETE FROM proxmoxObservations WHERE deviceId = NEW.id; END;
+    `,
+  },
+  {
+    version: 67,
+    sql: `
+      CREATE TABLE proxmoxSyncRecords (
+        connectionId TEXT NOT NULL REFERENCES integrationConnections(id) ON DELETE CASCADE,
+        labId TEXT NOT NULL REFERENCES labs(id) ON DELETE CASCADE,
+        deviceId TEXT NOT NULL REFERENCES devices(id) ON DELETE CASCADE,
+        revision TEXT NOT NULL,
+        sourceId TEXT,
+        sourceKey TEXT,
+        observedAt TEXT NOT NULL,
+        missingSince TEXT,
+        changes TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(changes) AND json_type(changes) = 'array'),
+        dismissedChanges TEXT NOT NULL DEFAULT '[]' CHECK(json_valid(dismissedChanges) AND json_type(dismissedChanges) = 'array'),
+        CHECK ((sourceId IS NULL AND sourceKey IS NULL AND missingSince IS NULL)
+          OR (sourceId IS NOT NULL AND sourceKey IS NOT NULL)),
+        PRIMARY KEY (connectionId, labId, deviceId),
+        UNIQUE (connectionId, labId, revision, sourceId, sourceKey)
+      );
+      CREATE INDEX idx_proxmoxSyncRecords_device ON proxmoxSyncRecords(deviceId);
+      CREATE TRIGGER proxmox_sync_record_scope BEFORE INSERT ON proxmoxSyncRecords
+        WHEN NOT EXISTS (SELECT 1 FROM devices WHERE id = NEW.deviceId AND labId = NEW.labId)
+          OR NOT EXISTS (SELECT 1 FROM integrationConnections WHERE id = NEW.connectionId AND provider = 'proxmox')
+        BEGIN SELECT RAISE(ABORT, 'Proxmox sync record has invalid scope.'); END;
+      CREATE TRIGGER proxmox_sync_record_scope_update BEFORE UPDATE OF connectionId, labId, deviceId ON proxmoxSyncRecords
+        WHEN NEW.connectionId != OLD.connectionId OR NEW.labId != OLD.labId OR NEW.deviceId != OLD.deviceId
+        BEGIN SELECT RAISE(ABORT, 'Proxmox sync record scope cannot change.'); END;
+      CREATE TRIGGER proxmox_sync_record_device_change AFTER UPDATE OF labId, deviceType ON devices
+        WHEN NEW.labId != OLD.labId OR NEW.deviceType != OLD.deviceType
+        BEGIN DELETE FROM proxmoxSyncRecords WHERE deviceId = NEW.id; END;
+    `,
+  },
+  {
+    version: 68,
+    sql: `
+      ALTER TABLE deviceMonitors ADD COLUMN observedLinkSpeedMbps INTEGER
+        CHECK (observedLinkSpeedMbps IS NULL OR
+          (type = 'snmp' AND lastCheckAt IS NOT NULL AND
+            typeof(observedLinkSpeedMbps) = 'integer' AND observedLinkSpeedMbps BETWEEN 1 AND 4294967295));
+    `,
+  },
+  {
+    version: 69,
+    sql: `
+      ALTER TABLE dockerImportSources ADD COLUMN autoImportHostDeviceId TEXT
+        REFERENCES devices(id) ON DELETE SET NULL DEFERRABLE INITIALLY DEFERRED;
+      CREATE TRIGGER docker_auto_import_host_lab_change AFTER UPDATE OF labId ON devices
+        WHEN OLD.labId IS NOT NEW.labId
+        BEGIN
+          UPDATE dockerImportSources SET autoImportHostDeviceId = NULL
+          WHERE autoImportHostDeviceId = NEW.id AND labId <> NEW.labId;
+        END;
+    `,
+  },
+  {
+    version: 70,
+    sql: `
+      ALTER TABLE dockerContainerLinks ADD COLUMN stackKind TEXT;
+      ALTER TABLE dockerContainerLinks ADD COLUMN stackName TEXT CHECK(${DOCKER_STACK_CHECK_SQL});
     `,
   },
 ] as const;

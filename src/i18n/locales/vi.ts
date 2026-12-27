@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const vi = {
   "Proxmox observations": "Quan sát Proxmox",
+  "Proxmox sync review": "Xem lại đồng bộ Proxmox",
   "Proxmox VMID": "VMID của máy khách Proxmox",
   "No linked Proxmox guests.": "Chưa liên kết máy khách Proxmox nào.",
   "Last successful collection": "Lần thu thập thành công gần nhất",
@@ -355,6 +356,7 @@ export const vi = {
   "Import container": "Nhập khẩu container",
   "Preview containers": "Xem trước vùng chứa",
   "Select a container": "Chọn một thùng chứa",
+  "Auto-import host": "Máy chủ đích nhập tự động",
   "Select a host device": "Chọn thiết bị chủ",
   "Imported container {name}.": "Thùng nhập khẩu {name}.",
   "Subnet": "Mạng con",
@@ -505,6 +507,7 @@ export const vi = {
   "Rear": "Sau",
   "Face": "Mặt",
   "Speed": "Tốc độ",
+  "Observed link speed": "Tốc độ liên kết quan sát được",
   "Mode": "Chế độ",
   "Linked to": "Liên kết với",
   "Select": "Chọn",
@@ -833,6 +836,8 @@ export const vi = {
   "Unassign": "Desasignar",
   "{count} assigned": "{count} asignado(s)",
   "VMs": "máy ảo",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "Contenedores",
   "Reservations": "Reservas",
   "New subnet": "Nueva subred",

@@ -45,6 +45,44 @@ test("parseDockerContainersJson maps Docker Engine list payloads", () => {
   assert.equal(containers[1]?.state, "exited");
 });
 
+test("Docker inventory uses canonical names and rejects duplicate container IDs", () => {
+  assert.equal(parseDockerContainersJson([{ ...SAMPLE_RESPONSE[0], Names: ["/old/link", "/web-01"] }])[0].name, "web-01");
+  assert.equal(parseDockerContainersJson([{ ...SAMPLE_RESPONSE[0], Names: ["/web-01", "/other"] }])[0].name, "abc123def456");
+  assert.throws(() => parseDockerContainersJson([SAMPLE_RESPONSE[0], SAMPLE_RESPONSE[0]]), /duplicate id/);
+});
+
+test("Docker rejects an entire incomplete list before reconciling any container", () => {
+  const valid = SAMPLE_RESPONSE[0]!;
+  for (const invalid of [
+    { Id: "only-id" }, { ...valid, Names: [] }, { ...valid, Names: [null] },
+    { ...valid, Image: " " }, { ...valid, Image: {} }, { ...valid, State: "" },
+    { ...valid, State: "unknown" }, { ...valid, Status: {} },
+  ]) {
+    assert.throws(() => parseDockerContainersJson([SAMPLE_RESPONSE[1], invalid]), /incomplete/i);
+  }
+  assert.deepEqual(parseDockerContainersJson([]), []);
+  assert.equal(parseDockerContainersJson([{ id: "api", name: "worker", image: "demo", state: "created" }])[0].status, "created");
+});
+
+test("Docker inventory accepts bounded stack labels and ignores unrelated or malformed labels", () => {
+  const parse = (Labels: unknown) => parseDockerContainersJson([{ ...SAMPLE_RESPONSE[0], Labels }])[0];
+  const compose = { "com.docker.compose.project": "store-front_2", "internal.value": "unused" };
+  assert.deepEqual(parse(compose), {
+    ...parse(undefined),
+    stack: { kind: "compose", name: "store-front_2" },
+  });
+  assert.deepEqual(parse({ ...compose, "com.docker.stack.namespace": "swarm-app" }).stack, {
+    kind: "swarm", name: "swarm-app",
+  });
+  for (const label of ["", "a".repeat(121), "store/front", "store\n", "store\0", ["proj"], 5]) {
+    assert.equal(parse({ "com.docker.compose.project": label }).stack, undefined);
+    assert.deepEqual(parse({ ...compose, "com.docker.stack.namespace": label }).stack, {
+      kind: "compose", name: "store-front_2",
+    });
+  }
+  assert.equal(parse(["store-front"]).stack, undefined);
+});
+
 test("normalizeDockerEndpoint rejects reserved hosts and accepts routable hosts", async () => {
   await assert.rejects(
     () => normalizeDockerEndpoint("http://169.254.169.254:2375"),

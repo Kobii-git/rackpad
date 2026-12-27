@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const zhTW = {
   "Proxmox observations": "Proxmox 觀測資料",
+  "Proxmox sync review": "檢閱 Proxmox 同步",
   "Proxmox VMID": "Proxmox 客體的 VMID",
   "No linked Proxmox guests.": "尚未連結任何 Proxmox 客體。",
   "Last successful collection": "上次成功擷取",
@@ -355,6 +356,7 @@ export const zhTW = {
   "Import container": "進口貨櫃",
   "Preview containers": "預覽容器",
   "Select a container": "選擇一個容器",
+  "Auto-import host": "自動匯入目標主機",
   "Select a host device": "選擇主機設備",
   "Imported container {name}.": "進口貨櫃{name}。",
   "Subnet": "子網路",
@@ -505,6 +507,7 @@ export const zhTW = {
   "Rear": "背面",
   "Face": "朝向",
   "Speed": "速率",
+  "Observed link speed": "觀測到的連線速率",
   "Mode": "模式",
   "Linked to": "連接到",
   "Select": "選擇",
@@ -833,6 +836,8 @@ export const zhTW = {
   "Unassign": "取消分配",
   "{count} assigned": "已分配 {count} 个",
   "VMs": "虛擬機",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "容器",
   "Reservations": "保留",
   "New subnet": "新子网",

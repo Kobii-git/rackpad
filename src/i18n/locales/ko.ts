@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const ko = {
   "Proxmox observations": "Proxmox 관측",
+  "Proxmox sync review": "Proxmox 동기화 검토",
   "Proxmox VMID": "Proxmox 게스트 VMID",
   "No linked Proxmox guests.": "연결된 Proxmox 게스트가 없습니다.",
   "Last successful collection": "마지막 수집 성공 시각",
@@ -355,6 +356,7 @@ export const ko = {
   "Import container": "수입컨테이너",
   "Preview containers": "컨테이너 미리보기",
   "Select a container": "컨테이너 선택",
+  "Auto-import host": "자동 가져오기 대상 호스트",
   "Select a host device": "호스트 장치 선택",
   "Imported container {name}.": "수입 컨테이너 {name}.",
   "Subnet": "서브넷",
@@ -505,6 +507,7 @@ export const ko = {
   "Rear": "뒷면",
   "Face": "면",
   "Speed": "속도",
+  "Observed link speed": "관측된 링크 속도",
   "Mode": "모드",
   "Linked to": "연결 대상",
   "Select": "선택",
@@ -833,6 +836,8 @@ export const ko = {
   "Unassign": "割り当て解除",
   "{count} assigned": "已分配 {count} 个",
   "VMs": "VM",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "容器",
   "Reservations": "保留",
   "New subnet": "新子网",

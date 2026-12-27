@@ -1,6 +1,7 @@
 import { useMemo, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { Cpu, Network, Pencil, Plus, Save, Trash2, X } from "lucide-react";
+import { ComputeGuestGroups, useDockerStackMembers } from "@/components/compute/ComputeGuestGroups";
 import { DeviceDrawer } from "@/components/shared/DeviceDrawer";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { TopBar } from "@/components/layout/TopBar";
@@ -56,6 +57,7 @@ export default function ComputeView() {
   const currentUser = useStore((s) => s.currentUser);
   const devices = useStore((s) => s.devices);
   const deviceTypes = useStore((s) => s.deviceTypes);
+  const dockerMembers = useDockerStackMembers();
   const ports = useStore((s) => s.ports);
   const virtualSwitches = useStore((s) => s.virtualSwitches);
   const canEdit = canEditInventory(currentUser);
@@ -340,9 +342,7 @@ export default function ComputeView() {
                   {activeHosts.length > 0 && (
                     <div className="grid gap-4 xl:grid-cols-2">
                       {activeHosts.map((host) => {
-                        const guests = (guestsByHostId[host.id] ?? []).sort(
-                          (a, b) => a.hostname.localeCompare(b.hostname),
-                        );
+                        const guests = guestsByHostId[host.id] ?? [];
                         const capacity = summarizeHostCapacity(host, guests);
                         return (
                           <Card key={host.id}>
@@ -353,7 +353,7 @@ export default function ComputeView() {
                               </CardTitle>
                               <Badge tone="accent">
                                 <Cpu className="size-3" />
-                                {guests.length} {t("VMs")}
+                                {guests.length} {t("Guest members")}
                               </Badge>
                             </CardHeader>
                             <CardBody className="space-y-3">
@@ -389,8 +389,10 @@ export default function ComputeView() {
                                 </div>
                               ) : null}
 
-                              <div className="grid gap-2">
-                                {guests.map((guest) => (
+                              <ComputeGuestGroups
+                                guests={guests}
+                                members={dockerMembers}
+                                renderGuest={(guest) => (
                                   <Link
                                     key={guest.id}
                                     to={`/devices/${guest.id}`}
@@ -411,8 +413,8 @@ export default function ComputeView() {
                                         statusLabel[guest.status]}
                                     </div>
                                   </Link>
-                                ))}
-                              </div>
+                                )}
+                              />
 
                               <VirtualSwitchSection
                                 host={host}

@@ -79,6 +79,10 @@ they include account password hashes and infrastructure data.
 Integration connections and schedules are restorable application data.
 Credential ciphertext is preserved without decrypting or exposing it; restore
 compatibility depends on retaining the same `RACKPAD_SECRET_KEY`.
+Proxmox scheduled and on-demand runs use lab-scoped `auditLog` entries for
+history and update `devices.lastSeen` monotonically for uniquely matched hosts
+and guests. Inventory writes, timestamp advances, and the successful run audit
+entry share one transaction. Logical and native backups already cover both tables.
 
 Hardware templates, device-type defaults, device physical-layout snapshots,
 extended device geometry, and nullable shared room-canvas rack coordinates
@@ -252,3 +256,33 @@ table. Removing the device or connection also removes the observation, as does
 moving the device out of its lab or changing its type from VM. Logical and native
 recovery preserve the row. Native snapshots from schema 65 and earlier migrate
 to an empty table. Roll back with the pre-upgrade database or volume snapshot.
+
+Schema 67 adds `proxmoxSyncRecords`. It stores the latest proposed and dismissed
+field values and missing timestamp per connection, target lab, and device.
+A complete collection can bind a stable provider identity within that scope.
+Later complete collections from the same source can mark bound devices missing.
+Device deletion, lab movement, type changes, custom type reparenting, and
+connection deletion remove the affected records. Logical and native backups
+preserve reviews and validate their lab, provider, device type, and field values.
+Native validation also requires the review table's keys and scope triggers.
+Older snapshots migrate to an empty table.
+
+Schema 68 adds nullable `deviceMonitors.observedLinkSpeedMbps`. A linked
+SNMP interface monitor records one speed from its most recent poll, timestamped
+by `lastCheckAt`. Logical and native backups preserve both fields. Older
+snapshots start with no observation, and `ports.speed` remains configured capacity.
+
+Schema 69 adds nullable `dockerImportSources.autoImportHostDeviceId`. Selecting a
+same-lab host allows scheduled creation of newly discovered containers. Legacy
+sources keep status refresh and leave discovery off. Deleting or moving the host
+clears the setting. Docker links reconcile by source and container ID first, then
+by a unique provider name when the previous ID is absent. Recreating a container
+changes the linked Docker ID while preserving the Rackpad device. Logical and
+native backups preserve and validate the host setting.
+
+Schema 70 adds nullable `dockerContainerLinks.stackKind` and `stackName`.
+A successful Docker import or sync stores a validated Compose project or Swarm
+stack label on the existing link. Missing containers retain the last group.
+Compute renders groups under the existing parent device, scoped to the saved
+Docker source. Logical and native backups preserve the pair. Legacy links
+upgrade with both fields null and acquire a group from their next observation.

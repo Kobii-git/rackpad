@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const id = {
   "Proxmox observations": "Pengamatan Proxmox",
+  "Proxmox sync review": "Tinjau sinkronisasi Proxmox",
   "Proxmox VMID": "VMID mesin tamu Proxmox",
   "No linked Proxmox guests.": "Tidak ada mesin tamu Proxmox yang tertaut.",
   "Last successful collection": "Pengumpulan terakhir yang berhasil",
@@ -355,6 +356,7 @@ export const id = {
   "Import container": "Impor wadah",
   "Preview containers": "Pratinjau kontainer",
   "Select a container": "Pilih sebuah wadah",
+  "Auto-import host": "Host untuk impor otomatis",
   "Select a host device": "Pilih perangkat host",
   "Imported container {name}.": "Kontainer impor {name}.",
   "Subnet": "Subnet",
@@ -505,6 +507,7 @@ export const id = {
   "Rear": "Belakang",
   "Face": "Sisi",
   "Speed": "Kecepatan",
+  "Observed link speed": "Kecepatan tautan teramati",
   "Mode": "Modus",
   "Linked to": "Terhubung ke",
   "Select": "Pilih",
@@ -833,6 +836,8 @@ export const id = {
   "Unassign": "Desasignar",
   "{count} assigned": "{count} asignado(s)",
   "VMs": "VM",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "Contenedores",
   "Reservations": "Reservas",
   "New subnet": "Nueva subred",

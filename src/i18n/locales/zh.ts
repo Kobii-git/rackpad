@@ -2,6 +2,7 @@ import type { TranslationMap } from "../base";
 
 export const zh = {
   "Proxmox observations": "Proxmox 观测数据",
+  "Proxmox sync review": "审核 Proxmox 同步",
   "Proxmox VMID": "Proxmox 客户机的 VMID",
   "No linked Proxmox guests.": "尚未关联任何 Proxmox 客户机。",
   "Last successful collection": "上次成功采集",
@@ -355,6 +356,7 @@ export const zh = {
   "Import container": "导入容器",
   "Preview containers": "预览容器",
   "Select a container": "选择一个容器",
+  "Auto-import host": "自动导入目标主机",
   "Select a host device": "选择主机设备",
   "Imported container {name}.": "已导入容器 {name}。",
   "Subnet": "子网",
@@ -505,6 +507,7 @@ export const zh = {
   "Rear": "背面",
   "Face": "朝向",
   "Speed": "速率",
+  "Observed link speed": "观测到的链路速率",
   "Mode": "模式",
   "Linked to": "连接到",
   "Select": "选择",
@@ -833,6 +836,8 @@ export const zh = {
   "Unassign": "取消分配",
   "{count} assigned": "已分配 {count} 个",
   "VMs": "虚拟机",
+  "Docker Compose": "Docker Compose",
+  "Docker Swarm": "Docker Swarm",
   "Containers": "容器",
   "Reservations": "保留",
   "New subnet": "新子网",
