@@ -1,3 +1,4 @@
+import { MACHINE_COLUMNS, validMachineState } from "./machine-schema.js";
 import { AVAILABILITY_COLUMNS, validAvailabilityScope } from "./availability-schema.js";
 import { isDeepStrictEqual } from "node:util";
 import { validateStoredProxmoxObservations } from "./integrations/proxmox-observation-model.js";
@@ -21,6 +22,7 @@ import { CURRENT_SCHEMA_VERSION } from "../schema-version.js";
 
 export const CURRENT_RACKPAD_SCHEMA_COLUMNS = {
   ...AVAILABILITY_COLUMNS,
+  ...MACHINE_COLUMNS,
   appSettings: ["key", "value", "updatedAt"],
   auditLog: ["id", "ts", "user", "action", "entityType", "entityId", "summary", "labIds"],
   deviceImages: [
@@ -768,6 +770,11 @@ export function validateRackpadSqliteDatabase(
   ).get(table)))) {
     throw new RackpadSqliteValidationError(`${label} has inconsistent legacy availability schema.`);
   }
+  if (schema.version < 76 && Object.keys(MACHINE_COLUMNS).some(table => database.prepare(
+    "SELECT 1 FROM sqlite_schema WHERE type='table' AND name=? COLLATE NOCASE",
+  ).get(table))) {
+    throw new RackpadSqliteValidationError(`${label} has inconsistent legacy machine API schema.`);
+  }
   if (schema.version < 75 && database.prepare(
     "SELECT 1 FROM sqlite_master WHERE name COLLATE NOCASE IN ('storageSources','storageDiskMappings','storage_source_move','storage_mapping_move')",
   ).get()) throw new RackpadSqliteValidationError(label + " contains inconsistent legacy storage sources.");
@@ -775,6 +782,7 @@ export function validateRackpadSqliteDatabase(
   for (const [table, requiredColumns] of Object.entries(
     CURRENT_RACKPAD_SCHEMA_COLUMNS,
   )) {
+    if (schema.version < 76 && Object.hasOwn(MACHINE_COLUMNS, table)) continue;
     if (schema.version < 72 && Object.hasOwn(AVAILABILITY_COLUMNS, table)) continue;
     if (schema.version < 64 && table === "documentationAttachments") continue;
     if (schema.version < 75 && (table === "storageSources" || table === "storageDiskMappings")) continue;
@@ -948,6 +956,9 @@ export function validateRackpadSqliteDatabase(
   if (schema.version >= 75) {
     try { validateStorageSources(database); }
     catch { throw new RackpadSqliteValidationError(label + " contains invalid storage observations."); }
+  }
+  if (schema.version >= 76 && !validMachineState(database)) {
+    throw new RackpadSqliteValidationError(`${label} contains invalid machine API records.`);
   }
   const foreignKeyFailures = database.pragma("foreign_key_check") as unknown[];
   if (foreignKeyFailures.length > 0) {

@@ -1,3 +1,4 @@
+import { MachineAccess } from "@/components/shared/MachineAccess";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { TopBar } from "@/components/layout/TopBar";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -143,6 +144,7 @@ export default function UsersPage() {
   const uiSettings = useStore((s) => s.uiSettings);
   const users = useStore((s) => s.users);
   const labs = useStore((s) => s.labs);
+  const activeLab = useStore((s) => s.lab);
   const [selectedUserId, setSelectedUserId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -1434,6 +1436,8 @@ export default function UsersPage() {
                 </div>
               </CardBody>
             </Card>
+
+            <MachineAccess key={`${currentUser?.id}:${activeLab.id}`} labId={activeLab.id} labName={activeLab.name} />
 
             <Card>
               <CardHeader>

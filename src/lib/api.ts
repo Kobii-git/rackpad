@@ -119,6 +119,32 @@ export class ApiError extends Error {
 
 export type DevicePatch = Nullable<Omit<Device, "id" | "labId">>;
 
+export const MACHINE_OPENAPI_PATH = "/api/v1/openapi.json";
+export type MachineCapability = "read" | "ingest" | "propose" | "apply";
+
+export interface ServiceObservation {
+  id: string;
+  kind: string;
+  source: string;
+  subjectId: string;
+  observedAt: string;
+  value: Record<string, unknown>;
+  conflictWith: string | null;
+}
+
+export interface MachineOverview {
+  tokens: { id: string; source: string; capabilities: MachineCapability[];
+    expiresAt: string; revokedAt: string | null; lastUsedAt: string | null }[];
+  webhooks: { id: string; name: string; createdAt: string; revision: number }[];
+  deliveries: { webhookId: string; eventId: string; name: string; kind: string; attempts: number;
+    state: "pending" | "failed" | "delivered"; nextAttemptAt: string | null;
+    lastAttemptAt: string | null; statusCode: number | null }[];
+  observations: ServiceObservation[];
+  conflicts: ServiceObservation[];
+  proposals: { id: string; source: string; kind: string; expiresAt: string; appliedAt: string | null;
+    batch: Record<string, unknown>; summary: Record<string, unknown> }[];
+}
+
 export interface McpTokenRecord {
   id: string;
   name: string;
@@ -611,6 +637,35 @@ export const api = {
   },
   generateReference(kind: "device" | "cable", id: string) {
     return request<{ kind: "device" | "cable"; id: string; publicReference: string }>(`/references/${kind}/${encodeURIComponent(id)}`, { method: "POST" });
+  },
+  getMachineOverview(labId: string) {
+    return request<MachineOverview>(`/admin/machine/${encodeURIComponent(labId)}`);
+  },
+  createServiceToken(labId: string, source: string, capabilities: MachineCapability[], expiresInDays: number) {
+    return request<{ token: string }>(`/admin/machine/${encodeURIComponent(labId)}/tokens`, {
+      method: "POST", body: JSON.stringify({ source, capabilities, expiresInDays }),
+    });
+  },
+  createWebhook(labId: string, name: string, url: string) {
+    return request<{ secret: string }>(`/admin/machine/${encodeURIComponent(labId)}/webhooks`, {
+      method: "POST", body: JSON.stringify({ name, url }),
+    });
+  },
+  rotateMachineCredential(labId: string, type: "tokens" | "webhooks", id: string, days: number) {
+    return request<{ secret?: string; token?: string }>(
+      `/admin/machine/${encodeURIComponent(labId)}/${type}/${encodeURIComponent(id)}/rotate`, {
+        method: "POST", body: type === "tokens" ? JSON.stringify({ expiresInDays: days }) : undefined,
+      });
+  },
+  removeMachineCredential(labId: string, type: "tokens" | "webhooks", id: string) {
+    return request<{ id: string }>(`/admin/machine/${encodeURIComponent(labId)}/${type}/${encodeURIComponent(id)}`, {
+      method: "DELETE",
+    });
+  },
+  applyMachineProposal(labId: string, id: string) {
+    return request<{ id: string }>(`/admin/machine/${encodeURIComponent(labId)}/proposals/${encodeURIComponent(id)}/apply`, {
+      method: "POST",
+    });
   },
   listMcpTokens() {
     return request<McpTokenRecord[]>("/mcp-tokens");

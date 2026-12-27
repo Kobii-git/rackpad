@@ -67,7 +67,7 @@ schema-coverage decisions.
 `server/routes/admin.ts` exports `rackpad-backup-v1` with app and schema versions.
 Every application table must appear under `data` or be on the test’s short,
 commented exclusion list. `schemaVersion` metadata, ephemeral `userSessions`
-and personal `mcpTokens` are excluded. Sessions and MCP tokens are deliberately
+and personal `mcpTokens` are excluded, as are machine credentials, drafts and deliveries. Sessions and MCP tokens are deliberately
 invalidated on restore.
 
 Restore validates format/integrity, rejects snapshots from a newer schema,
@@ -325,3 +325,12 @@ maintenance. Lab deletion cascades all history. Cleanup defaults to 30 days
 and is configurable per lab for 1–90 days. Logical restore discards synthetic
 rebuild events and pending inventory notifications. Legacy snapshots start
 with empty history and retain ICMP schedules.
+
+Schema 76 adds `machineTokens`, `machineObservations`, `machineProposals`,
+`machineWebhooks` and `machineDeliveries`. Service token hashes and encrypted
+webhook settings are omitted from portable and downloadable native backups.
+Drafts and delivery work are authority-bound and also excluded. Restore drops
+these records, including when the source is a raw SQLite copy. Historical
+observations keep their lab, source, token ID, subject, collection and receipt
+times, digests and conflict link. History is pruned by the per-lab availability
+policy and a 50,000-row ceiling. Delivery rows cascade with retained events.

@@ -1,3 +1,4 @@
+import { MACHINE_COLUMNS, validMachineObservations } from "../lib/machine-schema.js";
 import { AVAILABILITY_COLUMNS, NEIGHBOR_INTERFACE, validAvailabilityScope } from "../lib/availability-schema.js";
 import { parseStoredProxmoxObservation } from "../lib/integrations/proxmox-observation-model.js";
 import { parseStoredProxmoxSyncRecord, validateStoredProxmoxSyncRecords } from "../lib/integrations/proxmox-sync-review-model.js";
@@ -284,6 +285,7 @@ const exportBackupSnapshot = db.transaction(
             "SELECT * FROM discoveredDevices ORDER BY lastScannedAt DESC, ipAddress, id",
           )
           .all(),
+        machineObservations: db.prepare("SELECT * FROM machineObservations ORDER BY sequence").all(),
         ...Object.fromEntries(Object.keys(AVAILABILITY_COLUMNS).map(table => [
           table, db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all(),
         ])),
@@ -1400,6 +1402,7 @@ const restoreBackupSnapshot = db.transaction(
       data.discoveredDevices ?? [],
       "data.discoveredDevices",
     );
+    const observations = versionedRows("machineObservations", 76);
     const historyInserts = {
       availabilityPolicy: "INSERT INTO availabilityPolicy",
       availabilityMaintenance: "INSERT INTO availabilityMaintenance",
@@ -1787,6 +1790,11 @@ const restoreBackupSnapshot = db.transaction(
     DELETE FROM snmpTrapLog;
     DELETE FROM snmpTrapSources;
     DELETE FROM snmpCredentials;
+    DELETE FROM machineDeliveries;
+    DELETE FROM machineWebhooks;
+    DELETE FROM machineProposals;
+    DELETE FROM machineTokens;
+    DELETE FROM machineObservations;
     DELETE FROM appSettings;
     DELETE FROM auditLog;
     DELETE FROM roomFloorplans;
@@ -3240,6 +3248,14 @@ const restoreBackupSnapshot = db.transaction(
       if (!validAvailabilityScope(db)) throw new ValidationError("Invalid availability history.");
     } catch {
       throw new ValidationError("Backup contains invalid availability history.", 422, "BACKUP_INTEGRITY_INVALID");
+    }
+    try {
+      const columns = MACHINE_COLUMNS.machineObservations;
+      const insert = db.prepare(`INSERT INTO machineObservations (${columns.join(",")}) VALUES (${columns.map(() => "?").join(",")})`);
+      for (const observation of observations) insert.run(...columns.map(column => observation[column] ?? null));
+      if (!validMachineObservations(db)) throw new ValidationError("Invalid observations.");
+    } catch {
+      throw new ValidationError("Backup contains invalid machine observations.", 422, "BACKUP_INTEGRITY_INVALID");
     }
     validateStackIntegrity(db);
     const restoredAt = new Date().toISOString();

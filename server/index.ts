@@ -1,3 +1,4 @@
+import { startMachineWebhooks } from "./lib/machine-webhooks.js";
 import { startAvailabilityLoop } from "./lib/alerts.js";
 import { startExternalHealthPollingLoop } from "./lib/integrations/external-health-polling.js";
 import { db } from './db.js'
@@ -19,6 +20,7 @@ const SESSION_CLEANUP_INTERVAL_MS = 1000 * 60 * 60 * 24
 
 const app = await createApp()
 purgeExpiredSessions()
+const stopMachineWebhooks = startMachineWebhooks()
 const stopAvailability = startAvailabilityLoop()
 const stopMonitoring = startMonitoringLoop(runtimeConfig.monitorIntervalMs)
 const stopDiscoveryScanSchedules = startDiscoveryScanScheduleLoop(
@@ -43,6 +45,7 @@ sessionCleanupHandle.unref?.()
 
 for (const signal of ['SIGINT', 'SIGTERM']) {
   process.on(signal, async () => {
+    stopMachineWebhooks()
     stopAvailability()
     stopMonitoring()
     stopDiscoveryScanSchedules()

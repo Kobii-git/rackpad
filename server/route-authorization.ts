@@ -1,3 +1,4 @@
+import type { Capability } from "./lib/machine-schema.js";
 import type {
   FastifyInstance,
   FastifyRequest,
@@ -8,6 +9,7 @@ import type {
 export type RouteAuthorization =
   | { kind: "public" }
   | { kind: "mcp-token" }
+  | { kind: "machine-token"; capability?: Capability }
   | { kind: "authenticated" }
   | { kind: "admin"; denialMessage: string }
   | { kind: "lab-read" }
@@ -71,12 +73,34 @@ define({ kind: "mcp-token" }, [
   "DELETE /api/mcp",
 ]);
 
+define({ kind: "machine-token" }, [
+  "GET /api/v1/openapi.json",
+  "GET /api/v1/me",
+]);
+define({ kind: "machine-token", capability: "read" }, [
+  "GET /api/v1/labs/:labId/inventory",
+  "GET /api/v1/labs/:labId/observations",
+  "GET /api/v1/labs/:labId/events",
+  "GET /api/v1/labs/:labId/proposals",
+]);
+define({ kind: "machine-token", capability: "ingest" }, ["POST /api/v1/labs/:labId/observations"]);
+define({ kind: "machine-token", capability: "propose" }, ["POST /api/v1/labs/:labId/proposals"]);
+define({ kind: "machine-token", capability: "apply" }, ["POST /api/v1/labs/:labId/proposals/:id/apply"]);
+
 define({ kind: "admin", denialMessage: "Administrator access required." }, [
   "DELETE /api/admin/native-backups/:name",
   "DELETE /api/integrations/schedules/:id",
   "DELETE /api/labs/:id",
   "DELETE /api/snmp-sync/schedules/:id",
   "DELETE /api/users/:id",
+  "GET /api/admin/machine/:labId",
+  "POST /api/admin/machine/:labId/tokens",
+  "POST /api/admin/machine/:labId/tokens/:id/rotate",
+  "DELETE /api/admin/machine/:labId/tokens/:id",
+  "POST /api/admin/machine/:labId/webhooks",
+  "POST /api/admin/machine/:labId/webhooks/:id/rotate",
+  "DELETE /api/admin/machine/:labId/webhooks/:id",
+  "POST /api/admin/machine/:labId/proposals/:id/apply",
   "GET /api/admin/alert-settings",
   "GET /api/admin/export",
   "GET /api/admin/integrity",

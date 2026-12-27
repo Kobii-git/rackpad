@@ -1,3 +1,4 @@
+import { MACHINE_SCHEMA } from "./lib/machine-schema.js";
 import { AVAILABILITY_SCHEMA } from "./lib/availability-schema.js";
 import path from "node:path";
 import { backfillAuditScopes } from "./lib/audit-scope.js";
@@ -1871,6 +1872,7 @@ const SCHEMA_MIGRATIONS = [
       END;
     `,
   },
+  { version: 76, sql: MACHINE_SCHEMA },
 ] as const;
 
 const applySchema = db.transaction(() => {

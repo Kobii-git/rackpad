@@ -95,6 +95,12 @@ export function pruneAvailability(labId: string, now = Date.now()) {
     for (const table of ["monitorAvailability", "deviceAvailability"]) {
       pruned += db.prepare(`DELETE FROM ${table} WHERE labId=? AND hour<?`).run(labId, bucket(cutoff)).changes;
     }
+    pruned += db.prepare("DELETE FROM storageSources WHERE labId=? AND endpoint IS NULL AND observedAt<?").run(labId, iso(cutoff)).changes;
+    pruned += db.prepare("DELETE FROM machineObservations WHERE labId=? AND receivedAt<?").run(labId, iso(cutoff)).changes;
+    pruned += db.prepare(`DELETE FROM machineObservations WHERE labId=? AND sequence <=
+      (SELECT sequence FROM machineObservations WHERE labId=? ORDER BY sequence DESC LIMIT 1 OFFSET 50000)`)
+      .run(labId, labId).changes;
+    db.prepare("DELETE FROM machineProposals WHERE labId=? AND expiresAt<=?").run(labId, iso(now));
     db.prepare("DELETE FROM availabilityMaintenance WHERE labId=? AND endsAt<=?").run(labId, iso(now));
     db.prepare(`INSERT INTO availabilityPolicy (labId,lastPrunedAt,prunedCount) VALUES (?,?,?)
       ON CONFLICT(labId) DO UPDATE SET lastPrunedAt=excluded.lastPrunedAt,prunedCount=prunedCount+excluded.prunedCount`)

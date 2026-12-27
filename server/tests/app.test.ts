@@ -2230,6 +2230,11 @@ test("backup schema coverage requires an explicit decision for every application
     ["userSessions", "ephemeral authentication state"],
     // MCP credentials must never become usable after a backup restore.
     ["mcpTokens", "revoked credentials excluded from logical backups"],
+    // Service credentials and draft/delivery work must never be reactivated.
+    ["machineTokens", "revoked service credentials"],
+    ["machineWebhooks", "encrypted destinations and signing credentials"],
+    ["machineProposals", "time-limited service drafts"],
+    ["machineDeliveries", "outbound work tied to removed webhooks"],
   ]);
   const representedTables = new Set(Object.keys(snapshot.data));
   const missingDecisions = schemaTables.filter(

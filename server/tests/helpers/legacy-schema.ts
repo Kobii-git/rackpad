@@ -1,5 +1,13 @@
 // Apply later migrations in reverse order when constructing legacy fixtures.
-export const DOWNGRADE_TO_75 = "";
+export const DOWNGRADE_TO_76 = "";
+export const DOWNGRADE_TO_75 = `
+  ${DOWNGRADE_TO_76}
+  DROP TABLE machineDeliveries;
+  DROP TABLE machineWebhooks;
+  DROP TABLE machineProposals;
+  DROP TABLE machineObservations;
+  DROP TABLE machineTokens;
+`;
 export const DOWNGRADE_TO_74 = `
   ${DOWNGRADE_TO_75}
   DROP TRIGGER storage_source_move;

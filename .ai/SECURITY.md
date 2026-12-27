@@ -30,6 +30,18 @@ constraints for changes.
   restore, or audit lab resolution are high risk. Every API route is inventoried;
   lab-read/lab-write resolution remains handler-specific.
 
+### Machine access
+
+- The `machine-token` classification gates `/api/v1` using trusted HTTPS,
+  one lab, expiry, revocation and an explicit per-route capability. Bearer
+  service tokens cannot authenticate to session or MCP routes. Admin sessions
+  issue or rotate service credentials over HTTPS. The browser only receives
+  newly generated secrets once.
+- Token hashes, encrypted webhook destinations and signing secrets are
+  excluded from exports. Audit only route templates, service IDs and outcomes.
+  Webhooks use the pinned HTTPS transport with redirects disabled, bounded
+  retries and HMAC signatures over timestamp and exact payload bytes.
+
 ## Trust boundaries and egress
 
 - Browser/API, API/SQLite, API/LAN/Internet, UDP trap ingest, and container/host

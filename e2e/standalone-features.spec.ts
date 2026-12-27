@@ -714,3 +714,29 @@ test("availability history filters lab events, saves retention and snoozes a dev
   if (await actions.isVisible()) await actions.click();
   await expect(page.getByRole("textbox", { name: "Passive ARP interface", exact: true })).toBeVisible();
 });
+
+test("admin service access uses the active lab and closes a one-time credential", async ({ page, request }) => {
+  const { lab } = await fixture(page, request);
+  await page.goto("/admin");
+  const panel = page.locator("details").filter({ hasText: "Service tokens" }).first();
+  await panel.locator("summary").first().click();
+  await expect(panel).toContainText(lab.name);
+  await expect(panel.getByLabel("Read inventory")).toBeChecked();
+  await expect(panel.getByLabel("Apply changes")).not.toBeChecked();
+  await panel.getByLabel("Ingest observations").check();
+  await panel.getByLabel("Source", { exact: true }).fill("fixture-agent");
+  const endpoint = `/api/admin/machine/${lab.id}/tokens`;
+  // The browser fixture serves HTTP. HTTPS issuance is tested by Fastify
+  // injection through a trusted proxy, never by weakening the runtime check.
+  await panel.getByRole("button", { name: "Create", exact: true }).first().click();
+  await expect(panel.getByRole("alert")).toContainText("HTTPS");
+  await page.route(endpoint, async route => {
+    expect(route.request().postDataJSON()).toEqual({ source: "fixture-agent", capabilities: ["read","ingest"], expiresInDays: 90 });
+    await route.fulfill({ json: { token: "fixture-placeholder" } });
+  });
+  await panel.getByRole("button", { name: "Create", exact: true }).first().click();
+  await expect(panel.getByText("fixture-placeholder")).toBeVisible();
+  await panel.getByRole("button", { name: "Close", exact: true }).click();
+  await expect(panel.getByText("fixture-placeholder")).toHaveCount(0);
+  await expect(panel.getByLabel("URL", { exact: true })).toBeVisible();
+});
