@@ -6,6 +6,20 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## 1.11.0-beta.1
+
+### Changed
+
+- Update React Flow, Motion, the MCP SDK, UI components, mail and WebSocket
+  dependencies, and the build and browser test tools. Diagram labels and
+  physical port details still respond to zoom.
+- Keep PUT, PATCH and DELETE available to trusted browser origins after the
+  Fastify CORS update. The origin allowlist is unchanged.
+
+### Security
+
+- Update Hono to 4.13.26 in the MCP transport.
+
 ## 1.11.0-beta.0
 
 ### Added

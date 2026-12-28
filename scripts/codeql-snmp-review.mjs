@@ -10,9 +10,9 @@ export const SNMP_REVIEW = Object.freeze({
   ruleId: "js/insufficient-password-hash",
   file: "server/lib/snmp-v3.ts",
   sourceSha256: "7b52a7ae151be8f069d189bd18156e80868f4489dee1f6b8d0d43eaf70a63185",
-  // Independent review verified this tree against the raw CodeQL evidence from
-  // GitHub Actions run 52136317335, with zero findings or applied exceptions.
-  serverTree: "aa827edb38210f30478bd7d3848aea103404c448",
+  // Independent review of GitHub Actions run 52271557083 confirmed that the
+  // only two blocking results were the RFC 3414 operations on lines 83 and 90.
+  serverTree: "9373548744e0d17e0a94ab316fa2616a7a2762e3",
   owner: "@Kobii-git",
   expiresAt: "2027-01-15T00:00:00.000Z",
   rationale: "RFC 3414 A.2 requires MD5/SHA1 for configured SNMP interoperability; credential storage is separately encrypted.",

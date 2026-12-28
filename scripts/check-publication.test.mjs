@@ -525,6 +525,7 @@ test("image checks retain the current stable and beta recovery baselines in both
     "1.10.0-dev.0": "63",
     "1.10.0-dev.1": "63",
     "1.11.0-beta.0": "66",
+    "1.11.0-beta.1": "66",
   }[version];
   assert.ok(expectedSchema, "review the published beta predecessor when preparing a new version");
   const { jobs } = workflow("docker-publish");
@@ -578,10 +579,15 @@ test("image checks retain the current stable and beta recovery baselines in both
     if (version === "1.10.0") {
       assert.equal(step.env.PRECEDING_RELEASE_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:ec35d469a5bdc8952f5534ea9ab8843dd6761dbbe44a22e826282e40bcc3d9c4");
     }
-    if (version === "1.11.0-beta.0") {
+    if (version === "1.11.0-beta.0" || version === "1.11.0-beta.1") {
       assert.equal(step.env.PRECEDING_RELEASE_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:7c38d1b326f9e95dfac8b4ab1c81d8280886cf4a0927c88f5d732ab98e27371e");
       assert.equal(step.env.STABLE_192_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:ec35d469a5bdc8952f5534ea9ab8843dd6761dbbe44a22e826282e40bcc3d9c4");
       assert.ok(step.run.includes('--previous-image "$STABLE_192_IMAGE" --previous-schema 63'));
+    }
+    if (version === "1.11.0-beta.1") {
+      assert.equal(step.env.PREVIOUS_BETA_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:7aff60b12d80b81b6a95f8a630d7ba44ae6186b956e5586e57aa21f807858d83");
+      assert.equal(step.env.PREVIOUS_BETA_SCHEMA, "79");
+      assert.ok(step.run.includes('--previous-image "$PREVIOUS_BETA_IMAGE" --previous-schema "$PREVIOUS_BETA_SCHEMA"'));
     }
     if (version === "1.10.0" || version === "1.11.0-beta.0") {
       assert.equal(step.env.PREVIOUS_BETA_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:08661d897b6b10dc80dc7451235388d4c0dd42b8e77a2632cab7d1fb09eabf99");
@@ -608,7 +614,7 @@ test("candidate smoke follows current schema across migrations while retaining p
   const source = readFileSync(new URL("./check-release-image.mjs", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "")
     .replaceAll("import.meta.url", JSON.stringify("file:///rackpad-fixture/scripts/check-release-image.mjs"));
-  for (const currentSchema of [55, 56, 58, 59, 60, 61, 62, 63, 65, 66]) for (const previousSchema of [51, 53, 54, 55, 57, 58, 59, 60, 61, 62, 63, 65, 66].filter(value => value <= currentSchema)) for (const platform of ["linux/amd64", "linux/arm64"]) {
+  for (const currentSchema of [55, 56, 58, 59, 60, 61, 62, 63, 65, 66, 79]) for (const previousSchema of [51, 53, 54, 55, 57, 58, 59, 60, 61, 62, 63, 65, 66, 79].filter(value => value <= currentSchema)) for (const platform of ["linux/amd64", "linux/arm64"]) {
     const exercises = [];
     const selectedImages = new Map();
     let nonce = 0;
@@ -673,7 +679,7 @@ test("candidate smoke rejects unsupported and newer predecessor schemas before D
   const source = readFileSync(new URL("./check-release-image.mjs", import.meta.url), "utf8")
     .replace(/^import .*;\n/gm, "")
     .replaceAll("import.meta.url", JSON.stringify("file:///rackpad-fixture/scripts/check-release-image.mjs"));
-  for (const previousSchema of [56, 59, 63]) {
+  for (const previousSchema of [56, 59, 63, 79]) {
     assert.throws(() => runInNewContext(source, {
       assert, URL,
       process: {argv: ["node", "fixture.mjs", "--image", `sha256:${"a".repeat(64)}`,
