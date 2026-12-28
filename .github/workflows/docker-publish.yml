@@ -165,8 +165,8 @@ jobs:
           STABLE_192_IMAGE: ghcr.io/kobii-git/rackpad@sha256:ec35d469a5bdc8952f5534ea9ab8843dd6761dbbe44a22e826282e40bcc3d9c4
           # Keep v1.9.0 as a schema-62 upgrade and paired recovery fixture.
           STABLE_190_IMAGE: ghcr.io/kobii-git/rackpad@sha256:16abdf6e147a80e5b4abc882f9653562c73503cef9bc6a8a29fe61f002df0e49
-          # v1.11.0-beta.0, revision 1286013db2ea3426c9471f99088600d5f71580a5.
-          PREVIOUS_BETA_IMAGE: ghcr.io/kobii-git/rackpad@sha256:7aff60b12d80b81b6a95f8a630d7ba44ae6186b956e5586e57aa21f807858d83
+          # v1.11.0-beta.1, revision 762c7ca173b61d6874c837e7d0857dbb8c7d35c6.
+          PREVIOUS_BETA_IMAGE: ghcr.io/kobii-git/rackpad@sha256:c0aa130b45dd1bacec90910b6b24cdee4350fce3505d51e82f807ee4614f49fd
           PREVIOUS_BETA_SCHEMA: "79"
           # Immutable v1.8.3/schema-51 and beta/schema-53 baselines.
           STABLE_IMAGE: ghcr.io/kobii-git/rackpad@sha256:6a4fce729eef6bf380cfcc5a9e2be3daad914686ff04c2f9b85904528a6cf94e
@@ -257,8 +257,8 @@ jobs:
           STABLE_192_IMAGE: ghcr.io/kobii-git/rackpad@sha256:ec35d469a5bdc8952f5534ea9ab8843dd6761dbbe44a22e826282e40bcc3d9c4
           # Keep v1.9.0 as a schema-62 upgrade and paired recovery fixture.
           STABLE_190_IMAGE: ghcr.io/kobii-git/rackpad@sha256:16abdf6e147a80e5b4abc882f9653562c73503cef9bc6a8a29fe61f002df0e49
-          # v1.11.0-beta.0, revision 1286013db2ea3426c9471f99088600d5f71580a5.
-          PREVIOUS_BETA_IMAGE: ghcr.io/kobii-git/rackpad@sha256:7aff60b12d80b81b6a95f8a630d7ba44ae6186b956e5586e57aa21f807858d83
+          # v1.11.0-beta.1, revision 762c7ca173b61d6874c837e7d0857dbb8c7d35c6.
+          PREVIOUS_BETA_IMAGE: ghcr.io/kobii-git/rackpad@sha256:c0aa130b45dd1bacec90910b6b24cdee4350fce3505d51e82f807ee4614f49fd
           PREVIOUS_BETA_SCHEMA: "79"
           # Immutable schema-53 beta baseline; never resolve a moving tag here.
           # v1.8.7-beta.0, revision 7bf2eaf484daa5c878154a5d1f828528daff7bff.

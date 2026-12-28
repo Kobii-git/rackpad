@@ -526,6 +526,7 @@ test("image checks retain the current stable and beta recovery baselines in both
     "1.10.0-dev.1": "63",
     "1.11.0-beta.0": "66",
     "1.11.0-beta.1": "66",
+    "1.11.0-beta.2": "66",
   }[version];
   assert.ok(expectedSchema, "review the published beta predecessor when preparing a new version");
   const { jobs } = workflow("docker-publish");
@@ -579,13 +580,16 @@ test("image checks retain the current stable and beta recovery baselines in both
     if (version === "1.10.0") {
       assert.equal(step.env.PRECEDING_RELEASE_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:ec35d469a5bdc8952f5534ea9ab8843dd6761dbbe44a22e826282e40bcc3d9c4");
     }
-    if (version === "1.11.0-beta.0" || version === "1.11.0-beta.1") {
+    if (["1.11.0-beta.0", "1.11.0-beta.1", "1.11.0-beta.2"].includes(version)) {
       assert.equal(step.env.PRECEDING_RELEASE_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:7c38d1b326f9e95dfac8b4ab1c81d8280886cf4a0927c88f5d732ab98e27371e");
       assert.equal(step.env.STABLE_192_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:ec35d469a5bdc8952f5534ea9ab8843dd6761dbbe44a22e826282e40bcc3d9c4");
       assert.ok(step.run.includes('--previous-image "$STABLE_192_IMAGE" --previous-schema 63'));
     }
-    if (version === "1.11.0-beta.1") {
-      assert.equal(step.env.PREVIOUS_BETA_IMAGE, "ghcr.io/kobii-git/rackpad@sha256:7aff60b12d80b81b6a95f8a630d7ba44ae6186b956e5586e57aa21f807858d83");
+    if (version === "1.11.0-beta.1" || version === "1.11.0-beta.2") {
+      const betaDigest = version === "1.11.0-beta.2"
+        ? "c0aa130b45dd1bacec90910b6b24cdee4350fce3505d51e82f807ee4614f49fd"
+        : "7aff60b12d80b81b6a95f8a630d7ba44ae6186b956e5586e57aa21f807858d83";
+      assert.equal(step.env.PREVIOUS_BETA_IMAGE, `ghcr.io/kobii-git/rackpad@sha256:${betaDigest}`);
       assert.equal(step.env.PREVIOUS_BETA_SCHEMA, "79");
       assert.ok(step.run.includes('--previous-image "$PREVIOUS_BETA_IMAGE" --previous-schema "$PREVIOUS_BETA_SCHEMA"'));
     }

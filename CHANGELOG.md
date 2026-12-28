@@ -6,6 +6,15 @@ Rackpad uses semantic versioning and Git tags in the form `vX.Y.Z`.
 
 ## [Unreleased]
 
+## 1.11.0-beta.2
+
+### Changed
+
+- Update Fastify rate limiting to 11.3.1 and Lucide React to 1.96.0.
+  Existing rate limits, proxy settings and database schema remain unchanged.
+- Update Vite to 8.4.6, its React plugin to 6.4.0, globals to 17.15.1
+  and typescript-eslint to 8.77.0.
+
 ## 1.11.0-beta.1
 
 ### Changed
