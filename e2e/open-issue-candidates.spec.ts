@@ -964,12 +964,14 @@ test("multiple port addresses and a reserved discovery exclusion persist in Netw
     await page.getByRole("button", { name: "Allocate", exact: true }).last().click();
     await page.getByRole("button", { name: /^reserved$/i }).click();
     await page.getByRole("textbox", { name: "IP address", exact: true }).fill("10.234.80.7");
-    const skip = page.getByRole("checkbox", { name: "Skip Discovery" });
-    await skip.check();
+    await page.getByRole("dialog").getByRole("checkbox", { name: "Skip Discovery" }).check();
     await page.getByRole("button", { name: "Allocate 10.234.80.7" }).click();
     const reserved = (skipDiscovery: boolean) => expect.objectContaining({ ipAddress: "10.234.80.7", skipDiscovery });
     await expect.poll(assignments).toContainEqual(reserved(true));
     await page.reload();
+    const skip = page.getByTestId("ip-assignment")
+      .filter({ has: page.getByText("10.234.80.7", { exact: true }) })
+      .getByRole("checkbox", { name: "Skip Discovery" });
     await expect(skip).toBeChecked();
     await skip.click();
     await expect(skip).not.toBeChecked();

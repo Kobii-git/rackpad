@@ -10,8 +10,8 @@ import {
   ReactFlow,
   useEdgesState,
   useNodesState,
-  useStore as useReactFlowStore,
   useUpdateNodeInternals,
+  useViewportStore,
   type Edge as FlowEdge,
   type Node as FlowNode,
   type NodeMouseHandler,
@@ -638,7 +638,7 @@ export function DiagramCanvas({
 }
 
 function DiagramDeviceCard(props: NodeProps<DiagramDeviceNode>) {
-  const zoom = useReactFlowStore((state) => state.transform[2]);
+  const zoom = useViewportStore((state) => state.transform[2]);
   return (
     <DeviceNameZoom zoom={zoom}>
       <DiagramDeviceCardBody {...props} />
@@ -759,7 +759,7 @@ function PhysicalDiagramDeviceCard({
   selected,
 }: NodeProps<DiagramDeviceNode>) {
   const { t } = useI18n();
-  const zoom = useReactFlowStore((state) => state.transform[2]);
+  const zoom = useViewportStore((state) => state.transform[2]);
   const updateNodeInternals = useUpdateNodeInternals();
   const presentation = data.physicalPresentation!;
   const layout = data.physicalLayout!;

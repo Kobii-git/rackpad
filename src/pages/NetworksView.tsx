@@ -2777,6 +2777,7 @@ function AssignmentsSection({
                     return (
                       <div
                         key={assignment.id}
+                        data-testid="ip-assignment"
                         className="grid grid-cols-12 items-center gap-3 px-4 py-2 transition-colors hover:bg-[var(--color-surface)]/40"
                       >
                         <div className="col-span-3">

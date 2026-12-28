@@ -283,6 +283,24 @@ test("bootstrap creates the first admin account and session", async () => {
   assert.equal(me.user.username, "admin");
 });
 
+test("CORS preflight allows inventory edits only for trusted origins", async () => {
+  const preflight = (origin: string) => app.inject({
+    method: "OPTIONS",
+    url: "/api/devices/example",
+    headers: { origin, "access-control-request-method": "PATCH" },
+  });
+  const trusted = await preflight("http://localhost:5173");
+  assert.equal(trusted.statusCode, 204);
+  assert.equal(trusted.headers["access-control-allow-origin"], "http://localhost:5173");
+  assert.deepEqual(
+    String(trusted.headers["access-control-allow-methods"]).split(/,\s*/).sort(),
+    ["DELETE", "GET", "HEAD", "PATCH", "POST", "PUT"],
+  );
+
+  const untrusted = await preflight("https://untrusted.example");
+  assert.equal(untrusted.headers["access-control-allow-origin"], undefined);
+});
+
 test("every API route has typed authorization metadata", async () => {
   await app.ready();
   const inventory = app.routeAuthorizationInventory;

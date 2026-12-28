@@ -240,6 +240,8 @@ export async function createApp() {
   }
 
   await app.register(cors, {
+    // Preserve the preflight methods advertised before @fastify/cors 11.
+    methods: ["GET", "HEAD", "PUT", "PATCH", "POST", "DELETE"],
     origin:
       process.env.NODE_ENV === "production"
         ? (origin, callback) => {
